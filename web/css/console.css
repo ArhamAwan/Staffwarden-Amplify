@@ -286,3 +286,4 @@ table.t tr.go:hover td.ch svg { transform: translateX(3px); color: var(--lilac);
 .rq-flag[hidden], .dm-sent[hidden] { display: none; }
 .hero.demo .acts { flex-basis: 100%; padding-left: 84px; }
 @media (max-width: 640px) { .hero.demo .acts { padding-left: 0; } }
+@media (max-width: 480px) { .rq-btns .cn-btn.big { flex: 1 1 100%; white-space: normal; height: auto; min-height: 46px; padding: 10px 16px; text-align: center; } }

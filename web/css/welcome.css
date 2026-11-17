@@ -17,8 +17,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { background: var(--ground); scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: transparent; color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; -webkit-font-smoothing: antialiased; }
+html { background: var(--ground); scroll-behavior: smooth; overflow-x: hidden; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: transparent; color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: hidden; overflow-x: clip; position: relative; -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 h1, h2, h3, p { margin: 0; }
 h2 { font: 400 clamp(40px, 5.6vw, 76px)/1 var(--serif); letter-spacing: -.015em; text-wrap: balance; }
@@ -358,3 +358,6 @@ details[open]::details-content { block-size: auto; }
 .events li > div > p, .events li > div > q { display: none; }
 .events li.now { padding: 16px 18px; } .events li.now > div > p { display: block; } .events li.now > div > q { display: inline-block; }
 @media (max-height: 700px) { .events li:not(.now) h3 { font-size: 15px; } .big-clock { margin-top: 20px; } .big-clock b { font-size: clamp(56px, 8vw, 110px); } }
+
+/* nothing decorative may push the page wider than the phone: the moon's orbits, the branch and the haze are clipped at the sides */
+.hero, .hero-art { overflow-x: hidden; overflow-x: clip; }

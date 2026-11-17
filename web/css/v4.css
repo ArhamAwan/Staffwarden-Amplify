@@ -1866,3 +1866,9 @@ body > #sysban.portal > b { flex: 0 1 auto; }
 .ci-read-f { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .cic-a { align-items: center; }
 .cic-a > .linkbtn { display: inline-flex; align-items: center; line-height: 1.3; }
+/* narrow phones: the date picker shrinks to fit instead of running off the right edge */
+@media (max-width: 360px) {
+  .datenav { max-width: 100%; min-width: 0; }
+  .datenav .dn-btn { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 10px; }
+  .datenav .dn-btn .ic { display: none; }
+}
