@@ -43,6 +43,11 @@ export function accountBar() {
   const a = account();
   if (!a || a.comped) return null;
   const co = esc(S.settings.org_name || 'your company');
+  if (a.demo) {
+    const talk = ['Talk to us', `mailto:hello@staffwarden.com?subject=${encodeURIComponent(`Staffwarden for ${S.settings.org_name || 'our company'}`)}`];
+    if (a.paused) return { tone: 'demo', html: `<span class="an-chip">Demo</span><b>This demo has ended.</b> <span>Everything is still here to look at. Want to keep going? Talk to us and we’ll turn it into a real account.</span>`, act: talk };
+    return { tone: 'demo', html: `<span class="an-chip">Demo</span><b>The people and hours here are samples.</b> <span>Click around freely; nothing is billed.${a.demo_ends_at ? ` Your demo runs until ${esc(longDay(a.demo_ends_at))}.` : ''}</span>`, act: talk };
+  }
   if (a.paused) {
     if (a.billing) return { tone: 'bad', html: `<b>Tracking is paused.</b> <span>${a.status === 'closed' ? 'The account is closed.' : 'Your team can still sign in and look at everything. Choose a plan to start tracking again.'}</span>`, act: a.status === 'closed' ? null : ['Choose a plan', '#/settings?sec=billing'] };
     return { tone: 'warn', html: `<b>Tracking is paused at ${co}.</b> <span>The company’s Staffwarden account needs attention, and ${esc(S.settings.owner_name || 'the owner')} already knows. Your hours, payslips and time off are all still here.</span>` };
@@ -77,6 +82,7 @@ function billRows(b) {
 }
 export function billingBlock({ bill: b, acc }) {
   if (!b) return '';
+  if (account() && account().demo) { const a = account(); return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>This is a demo, so nothing is billed.${a.demo_ends_at ? ` It runs until ${esc(longDay(a.demo_ends_at))}, then pauses.` : ''} To keep using Staffwarden after that, <a href="mailto:hello@staffwarden.com">talk to us</a> and we’ll turn it into a real account with everything in it kept.</p></div></header></section>`; }
   const plan = planOf(b, b.plan), people = Math.max(1, b.seats);
   const status = b.comped ? html`<span class="tag working"><i></i>Free</span>` : b.status === 'trial' ? html`<span class="tag late"><i></i>Trial</span>` : b.status === 'past_due' ? html`<span class="tag absent"><i></i>Payment due</span>` : b.status === 'paused' ? html`<span class="tag absent"><i></i>Paused</span>` : b.closing_at ? html`<span class="tag late"><i></i>Closing</span>` : html`<span class="tag working"><i></i>Active</span>`;
   const priceLine = `${usd(each(plan, b.interval))} a person a month, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.`;

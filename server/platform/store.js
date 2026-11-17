@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 3;
+const VERSION = 4;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -80,6 +80,11 @@ function openStore(file) {
     );
     CREATE INDEX IF NOT EXISTS idx_requests_email ON access_requests(email, created_at);
     CREATE INDEX IF NOT EXISTS idx_requests_status ON access_requests(status, created_at);`);
+  }
+  // 4: demo companies, made from the console for someone being shown Staffwarden
+  if (v < 4) {
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    if (!cols.includes('demo')) db.exec('ALTER TABLE companies ADD COLUMN demo INTEGER NOT NULL DEFAULT 0');
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;

@@ -596,7 +596,7 @@ function showAcctBar() {
   const b = accountBar();
   if (!b) { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false; el.className = `acct-note ${b.tone}`;
-  el.innerHTML = `<span class="an-ic" aria-hidden="true">${icon(b.tone === 'bad' ? 'flag' : 'clock')}</span><div class="an-t">${b.html}</div>${b.act ? `<a class="btn sm ${b.tone === 'bad' ? 'primary' : 'amber'}" href="${b.act[1]}">${esc(b.act[0])}</a>` : ''}`;
+  el.innerHTML = `${b.tone === 'demo' ? '' : `<span class="an-ic" aria-hidden="true">${icon(b.tone === 'bad' ? 'flag' : 'clock')}</span>`}<div class="an-t">${b.html}</div>${b.act ? `<a class="btn sm ${b.tone === 'bad' ? 'primary' : b.tone === 'demo' ? '' : 'amber'}" href="${b.act[1]}">${esc(b.act[0])}</a>` : ''}`;
 }
 function start() {
   buildShell();

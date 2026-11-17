@@ -109,7 +109,7 @@ function createPlatform(opts) {
         const r = row(slug);
         if (!r) return null;
         const t = now();
-        const out = { slug, address: hostOf(slug), url: urlOf(slug), status: r.status, paused: paused(r), plan: effectivePlan(r), features: P.featuresOf(effectivePlan(r)) };
+        const out = { slug, address: hostOf(slug), url: urlOf(slug), status: r.status, paused: paused(r), plan: effectivePlan(r), features: P.featuresOf(effectivePlan(r)), demo: !!r.demo, demo_ends_at: r.demo ? r.trial_ends_at : null };
         if (u && u.role === 'owner' && !u.dev_owner) {
           Object.assign(out, {
             billing: true, chosen_plan: r.plan, interval: r.interval, comped: !!r.comped,
@@ -293,7 +293,7 @@ function createPlatform(opts) {
     const pays = store.prepare('SELECT at, amount_cents, currency, status, description, seats, period_start, period_end, receipt_url, pdf_url, next_try_at, failure FROM payments WHERE slug = ? ORDER BY at DESC LIMIT 24').all(slug);
     const failed = pays.find((p) => p.status === 'failed');
     let next = null;
-    if (r.comped) next = null;
+    if (r.comped || r.demo) next = null;
     else if (r.status === 'trial') next = { at: r.trial_ends_at, amount_cents: Math.max(1, seats) * each, seats: Math.max(1, seats) };
     else if (r.status === 'active' && r.paid_through && !r.closing_at) next = { at: r.paid_through, amount_cents: Math.max(1, seats) * P.seatCents(r.pending_plan || r.plan, r.pending_interval || r.interval), seats: Math.max(1, seats) };
     return {
@@ -545,7 +545,10 @@ function createPlatform(opts) {
       const rem = reminders(r);
       const owner = { name: r.owner_name || '', company: r.name, url: urlOf(r.slug) };
       try {
-        if (r.status === 'trial' && r.trial_ends_at) {
+        if (r.demo && r.status === 'trial' && r.trial_ends_at) {
+          // a demo is never billed: it pauses at its end date, and you decide what happens next
+          if (Date.parse(r.trial_ends_at) <= t) { markPaused(r.slug, 'The demo ended'); event(r.slug, 'demo.ended', ''); }
+        } else if (r.status === 'trial' && r.trial_ends_at) {
           const left = Date.parse(r.trial_ends_at) - t;
           if (left <= 3 * DAY && left > 0 && !rem.trial_ending) {
             remind(r.slug, 'trial_ending');
@@ -626,7 +629,7 @@ function createPlatform(opts) {
     const each = P.seatCents(r.plan, r.interval);
     const monthly = r.comped ? 0 : Math.round((r.seats || 0) * (r.interval === 'year' ? each / 12 : each));
     const late = store.prepare("SELECT at FROM payments WHERE slug = ? AND status = 'failed' ORDER BY at DESC LIMIT 1").get(r.slug);
-    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r) };
+    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
   };
 
   // ---------------- the plain address and the console: their API ----------------
@@ -939,7 +942,7 @@ function createPlatform(opts) {
     const last = store.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS s FROM payments WHERE status = 'paid' AND at >= ?").get(monthAgo).s;
     return {
       mrr_cents: paying.reduce((a, c) => a + c.monthly_cents, 0), paid_30d_cents: last, paid_prev_30d_cents: before,
-      paying: paying.length, trials: list.filter((c) => c.status === 'trial').length, trials_ending_week: list.filter((c) => c.status === 'trial' && c.trial_ends_at && Date.parse(c.trial_ends_at) - now() < 7 * DAY).length,
+      paying: paying.length, trials: list.filter((c) => c.status === 'trial' && !c.demo).length, demos: list.filter((c) => c.demo).length, trials_ending_week: list.filter((c) => c.status === 'trial' && !c.demo && c.trial_ends_at && Date.parse(c.trial_ends_at) - now() < 7 * DAY).length,
       people: paying.reduce((a, c) => a + (c.seats || 0), 0), attention: list.filter((c) => c.status === 'past_due' || c.due_for_deletion).length,
       companies: list, mail: mailer.configured, payments: stripe.ready, signup: signupMode,
       requests_waiting: store.prepare("SELECT COUNT(*) AS n FROM access_requests WHERE status = 'waiting'").get().n,
@@ -978,6 +981,8 @@ function createPlatform(opts) {
       const from = r.status === 'trial' ? Math.max(now(), Date.parse(r.trial_ends_at || iso())) : now();
       setRow(r.slug, { status: 'trial', trial_ends_at: iso(from + days * DAY), paused_at: null, delete_after: null, reminders: '{}' });
       const app = tenantApp(r.slug); if (app) app.ctx.emitAll('me');
+      // a demo's one-time password lasts as long as the demo
+      if (r.demo && app) app.db.prepare("UPDATE users SET otp_expires_at = ? WHERE role = 'owner' AND must_change_pw = 1").run(iso(from + days * DAY));
     } else throw new HttpError(400, 'Only a trial, a paused trial or a late payment can be given more days');
     event(r.slug, 'extended', `${days} days by ${who}`);
     return companyOut(row(r.slug));
@@ -992,6 +997,96 @@ function createPlatform(opts) {
     setRow(r.slug, f);
     if (f.comped || f.manual_billing) { const fresh = row(r.slug); if (fresh.status === 'paused' && !fresh.closed_at) markActive(r.slug, f.comped ? 'Made free' : 'Paid by bank transfer'); }
     event(r.slug, 'flags', `${JSON.stringify(f)} by ${who}`);
+    return companyOut(row(r.slug));
+  });
+  // ---------------- demo companies ----------------
+  // Made here in one step for someone you're showing Staffwarden to: no request, no setup link. The owner
+  // gets a one-time password and chooses their own at first sign-in. Free while it lasts; it pauses at its
+  // end date. Optional sample people and two weeks of their work, all taken out again on request.
+  const demo = require('./demo');
+  const OTP_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const oneTime = () => { const c = [...crypto.randomBytes(9)].map((x) => OTP_CHARS[x % OTP_CHARS.length]).join(''); return `${c.slice(0, 3)}-${c.slice(3, 7)}-${c.slice(7, 9)}`; };
+  const demoRow = (slug) => { const r = row(slug); need(r && r.status !== 'deleted' && r.demo, 404, 'No such demo company'); return r; };
+  function ownerPassword(slug, untilIso) {
+    const app = tenantApp(slug); need(app, 404, 'No such company');
+    const o = app.db.prepare("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get();
+    const password = oneTime();
+    const { salt, hash } = hashPassword(password);
+    app.db.prepare('UPDATE users SET pw_salt = ?, pw_hash = ?, must_change_pw = 1, otp_expires_at = ? WHERE id = ?').run(salt, hash, untilIso, o.id);
+    app.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(o.id);   // anyone signed in with the old one is signed out
+    return password;
+  }
+  on('GET', '/api/console/demos/config', ({ req }) => {
+    consoleUser(req);
+    return { base_domain: base, countries: COUNTRIES.map((c) => ({ code: c.code, name: c.name })), plans: P.ORDER.map((k) => ({ id: k, name: P.PLANS[k].name })), mail: mailer.configured };
+  });
+  on('GET', '/api/console/demos/suggest', ({ req, query }) => {
+    consoleUser(req);
+    const name = String(query.get('company') || '').slice(0, 80);
+    const slug = name ? suggestSlug(name) : '';
+    return { slug, problem: slug ? validSlug(slug) : null };
+  });
+  on('POST', '/api/console/demos', ({ req, body }) => {
+    const who = consoleUser(req);
+    const name = str(body.name, 'name', 100);
+    need(name.length >= 2, 400, 'Type their name');
+    const email = String(body.email || '').trim().toLowerCase();
+    need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 200, 400, 'That doesn’t look like an email address');
+    const company = str(body.company, 'company', 80);
+    need(company.length >= 2, 400, 'Type the company’s name');
+    const slug = String(body.slug || suggestSlug(company)).trim().toLowerCase();
+    const bad = validSlug(slug); need(!bad, 400, bad);
+    const days = [7, 14, 30].includes(Number(body.days)) ? Number(body.days) : 14;
+    const plan = P.PLANS[body.plan] ? body.plan : 'pro';
+    const country = byCode(body.country) ? body.country : 'US';
+    const password = oneTime();
+    const { salt, hash } = hashPassword(password);
+    const { app, ownerId } = createCompany({ slug, name: company, country, size: null, owner: { email, name, salt, hash }, trialDays: days, plan });
+    setRow(slug, { demo: 1 });
+    const ends = row(slug).trial_ends_at;
+    app.db.prepare('UPDATE users SET must_change_pw = 1, otp_expires_at = ? WHERE id = ?').run(ends, ownerId);
+    let people = 0;
+    if (body.sample !== false) people = demo.seed(app, { now: now() }).users.length;
+    setRow(slug, { seats: countSeats(slug) });
+    event(slug, 'demo.created', `${name} <${email}>, ${days} days${people ? `, ${people} sample people` : ''}, by ${who}`);
+    return { ...companyOut(row(slug)), password, email, owner_name: name, ends_at: ends, sample_people: people };
+  });
+  on('POST', '/api/console/companies/:slug/demo-password', ({ req, params }) => {
+    const who = consoleUser(req);
+    const r = demoRow(params.slug);
+    const password = ownerPassword(r.slug, r.trial_ends_at && Date.parse(r.trial_ends_at) > now() ? r.trial_ends_at : iso(now() + 7 * DAY));
+    event(r.slug, 'demo.password', `by ${who}`);
+    return { ...companyOut(row(r.slug)), password, email: r.owner_email, ends_at: r.trial_ends_at };
+  });
+  on('POST', '/api/console/companies/:slug/demo-email', async ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = demoRow(params.slug);
+    const password = String(body.password || '');
+    need(/^[A-Z2-9]{3}-[A-Z2-9]{4}-[A-Z2-9]{2}$/.test(password), 400, 'Make a new sign-in password first');
+    await mailer.send('demo_signin', r.owner_email, { name: r.owner_name || '', company: r.name, url: urlOf(r.slug), address: hostOf(r.slug), email: r.owner_email, password, endsAt: r.trial_ends_at }, r.slug);
+    event(r.slug, 'demo.emailed', `to ${r.owner_email} by ${who}`);
+    return { ok: true };
+  });
+  on('POST', '/api/console/companies/:slug/demo-refresh', ({ req, params }) => {
+    const who = consoleUser(req);
+    const r = demoRow(params.slug);
+    const app = tenantApp(r.slug); need(app, 404, 'No such company');
+    demo.purge(app);
+    const s = demo.seed(app, { now: now() });
+    setRow(r.slug, { seats: countSeats(r.slug) });
+    app.ctx.emitAll('users');
+    event(r.slug, 'demo.refreshed', `by ${who}`);
+    return { ...companyOut(row(r.slug)), sample_people: s.users.length };
+  });
+  on('POST', '/api/console/companies/:slug/make-real', ({ req, params }) => {
+    const who = consoleUser(req);
+    const r = demoRow(params.slug);
+    const app = tenantApp(r.slug); need(app, 404, 'No such company');
+    demo.purge(app);
+    setRow(r.slug, { seats: countSeats(r.slug) });
+    setRow(r.slug, { demo: 0, status: 'trial', trial_ends_at: iso(now() + P.TRIAL_DAYS * DAY), paused_at: null, delete_after: null, reminders: '{}' });
+    app.ctx.emitAll('me'); app.ctx.emitAll('users');
+    event(r.slug, 'demo.made_real', `by ${who}`);
     return companyOut(row(r.slug));
   });
   // removing a company: its folder is moved aside (out of the service), not erased here

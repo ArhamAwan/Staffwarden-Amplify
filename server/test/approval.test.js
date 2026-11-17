@@ -41,7 +41,7 @@ async function ask(email, company, extra = {}) {
 
 test.before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-appr-'));
-  P = createPlatform({ dataDir, baseDomain: apex, scheme: 'http', now: () => clock.t, mailer, seatDelayMs: 0, limitScale: 50, adminEmails: 'boss@sw.test', webDir: path.join(__dirname, '..', '..', 'web'), log: { error() {} } });
+  P = createPlatform({ dataDir, baseDomain: apex, scheme: 'http', now: () => clock.t, mailer, seatDelayMs: 0, limitScale: 50, adminEmails: 'boss@sw.test', webDir: path.join(__dirname, '..', '..', 'web'), log: { error: (...a) => { if (process.env.DBG) console.error(...a); }, info() {} } });
   await new Promise((r) => P.server.listen(0, r));
   port = P.server.address().port;
 });
@@ -237,4 +237,62 @@ test('the console removes a company that never paid; one billed by bank transfer
   await ok(at('admin'), 'POST', '/api/console/companies/bankco/flags', { token: ct, body: { manual_billing: true } });
   assert.equal((await ok(at('admin'), 'GET', '/api/console/companies/bankco', { token: ct })).removable, false);
   assert.equal((await req(at('admin'), 'POST', '/api/console/companies/bankco/remove', { token: ct, body: { confirm: 'bankco' } })).status, 400);
+});
+
+test('a demo company: made in one step, sample people and their work, then made real with the samples gone', async () => {
+  const ct = await consoleToken();
+  assert.equal((await req(at('admin'), 'POST', '/api/console/demos', { body: { name: 'Richard Hale', email: 'richard@halefreight.test', company: 'Hale Freight' } })).status, 401);
+  const sug = await ok(at('admin'), 'GET', '/api/console/demos/suggest?company=Hale%20Freight', { token: ct });
+  assert.equal(sug.slug, 'hale-freight');
+  const d = await ok(at('admin'), 'POST', '/api/console/demos', { token: ct, body: { name: 'Richard Hale', email: 'richard@halefreight.test', company: 'Hale Freight', country: 'US', days: 14 } });
+  assert.equal(d.slug, 'hale-freight'); assert.equal(d.demo, true); assert.ok(/^[A-Z2-9]{3}-[A-Z2-9]{4}-[A-Z2-9]{2}$/.test(d.password));
+  assert.equal(d.sample_people, 8); assert.equal(d.demo_left, 14); assert.equal(d.owner_waiting, true);
+  // the owner signs in with the one-time password and has to choose their own first
+  const hf = at('hale-freight');
+  assert.equal((await req(hf, 'POST', '/api/auth/login', { body: { email: 'richard@halefreight.test', password: d.password } })).status, 403);
+  const li = await ok(hf, 'POST', '/api/auth/login', { body: { email: 'richard@halefreight.test', password: d.password, can_set_password: true } });
+  await ok(hf, 'POST', '/api/me/password', { token: li.token, body: { current_password: d.password, new_password: 'richards-own-pass-1' } });
+  const me = await ok(hf, 'GET', '/api/me', { token: li.token });
+  assert.equal(me.role, 'owner'); assert.equal(me.account.demo, true); assert.ok(me.account.demo_ends_at);
+  // the company looks in use: people, hours, tasks, time off
+  const db = P.tenantApp('hale-freight').db;
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE email LIKE 'sample.%'").get().n, 8);
+  assert.ok(db.prepare('SELECT COUNT(*) n FROM time_entries').get().n > 40, 'two weeks of hours');
+  assert.ok(db.prepare('SELECT COUNT(*) n FROM activity_slots').get().n > 100);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM leave_requests WHERE status = 'pending'").get().n, 2);
+  assert.ok(db.prepare('SELECT COUNT(*) n FROM tasks').get().n >= 10);
+  const team = await ok(hf, 'GET', '/api/dashboard/team', { token: li.token });
+  assert.equal(team.members.length, 8);
+  // nothing is ever emailed to a sample person, and none of them can sign in
+  assert.ok(!mailer.outbox.some((m) => /^sample\./.test(m.to)));
+  assert.equal((await req(hf, 'POST', '/api/auth/login', { body: { email: 'sample.emma.carter', password: 'anything-at-all' } })).status, 401);
+  // a new password signs the old one out; the email carries it
+  const np = await ok(at('admin'), 'POST', '/api/console/companies/hale-freight/demo-password', { token: ct });
+  assert.equal((await req(hf, 'GET', '/api/me', { token: li.token })).status, 401);
+  await ok(at('admin'), 'POST', '/api/console/companies/hale-freight/demo-email', { token: ct, body: { password: np.password } });
+  assert.ok(lastMail('demo_signin', 'richard@halefreight.test').text.includes(np.password));
+  // what the owner added survives "make it real"; the samples don't
+  const li2 = await ok(hf, 'POST', '/api/auth/login', { body: { email: 'richard@halefreight.test', password: np.password, can_set_password: true } });
+  await ok(hf, 'POST', '/api/me/password', { token: li2.token, body: { current_password: np.password, new_password: 'richards-own-pass-2' } });
+  await ok(hf, 'POST', '/api/users/logins', { token: li2.token, body: { people: [{ name: 'Dana Real' }] } });
+  await ok(at('admin'), 'POST', '/api/console/companies/hale-freight/demo-refresh', { token: ct });
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE email LIKE 'sample.%'").get().n, 8, 'refreshed, not doubled');
+  const real = await ok(at('admin'), 'POST', '/api/console/companies/hale-freight/make-real', { token: ct });
+  assert.equal(real.demo, false); assert.equal(real.status, 'trial');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE email LIKE 'sample.%'").get().n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM time_entries').get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM leave_requests").get().n, 0);
+  assert.ok(db.prepare("SELECT 1 FROM users WHERE name = 'Dana Real'").get(), 'their own person stays');
+  assert.equal((await ok(hf, 'GET', '/api/me', { token: li2.token })).account.demo, false);
+});
+
+test('a demo pauses at its end date, quietly: no trial emails', async () => {
+  const ct = await consoleToken();
+  await ok(at('admin'), 'POST', '/api/console/demos', { token: ct, body: { name: 'Grace Holt', email: 'grace@meridian.test', company: 'Meridian Clinics', days: 7, sample: false } });
+  const before = mailer.outbox.length;
+  clock.t += 8 * DAY; await P.sweep();
+  assert.equal(P.row('meridian-clinics').status, 'paused');
+  assert.ok(!mailer.outbox.slice(before).some((m) => m.to === 'grace@meridian.test'), 'nothing sent to them');
+  const c = await ok(at('admin'), 'POST', '/api/console/companies/meridian-clinics/extend', { token: await consoleToken(), body: { days: 7 } });
+  assert.equal(c.status, 'trial');
 });

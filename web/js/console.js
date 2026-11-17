@@ -32,6 +32,7 @@ const COLORS = ['#1D4ED8', '#0F766E', '#B45309', '#7C3AED', '#BE185D', '#15803D'
 const colorOf = (s) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 const PLAN = { starter: 'Starter', business: 'Business', pro: 'Pro' };
 function statusPill(c) {
+  if (c.demo) return c.status === 'trial' ? `<span class="pill violet"><i></i>Demo, ${c.demo_left === 0 ? 'ends today' : c.demo_left === 1 ? 'ends tomorrow' : `${c.demo_left} days left`}</span>` : '<span class="pill idle"><i></i>Demo ended</span>';
   if (c.comped) return '<span class="pill violet"><i></i>Free</span>';
   if (c.due_for_deletion) return '<span class="pill red"><i></i>Past its keep date</span>';
   if (c.status === 'trial') return `<span class="pill amber"><i></i>Trial, ${left(c.trial_ends_at) === 1 ? '1 day' : `${left(c.trial_ends_at)} days`} left</span>`;
@@ -42,6 +43,7 @@ function statusPill(c) {
   return `<span class="pill green"><i></i>${c.manual_billing ? 'Paying by transfer' : 'Paying'}</span>`;
 }
 const ICN = {
+  key: 'M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7zM16 11h.01', redo: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', demo: 'M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z',
   money: 'M12 3v18M16.5 7.5c0-1.9-2-3-4.5-3s-4.5 1.2-4.5 3.2 2 2.8 4.5 3.3 4.5 1.3 4.5 3.4-2 3.1-4.5 3.1-4.5-1.1-4.5-3',
   co: 'M4 21V7l8-4 8 4v14M9 21v-6h6v6M8 10h.01M12 10h.01M16 10h.01',
   clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', ppl: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-3.9 3.1-7 7-7s7 3.1 7 7M17 3.5a4 4 0 0 1 0 7.5M22 21c0-3-1.8-5.4-4.5-6.4',
@@ -151,7 +153,7 @@ async function overview() {
   const first = !lastOverview; lastOverview = d; env = { mail: d.mail, payments: d.payments }; waiting = d.requests_waiting || 0;
   document.title = 'Owner console · Staffwarden';
   const diff = d.paid_30d_cents - d.paid_prev_30d_cents;
-  const groups = { all: d.companies, paying: d.companies.filter((c) => ['active', 'past_due'].includes(c.status) && !c.comped), trial: d.companies.filter((c) => c.status === 'trial'), attention: d.companies.filter((c) => c.status === 'past_due' || c.due_for_deletion) };
+  const groups = { all: d.companies, paying: d.companies.filter((c) => ['active', 'past_due'].includes(c.status) && !c.comped), trial: d.companies.filter((c) => c.status === 'trial' && !c.demo), demos: d.companies.filter((c) => c.demo), attention: d.companies.filter((c) => c.status === 'past_due' || c.due_for_deletion) };
   const plans = {}; for (const c of groups.paying) plans[c.plan] = (plans[c.plan] || 0) + (c.seats || 0);
   const most = Object.entries(plans).sort((a, b) => b[1] - a[1])[0];
   const peak = Math.max(1, ...d.months.map((m) => m.paid_cents));
@@ -167,8 +169,8 @@ async function overview() {
       <div class="rise" style="--i:4"><div class="kp-h"><span class="cn-ic b">${ic('ppl')}</span>People paid for</div><b class="num" data-count="${d.people}">${d.people}</b><span class="kp-s">${most ? `Most on ${PLAN[most[0]]}` : 'None yet'}</span></div>
     </div>
     <section class="panel rise" style="--i:5">
-      <div class="pn-h"><h2>Companies</h2><div class="seg" role="group" aria-label="Show"><span class="ind" aria-hidden="true"></span>${[['all', 'All'], ['paying', 'Paying'], ['trial', 'Trial'], ['attention', 'Needs attention']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${filter === k}" class="${k === 'attention' && groups[k].length ? 'hot' : ''}">${t}<i>${groups[k].length}</i></button>`).join('')}</div>
-        <span class="sp"></span><label class="cn-search">${ic('search')}<span class="sr">Find a company</span><input id="find" type="search" placeholder="Find a company or owner" value="${esc(find)}" autocomplete="off"></label></div>
+      <div class="pn-h"><h2>Companies</h2><div class="seg" role="group" aria-label="Show"><span class="ind" aria-hidden="true"></span>${[['all', 'All'], ['paying', 'Paying'], ['trial', 'Trial'], ['demos', 'Demos'], ['attention', 'Needs attention']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${filter === k}" class="${k === 'attention' && groups[k].length ? 'hot' : ''}">${t}<i>${groups[k].length}</i></button>`).join('')}</div>
+        <span class="sp"></span><a class="cn-btn pri" href="#/demo/new">${ic('demo')}New demo company</a><label class="cn-search">${ic('search')}<span class="sr">Find a company</span><input id="find" type="search" placeholder="Find a company or owner" value="${esc(find)}" autocomplete="off"></label></div>
       <div class="tw" id="list"></div>
       <p class="cn-note">You see each company’s account and billing only. Their people’s hours, screenshots and pay can’t be opened from here.</p>
     </section></main>`;
@@ -184,12 +186,12 @@ async function overview() {
       const trialPct = c.status === 'trial' && c.trial_ends_at ? Math.min(100, Math.max(4, 100 - (left(c.trial_ends_at) / (c.trial_days || 14)) * 100)) : null;
       return `<tr class="go" data-slug="${esc(c.slug)}" tabindex="0" style="--i:${Math.min(i, 14)}">
       <td><div class="co"><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><div><b>${mark(c.name)}</b><span>${mark(c.address)}${c.owner_name ? `, ${mark(c.owner_name)}` : ''}</span></div></div></td>
-      <td><span class="plan ${c.plan}">${c.comped ? 'Free' : PLAN[c.plan] || ''}${c.interval === 'month' && !c.comped ? ', monthly' : ''}</span></td>
+      <td><span class="plan ${c.plan}">${c.demo ? 'Demo' : c.comped ? 'Free' : PLAN[c.plan] || ''}${c.interval === 'month' && !c.comped && !c.demo ? ', monthly' : ''}</span></td>
       <td><span class="cn-st">${statusPill(c)}${trialPct != null ? `<span class="tbar" aria-hidden="true"><i style="width:${trialPct}%"></i></span>` : ''}</span></td>
       <td class="r num">${c.seats || 0}</td>
-      <td class="r num">${c.monthly_cents ? usd(c.monthly_cents) : c.after_trial_cents ? `<span class="faint">${usd(c.after_trial_cents)} after trial</span>` : '<span class="faint">nothing</span>'}</td>
+      <td class="r num">${c.demo ? '<span class="faint">nothing</span>' : c.monthly_cents ? usd(c.monthly_cents) : c.after_trial_cents ? `<span class="faint">${usd(c.after_trial_cents)} after trial</span>` : '<span class="faint">nothing</span>'}</td>
       <td>${day(c.created_at)}</td><td>${esc(ago(c.last_used_at))}</td><td class="ch">${ic('chev')}</td></tr>`; }).join('')}</tbody></table>`
-      : `<div class="empty"><b>${q ? `Nothing matches “${esc(find)}”` : filter === 'attention' ? 'Nothing needs you' : filter === 'paying' ? 'No paying companies yet' : filter === 'trial' ? 'No trials right now' : 'No companies yet'}</b>${q ? 'Check the spelling, or clear the search.' : filter === 'all' ? 'Companies appear here as soon as they sign up.' : ''}</div>`;
+      : `<div class="empty"><b>${q ? `Nothing matches “${esc(find)}”` : filter === 'attention' ? 'Nothing needs you' : filter === 'paying' ? 'No paying companies yet' : filter === 'trial' ? 'No trials right now' : filter === 'demos' ? 'No demo companies' : 'No companies yet'}</b>${q ? 'Check the spelling, or clear the search.' : filter === 'all' ? 'Companies appear here as soon as they sign up.' : filter === 'demos' ? 'Make one with New demo company, for someone you’re showing Staffwarden to.' : ''}</div>`;
     // a new filter: only the rows settle in again; the rest of the page stays still
     if (animate) { const l = $('#list'); l.classList.remove('rows-in'); void l.offsetWidth; l.classList.add('rows-in'); setTimeout(() => l.classList.remove('rows-in'), 900); }
   };
@@ -212,12 +214,12 @@ const EVENT = {
   created: ['Signed up', 'star', ''], 'checkout.started': ['Opened checkout', 'card', ''], 'card.added': ['Added a card', 'card', 'g'], active: ['Active', 'ok', 'g'], paused: ['Paused', 'pause', 'r'],
   past_due: ['Card declined', 'warn', 'r'], closed: ['Closed', 'out', 'r'], closing: ['Asked to close', 'out', 'a'], reopened: ['Kept the account', 'ok', 'g'], 'plan.chosen': ['Chose a plan', 'star', ''],
   'plan.scheduled': ['Moving plan at renewal', 'clock', 'a'], 'plan.changed': ['Changed plan', 'star', ''], seats: ['People paid for', 'ppl', ''], extended: ['Given more days', 'gift', 'a'],
-  approved: ['Approved', 'ok', 'g'], flags: ['Billing changed', 'bank', ''], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
+  approved: ['Approved', 'ok', 'g'], 'demo.created': ['Demo made', 'demo', ''], 'demo.password': ['New sign-in password', 'key', ''], 'demo.emailed': ['Sign-in emailed', 'mail', ''], 'demo.refreshed': ['Samples refreshed', 'redo', ''], 'demo.made_real': ['Made a real account', 'ok', 'g'], 'demo.ended': ['Demo ended', 'pause', 'r'], flags: ['Billing changed', 'bank', ''], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
 };
 function lifecycle(c) {
   // the account's life on one line: signed up, the trial or what's paid, and when data would go
   const pts = [{ at: c.created_at, label: 'Signed up', cls: 'past' }];
-  if (c.status === 'trial' && c.trial_ends_at) pts.push({ at: c.trial_ends_at, label: 'Trial ends', cls: 'warn' });
+  if (c.status === 'trial' && c.trial_ends_at) pts.push({ at: c.trial_ends_at, label: c.demo ? 'Demo ends' : 'Trial ends', cls: 'warn' });
   if (c.paused_at) pts.push({ at: c.paused_at, label: 'Paused', cls: 'bad past' });
   if (c.closing_at) pts.push({ at: c.closing_at, label: 'Closes', cls: 'warn' });
   if (c.delete_after) pts.push({ at: c.delete_after, label: 'Data deleted', cls: 'bad' });
@@ -239,23 +241,27 @@ async function company(slug, again = false) {
   const first = (c.owner_name || 'the owner').split(' ')[0];
   root.innerHTML = `${top(envChips() + signOut)}<main class="cn-wrap">
     <a class="cn-back rise" style="--i:0" href="#/">${ic('back')}All companies</a>
-    <section class="hero rise" style="--i:1"><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span>
+    <section class="hero rise${c.demo ? ' demo' : ''}" style="--i:1"><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span>
       <div class="t"><h1>${esc(c.name)} ${statusPill(c)}</h1><p class="meta"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.address)}</a><span>${esc(c.owner_name || '')}, ${esc(c.owner_email || '')}</span><span>${esc(c.country || '')}</span></p></div>
-      <div class="acts"><a class="cn-btn pri" href="mailto:${esc(c.owner_email)}">${ic('mail')}Email ${esc(first)}</a>
+      <div class="acts">${c.demo ? `<button class="cn-btn pri" type="button" data-a="real">${ic('ok')}Make it a real account</button>
+        <button class="cn-btn" type="button" data-a="extend">${ic('plus')}Give 7 more days</button>
+        <button class="cn-btn" type="button" data-a="pw">${ic('key')}New sign-in password</button>
+        <button class="cn-btn" type="button" data-a="samples">${ic('redo')}${c.demo_samples ? 'Refresh the sample data' : 'Add sample data'}</button>` : `<a class="cn-btn pri" href="mailto:${esc(c.owner_email)}">${ic('mail')}Email ${esc(first)}</a>
         ${canExtend ? `<button class="cn-btn" type="button" data-a="extend">${ic('plus')}Give 7 more days</button>` : ''}
         <button class="cn-btn" type="button" data-a="comp">${ic('gift')}${c.comped ? 'Stop it being free' : 'Make it free'}</button>
-        <button class="cn-btn" type="button" data-a="man">${ic('bank')}${c.manual_billing ? 'Stop bank transfer' : 'Paid by bank transfer'}</button>
+        <button class="cn-btn" type="button" data-a="man">${ic('bank')}${c.manual_billing ? 'Stop bank transfer' : 'Paid by bank transfer'}</button>`}
         ${c.removable ? `<button class="cn-btn danger" type="button" data-a="remove">${ic('trash')}Remove</button>` : ''}</div></section>
+    ${c.demo ? `<p class="dm-strip rise" style="--i:1">${ic('demo')}<span>A demo for ${esc(c.owner_name || 'them')}. ${c.owner_waiting ? `They haven’t signed in yet.` : 'They’ve signed in and chosen their own password.'} ${c.demo_samples ? 'It has sample people and hours.' : 'No sample data in it.'} Free while it lasts; it pauses on ${day(c.trial_ends_at)}.</span></p>` : ''}
     <div class="kp">
-      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('star')}</span>Plan</div><b class="w">${c.comped ? 'Free' : PLAN[c.plan]}</b><span class="kp-s">${c.comped ? 'Every feature, nothing charged' : `Paid ${c.interval}ly`}</span></div>
-      <div class="rise" style="--i:3"><div class="kp-h"><span class="cn-ic b">${ic('ppl')}</span>People paid for</div><b class="num" data-count="${c.seats || 0}">${c.seats || 0}</b><span class="kp-s">${c.monthly_cents ? `${usd(c.monthly_cents)} a month` : c.after_trial_cents ? `${usd(c.after_trial_cents)} a month after the trial` : 'Nothing charged now'}</span></div>
+      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('star')}</span>Plan</div><b class="w">${c.demo ? `Demo of ${PLAN[c.plan]}` : c.comped ? 'Free' : PLAN[c.plan]}</b><span class="kp-s">${c.demo ? 'Never billed' : c.comped ? 'Every feature, nothing charged' : `Paid ${c.interval}ly`}</span></div>
+      <div class="rise" style="--i:3"><div class="kp-h"><span class="cn-ic b">${ic('ppl')}</span>${c.demo ? 'People in it' : 'People paid for'}</div><b class="num" data-count="${c.seats || 0}">${c.seats || 0}</b><span class="kp-s">${c.demo ? (c.demo_samples ? 'Mostly samples, never billed' : 'Never billed') : c.monthly_cents ? `${usd(c.monthly_cents)} a month` : c.after_trial_cents ? `${usd(c.after_trial_cents)} a month after the trial` : 'Nothing charged now'}</span></div>
       <div class="rise" style="--i:4"><div class="kp-h"><span class="cn-ic g">${ic('money')}</span>Paid so far</div><b class="num" data-count="${c.paid_total_cents}" data-fmt="usd">${usd(c.paid_total_cents)}</b><span class="kp-s">${paid} payment${paid === 1 ? '' : 's'}${waiting ? `, ${waiting} declined` : ''}</span></div>
       <div class="rise" style="--i:5"><div class="kp-h"><span class="cn-ic a">${ic('clock')}</span>Last used</div><b class="w">${esc(ago(c.last_used_at).replace(/^./, (x) => x.toUpperCase()))}</b><span class="kp-s">${c.tracked_today ? `${c.tracked_today} tracked time in the last day` : 'Nobody tracked time in the last day'}</span></div>
     </div>
     ${lifecycle(c)}
     <div class="cn-cols">
       <div class="cn-col">
-        <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
+        <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7"><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
       <div class="cn-col">
@@ -275,6 +281,17 @@ async function company(slug, again = false) {
   root.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', async () => {
     const a = b.dataset.a;
     if (a === 'extend') return act(b, 'extend', { days: 7 }, `${c.name} has 7 more days`);
+    if (a === 'pw' && await confirmDlg({ title: `A new sign-in password for ${esc(first)}?`, text: `The old one stops working and anyone signed in as ${esc(first)} is signed out. ${esc(first)} chooses their own password again at the next sign-in.`, action: 'Make a new password' })) {
+      b.disabled = true;
+      try { demoReady = await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/demo-password`); demoReady.fresh = false; location.hash = '#/demo/ready'; }
+      catch (e) { b.disabled = false; toast(e.message, true); }
+      return;
+    }
+    if (a === 'samples') {
+      if (c.demo_samples && !await confirmDlg({ title: 'Refresh the sample data?', text: 'The sample people and their two weeks are made again, up to today. Anything else in the company stays as it is.', action: 'Refresh it' })) return;
+      return act(b, 'demo-refresh', {}, c.demo_samples ? 'The sample data is up to date again' : 'Sample data added');
+    }
+    if (a === 'real' && await confirmDlg({ title: `Make ${esc(c.name)} a real account?`, text: `The sample people and their hours are taken out. What ${esc(first)} added stays. The demo banner goes, and a normal ${c.trial_days || 14}-day trial starts today.`, action: 'Make it real' })) return act(b, 'make-real', {}, `${c.name} is a real account now`);
     if (a === 'comp') return act(b, 'flags', { comped: !c.comped }, c.comped ? `${c.name} pays again from its next bill` : `${c.name} is free now`);
     if (a === 'man') return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
     if (a === 'remove' && await confirmDlg({ title: `Remove ${c.name}?`, text: `${c.never_paid ? `${esc(c.name)} never paid, so it can go now. ` : ''}Its address stops working and everyone there is signed out. The folder moves out of the service, to <b>removed/</b> on the server; it isn’t erased, so it can still be restored by hand.`, word: c.slug, action: 'Remove the company' })) {
@@ -361,11 +378,123 @@ async function requests() {
   if (cp) cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(rqLink.link); toast('Link copied'); } catch { toast('Select the link and copy it', true); } });
 }
 
+
+// ---- demo companies
+let demoReady = null, cfg = null;
+const longDay = (iso) => new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+async function demoNew() {
+  document.title = 'New demo company · Owner console';
+  if (!cfg) { try { cfg = await call('GET', '/api/console/demos/config'); env = env || { mail: cfg.mail }; } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><a class="cn-back" href="#/">${ic('back')}All companies</a><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; } }
+  const plans = cfg.plans.length ? cfg.plans : [{ id: 'starter', name: 'Starter' }, { id: 'business', name: 'Business' }, { id: 'pro', name: 'Pro' }];
+  root.innerHTML = `${top(envChips() + signOut)}<main class="cn-wrap dm-wrap">
+    <a class="cn-back rise" style="--i:0" href="#/">${ic('back')}All companies</a>
+    <div class="dm-cols">
+    <form class="panel dm-form rise" style="--i:1" id="dm" novalidate>
+      <div class="dm-h"><h1>New demo company</h1><p>For someone you’re showing Staffwarden to. It’s ready the moment you create it: no request, no setup link. They sign in as the owner.</p></div>
+      <fieldset><legend>Who it’s for</legend>
+        <div class="rq-2"><label>Their name<input name="name" autocomplete="off" maxlength="100" required placeholder="Richard Hale"></label>
+        <label>Their email<input name="email" type="email" autocomplete="off" maxlength="200" required placeholder="richard@halefreight.com"></label></div>
+        <p class="dm-hint">They sign in with it. Nothing is sent unless you choose to.</p>
+        <div class="rq-2"><label>Company<input name="company" autocomplete="off" maxlength="80" required placeholder="Hale Freight"></label>
+        <label>Country<select name="country">${cfg.countries.map((c) => `<option value="${esc(c.code)}"${c.code === 'US' ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label></div>
+        <label>Address<span class="dm-addr"><input name="slug" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="halefreight"><span>.${esc(cfg.base_domain || 'staffwarden.com')}</span></span></label>
+        <p class="dm-hint" id="dm-slug">Filled in from the company name. You can change it.</p>
+      </fieldset>
+      <fieldset><legend>What’s in it</legend>
+        <label class="dm-check"><input type="checkbox" name="sample" checked><span><b>Fill it with sample data</b><span>8 made-up people in two teams, with the last two weeks of hours, breaks, attendance, check-ins, tasks and a few time-off requests. Screenshots are plain placeholders, never anyone’s real screen.</span></span></label>
+        <div class="rq-2"><label>How long the demo lasts<select name="days">${[7, 14, 30].map((n) => `<option value="${n}"${n === 14 ? ' selected' : ''}>${n} days</option>`).join('')}</select></label>
+        <label>Plan to show<select name="plan">${plans.map((p) => `<option value="${esc(p.id)}"${p.id === 'pro' ? ' selected' : ''}>${esc(p.name)}${p.id === 'pro' ? ', everything on' : ''}</option>`).join('')}</select></label></div>
+      </fieldset>
+      <p class="rq-flag" id="dm-err" hidden></p>
+      <div class="rq-btns"><button class="cn-btn pri big" type="submit">${ic('demo')}Create demo company</button><span class="dm-free">Free while it’s a demo. Never billed.</span></div>
+    </form>
+    <aside class="dm-side rise" style="--i:2"><h2>What they get</h2><ul>
+      <li><b>The owner’s view.</b> The same pages your CEO uses: dashboard, people, payroll, settings.</li>
+      <li><b>A one-time password.</b> They choose their own the first time they sign in.</li>
+      <li><b>A company that looks busy.</b> Charts, timesheets and a payroll month to open, so there’s something to see on day one.</li>
+      <li><b>An end date.</b> It pauses on its own when the demo ends. You can extend it, or make it a real account.</li></ul>
+      <p>Nothing about your own company is shared. The demo is a separate company with its own data.</p></aside>
+    </div></main>`;
+  wireOut();
+  const f = $('#dm'), slug = f.slug, hint = $('#dm-slug'), err = $('#dm-err');
+  let typed = false, timer = null, seq = 0;
+  slug.addEventListener('input', () => { typed = !!slug.value; slug.value = slug.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); check(slug.value); });
+  const check = (v, fromName) => {
+    clearTimeout(timer);
+    const n = ++seq;
+    timer = setTimeout(async () => {
+      if (!v && !fromName) { hint.textContent = 'Filled in from the company name. You can change it.'; hint.classList.remove('bad'); return; }
+      try {
+        const r = await call('GET', `/api/console/demos/suggest?company=${encodeURIComponent(v)}`);
+        if (n !== seq) return;
+        if (fromName && !typed) slug.value = r.slug;
+        const bad = fromName ? r.problem : (r.slug !== v ? 'Use lowercase letters, numbers and dashes' : r.problem);
+        hint.textContent = bad || 'Free'; hint.classList.toggle('bad', !!bad); hint.classList.toggle('good', !bad);
+      } catch { /* the create call checks again */ }
+    }, 250);
+  };
+  f.company.addEventListener('input', () => { if (!typed) check(f.company.value.trim(), true); });
+  f.name.focus();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const b = f.querySelector('[type=submit]');
+    const body = { name: f.name.value.trim(), email: f.email.value.trim(), company: f.company.value.trim(), slug: slug.value.trim(), country: f.country.value, days: +f.days.value, plan: f.plan.value, sample: f.sample.checked };
+    const miss = !body.name ? ['name', 'Type their name'] : !body.email ? ['email', 'Type their email'] : !body.company ? ['company', 'Type the company name'] : null;
+    if (miss) { err.hidden = false; err.innerHTML = `${ic('warn')}<span>${esc(miss[1])}</span>`; f[miss[0]].focus(); return; }
+    b.disabled = true; err.hidden = true; b.lastChild.textContent = body.sample ? 'Making it and filling it in…' : 'Making it…';
+    try { demoReady = await call('POST', '/api/console/demos', body); demoReady.fresh = true; lastOverview = null; location.hash = '#/demo/ready'; }
+    catch (x) { b.disabled = false; b.lastChild.textContent = 'Create demo company'; err.hidden = false; err.innerHTML = `${ic('warn')}<span>${esc(x.message)}</span>`; }
+  });
+}
+function demoText(d) {
+  const first = (d.owner_name || '').split(' ')[0] || 'there';
+  return `Hi ${first}, here’s your Staffwarden demo.\n\nSign in at: ${d.url}\nEmail: ${d.email}\nOne-time password: ${d.password}\n\nYou’ll choose your own password when you sign in.${d.sample_people || d.demo_samples ? ' The people and hours in it are samples, so click around freely.' : ''} It’s yours until ${shortDay(d.ends_at)}.`;
+}
+function demoDone() {
+  const d = demoReady, first = (d.owner_name || 'them').split(' ')[0];
+  document.title = `${d.name} is ready · Owner console`;
+  const sub = d.fresh ? `${d.sample_people ? `Sample data filled in: ${d.sample_people} people, the last two weeks.` : 'No sample data, so it starts empty.'} The demo ends on ${longDay(d.ends_at)}.` : `A new one-time password for ${esc(first)}. The old one no longer works.`;
+  root.innerHTML = `${top(envChips() + signOut)}<main class="cn-wrap dm-wrap"><div class="dm-cols">
+    <section class="panel dm-ready rise" style="--i:0" aria-labelledby="dm-t">
+      <div class="dm-rh"><span class="dm-okic">${ic('ok')}</span><div><h1 id="dm-t">${d.fresh ? `${esc(d.name)} is ready` : 'New password made'}</h1><p>${sub}</p></div></div>
+      <p class="rq-flag">${ic('warn')}<span>The password is shown only now. Copy it or email it before you leave this page. Lost it? Make a new one from the company’s page.</span></p>
+      <dl class="dm-dl"><div><dt>Sign in at</dt><dd><b>${esc(d.address)}</b></dd></div><div><dt>Email</dt><dd>${esc(d.email)}</dd></div><div><dt>One-time password</dt><dd><code>${esc(d.password)}</code></dd></div></dl>
+      <p class="dm-hint">${esc(first)} chooses their own password the first time they sign in. This one works until ${shortDay(d.ends_at)}.</p>
+      <div class="rq-btns"><button class="cn-btn pri big" type="button" id="dm-copy">${ic('copy')}<span>Copy all</span></button>
+        <button class="cn-btn big" type="button" id="dm-mail" ${env && env.mail === false ? 'disabled title="Email isn’t set up"' : ''}>${ic('mail')}<span>Email it to ${esc(first)}</span></button>
+        <span class="sp"></span><a class="cn-btn big dm-open" href="#/c/${encodeURIComponent(d.slug)}">Open the company page</a></div>
+      <p class="dm-sent" id="dm-sent" hidden></p>
+    </section>
+    <aside class="dm-side rise" style="--i:1"><h2>What “Copy all” puts on your clipboard</h2><pre>${esc(demoText(d))}</pre><p>Ready to paste into WhatsApp or an email of your own.</p></aside>
+  </div></main>`;
+  wireOut();
+  $('#dm-copy').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    try { await navigator.clipboard.writeText(demoText(d)); } catch {
+      const t = document.createElement('textarea'); t.value = demoText(d); document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    b.querySelector('span').textContent = 'Copied'; toast('Copied. Paste it into WhatsApp or an email.');
+    setTimeout(() => { if (b.isConnected) b.querySelector('span').textContent = 'Copy all'; }, 2500);
+  });
+  $('#dm-mail').addEventListener('click', async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.querySelector('span').textContent = 'Sending…';
+    try {
+      await call('POST', `/api/console/companies/${encodeURIComponent(d.slug)}/demo-email`, { password: d.password });
+      b.querySelector('span').textContent = 'Emailed';
+      const s = $('#dm-sent'); s.hidden = false; s.textContent = `Sent to ${d.email}, with the address, their email and the one-time password.`;
+    } catch (x) { b.disabled = false; b.querySelector('span').textContent = `Email it to ${first}`; toast(x.message, true); }
+  });
+  history.replaceState(null, '', '#/demo/ready');
+}
+
 function route() {
   if (!token) return signIn();
   const m = /^#\/c\/([a-z0-9-]+)/.exec(location.hash);
   window.scrollTo(0, 0);
   if (/^#\/requests/.test(location.hash)) return requests();
+  if (location.hash === '#/demo/new') return demoNew();
+  if (location.hash === '#/demo/ready') return demoReady ? demoDone() : (location.hash = '#/');
   return m ? company(m[1]) : overview();
 }
 window.addEventListener('hashchange', route);

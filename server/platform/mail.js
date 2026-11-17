@@ -23,7 +23,7 @@ function layout({ base, paras, button, after = [], foot }) {
 ${foot ? `<tr><td style="padding:14px 28px 22px;border-top:1px solid #E4E0F5;font-size:12.5px;line-height:1.5;color:#5B5480">${foot}</td></tr>` : ''}
 </table></td></tr></table></body></html>`;
 }
-const strip = (h) => String(h).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const strip = (h) => String(h).replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
 // the emails; each returns { subject, paras, button, after, foot } with HTML-safe text already escaped
 const T = {
@@ -43,6 +43,7 @@ const T = {
   access_request: (d) => ({ subject: `${d.company} asked for access`, paras: [`<b>${esc(d.company)}</b> wants to use Staffwarden.`, `${esc(d.name)} &lt;${esc(d.email)}&gt;, ${esc(d.size || 'size not given')}, ${esc(d.country || 'country not given')}.`, ...(d.note ? [`“${esc(d.note)}”`] : [])], button: { label: 'Review it in the console', url: d.url }, foot: 'You get this because you are listed as a console admin.' }),
   access_approved: (d) => ({ subject: `${d.company} is approved: set up your company`, paras: [`Hi ${esc(d.name)}, we’ve approved <b>${esc(d.company)}</b>. Your ${d.trialDays}-day free trial starts when you finish setup, and every feature is on while it runs.`, 'Setup takes about a minute: choose your company’s address and your password. Then you can invite your team or create their logins.'], button: { label: `Set up ${d.company}`, url: d.link }, after: d.message ? [`A note from us: “${esc(d.message)}”`] : [], foot: 'The link works once and for 7 days. If it runs out, reply and we’ll send a new one. You get this because you asked for access to Staffwarden.' }),
   access_declined: (d) => ({ subject: `About your Staffwarden request for ${d.company}`, paras: [`Hi ${esc(d.name)}, thanks for asking about Staffwarden for ${esc(d.company)}. We can’t open it for you right now.`, ...(d.message ? [esc(d.message)] : []), 'You’re welcome to ask again in 30 days, or reply to this email if something was wrong with the request.'], foot: 'You get this because you asked for access to Staffwarden.' }),
+  demo_signin: (d) => ({ subject: `Your Staffwarden demo: ${d.company}`, paras: [`Hi ${esc(String(d.name).split(' ')[0])}, here’s your Staffwarden demo for <b>${esc(d.company)}</b>.`, `Sign in at <b>${esc(d.address)}</b><br>Email: <b>${esc(d.email)}</b><br>One-time password: <b style="font-size:20px;letter-spacing:2px">${esc(d.password)}</b>`, `You’ll choose your own password when you sign in. The people and hours in it are samples, so click around freely. It’s yours until ${esc(longDay(d.endsAt))}.`], button: { label: 'Open your demo', url: d.url }, foot: 'Questions? Reply to this email; a person reads it.' }),
   console_code: (d) => ({ subject: `Your console code: ${d.code}`, paras: ['Here’s the code to open the Staffwarden owner console:', `<b style="font-size:26px;letter-spacing:6px">${esc(d.code)}</b>`, 'It works for 10 minutes.'], foot: 'Didn’t ask for this? Someone typed your email on the console sign-in. Nothing happens without the code.' }),
 };
 

@@ -13,8 +13,11 @@
 .acct-note .an-t { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
 .acct-note .an-t b { color: var(--ink); font-size: 14px; }
 .acct-note .btn { flex: none; }
+.acct-note.demo { border-color: rgba(155,123,255,.4); background: rgba(124,102,232,.12); }
+.acct-note .an-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; margin-right: 8px; border-radius: 99px; background: #8C78E8; color: #fff; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.bl-demo p:last-child { margin: 0; color: var(--ink-2); line-height: 1.55; }
 @keyframes anIn { from { opacity: 0; transform: translateY(-6px); } }
-@media (max-width: 760px) { .acct-note { margin: 0 14px 12px; flex-wrap: wrap; } .acct-note .an-t { flex-basis: calc(100% - 48px); } .acct-note .btn { margin-left: 48px; } }
+@media (max-width: 760px) { .acct-note { margin: 0 14px 12px; flex-wrap: wrap; } .acct-note .an-t { flex-basis: calc(100% - 48px); } .acct-note .btn { margin-left: 48px; } .acct-note.demo .an-t { flex-basis: 100%; } .acct-note.demo .btn { margin-left: 0; } }
 
 /* a page the plan doesn't include */
 .pg-gate { max-width: 560px; margin: 8vh auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 16px; }

@@ -5,7 +5,7 @@ import { get, post, put } from '../api.js';
 import { S, actions, empty, toast, errMsg, confirmBox, qAttr } from '../ui.js';
 import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
-import { billingBlock, accountBlock, loadBilling } from './billing.js';
+import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
@@ -31,7 +31,7 @@ function summaries(s, { storage, gifs, mail, co, bill } = {}) {
   const wd = new Set(String(s.work_days).split(',').map(Number));
   const extra = (s.blackout_apps || []).filter((a) => a.toLowerCase() !== 'whatsapp').length;
   return {
-    billing: bill ? (bill.comped ? 'Free' : bill.status === 'trial' ? `Trial, ${plural(bill.trial_days_left || 0, 'day')} left` : bill.status === 'past_due' ? 'Payment due' : bill.status === 'paused' ? 'Paused' : `${(bill.plans.find((p) => p.id === bill.plan) || {}).name || ''}, ${bill.interval}ly`) : '',
+    billing: bill ? (account() && account().demo ? 'Demo, never billed' : bill.comped ? 'Free' : bill.status === 'trial' ? `Trial, ${plural(bill.trial_days_left || 0, 'day')} left` : bill.status === 'past_due' ? 'Payment due' : bill.status === 'paused' ? 'Paused' : `${(bill.plans.find((p) => p.id === bill.plan) || {}).name || ''}, ${bill.interval}ly`) : '',
     account: 'Owner, currency, export',
     company: co && co.images && co.images.logo ? 'Logo and details' : co && (co.address || co.ntn) ? 'Details, no logo yet' : 'Add your logo',
     hours: `${short(s.shift_start)}–${short(s.shift_end)}, ${dayRun(wd)}`,
