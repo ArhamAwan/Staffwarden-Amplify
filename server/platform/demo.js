@@ -69,8 +69,8 @@ function seed(app, { now = Date.now() } = {}) {
       let username = `sample.${p.name.toLowerCase().replace(/[^a-z]+/g, '.')}`;
       for (let n = 2; db.prepare('SELECT 1 FROM users WHERE email = ?').get(username); n++) username = `sample.${p.name.toLowerCase().replace(/[^a-z]+/g, '.')}${n}`;
       const salt = crypto.randomBytes(16).toString('hex'), hash = crypto.randomBytes(32).toString('hex');   // no password opens it
-      const id = Number(db.prepare(`INSERT INTO users (email, name, role, pw_salt, pw_hash, team_id, title, tracks_time, consented_at, created_at, joined_at, last_seen_at)
-        VALUES (?,?,?,?,?,?,?,1,?,?,?,?)`).run(username, p.name, p.role || 'employee', salt, hash, teamId(p.team), p.title, joined, joined, joined, iso(now - 20 * MIN)).lastInsertRowid);
+      const id = Number(db.prepare(`INSERT INTO users (email, name, role, pw_salt, pw_hash, team_id, title, tracks_time, consented_at, consent_version, created_at, joined_at, last_seen_at)
+        VALUES (?,?,?,?,?,?,?,1,?,?,?,?,?)`).run(username, p.name, p.role || 'employee', salt, hash, teamId(p.team), p.title, joined, ctx.POLICY_VERSION || 3, joined, joined, iso(now - 20 * MIN)).lastInsertRowid);
       made.users.push(id);
       if (p.role === 'manager') db.prepare('INSERT OR IGNORE INTO manager_teams (user_id, team_id) VALUES (?,?)').run(id, teamId(p.team));
       db.prepare('INSERT OR REPLACE INTO pay_setup (user_id, base, currency, tax_mode, updated_at) VALUES (?,?,?,?,?)').run(id, p.base * (cfg.payCurrency === 'PKR' ? 80 : 1), cfg.payCurrency || 'USD', cfg.payCurrency === 'PKR' ? 'pk' : 'none', joined);

@@ -99,17 +99,18 @@ test('people can switch categories off; managers see team alerts in their settin
   assert.equal((await env.api('PUT', '/api/me/notify-prefs', { token: T('eve'), body: { categories: { nope: true } } })).status, 400);
 });
 
-test('time off: the owner hears about requests (not managers), the person hears the decision', async () => {
+test('time off: the owner and the person’s manager hear about requests, the person and the other hear the decision', async () => {
   const { ok } = env;
   const r = await ok('POST', '/api/timeoff', { token: T('dan'), body: { kind: 'paid', start_day: '2026-11-11', end_day: '2026-11-11', note: 'Family wedding' } });
   const m = (await inbox('owner')).items[0];
   assert.equal(m.kind, 'timeoff_request');
   assert.match(m.body, /Paid, Wed, Nov 11: Family wedding/);
-  assert.ok(!(await kinds('mona')).includes('timeoff_request'), 'managers are not asked: only the owner decides');
+  assert.ok((await kinds('mona')).includes('timeoff_request'), 'his manager is asked too');
   await ok('POST', `/api/timeoff/${r.id}/decision`, { token: T('owner'), body: { approve: false, note: 'Release week, can we move it?' } });
   const d = (await inbox('dan')).items[0];
   assert.equal(d.title, 'Owner declined your time off');
   assert.match(d.body, /Release week/);
+  assert.match((await inbox('mona')).items[0].title, /^Owner declined .*time off$/, 'his manager hears who decided');
 });
 
 test('once a working day, from the start of the shift: what is due today or overdue', async () => {

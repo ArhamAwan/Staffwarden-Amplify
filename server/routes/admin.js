@@ -29,6 +29,7 @@ module.exports = (ctx) => {
     leave_days_per_year: ['leaveDaysPerYear', (v) => int(v, 'leave_days_per_year', 0, 365)],
     paid_leave_per_month: ['paidLeavePerMonth', (v) => int(v, 'paid_leave_per_month', 0, 31)],
     no_sandwich_leave: ['noSandwichLeave', (v) => B(v, 'no_sandwich_leave')],
+    managers_approve_leave: ['managersApproveLeave', (v) => B(v, 'managers_approve_leave')],
     no_signal_min: ['noSignalMin', (v) => int(v, 'no_signal_min', 1, 60)],
     stale_min: ['staleMin', (v) => int(v, 'stale_min', 5, 240)],
     employees_can_delete_shots: ['employeesCanDeleteShots', (v) => B(v, 'employees_can_delete_shots')],

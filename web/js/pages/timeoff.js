@@ -6,20 +6,27 @@ import { isMgr as isMgrOnly, loadPeople, select, companyToday, myToday } from '.
 const isMgr = () => isMgrOnly() || !!S.me.hr;
 
 // the company's rules: paid days a month (no carrying over), unpaid any time, nothing next to a weekend or
-// holiday unless it's an emergency, and only the owner decides
+// holiday unless it's an emergency. The owner decides, and each person's manager too unless that's switched off
 // the one who approves, by name; "the CEO" when the install has no owner's name
 const owner = (cap = true) => S.settings.owner_name || (cap ? 'The CEO' : 'the CEO');
 const ownerFirst = (cap = true) => (S.settings.owner_name ? S.settings.owner_name.split(' ')[0] : cap ? 'The CEO' : 'the CEO');
 const perMonth = () => Number(S.settings.paid_leave_per_month ?? 1);
 const isOwner = () => S.me.role === 'owner';
+const mgrsDecide = () => S.settings.managers_approve_leave !== false;
+// a manager who decides for their own people (never their own request)
+const decidesTeam = () => S.me.role === 'manager' && mgrsDecide();
+const canDecide = (r) => r.status === 'pending' && r.user_id !== S.me.id && (isOwner() || (decidesTeam() && (S.people || []).some((p) => p.id === r.user_id)));
+// who approves, in words: "Basit" or "your manager or Basit"
+const approver = (cap = true) => (mgrsDecide() ? `${cap ? 'Your' : 'your'} manager or ${ownerFirst(false)}` : ownerFirst(cap));
 // who did what: approved or declined by the CEO; cancelled by whoever cancelled it (and approved by whom, before)
 const first1 = (n) => String(n || '').split(' ')[0];
 const statusBy = (r) => {
   if (r.status === 'cancelled') return r.cancelled_by ? html` <span class="small muted">by ${r.cancelled_by_id === r.user_id ? 'them' : r.cancelled_by}${r.decided_by && r.decided_at ? `, after ${first1(r.decided_by)} approved it` : ''}</span>` : '';
-  return r.decided_by ? html` <span class="small muted">by ${r.decided_by}</span>` : '';
+  if (!r.decided_by) return '';
+  return html` <span class="small muted">by ${r.decided_by === S.me.name ? 'you' : r.decided_by}</span>`;
 };
 // the person: their own while it waits, or before approved time off starts. The CEO: anyone's, with a reason.
-const canCancel = (r, today) => ['pending', 'approved'].includes(r.status) && (isOwner() || (r.user_id === S.me.id && (r.status === 'pending' || r.start_day > today)));
+const canCancel = (r, today) => ['pending', 'approved'].includes(r.status) && (isOwner() || (r.user_id !== S.me.id && decidesTeam() && (S.people || []).some((p) => p.id === r.user_id)) || (r.user_id === S.me.id && (r.status === 'pending' || r.start_day > today)));
 const range = (r) => (r.start_day === r.end_day ? dayShort(r.start_day) : `${dayMD(r.start_day)} to ${dayMD(r.end_day)}`);
 
 export default {
@@ -45,15 +52,16 @@ export default {
       <td>${r.paid ? 'Paid' : 'Unpaid'}${r.emergency ? html` ${tag('pending', 'Emergency')}` : ''}</td><td class="num">${range(r)}</td><td class="num">${plural(r.working_days, 'working day')}</td>
       <td>${tag(r.status, { pending: 'Waiting', approved: 'Approved', denied: 'Declined', cancelled: 'Cancelled' }[r.status] || r.status)}${statusBy(r)}</td>
       <td class="muted small">${r.note || ''}${r.decision_note ? html`<br><i>Reply: ${r.decision_note}</i>` : ''}${r.cancel_note ? html`<br><i>Why it was cancelled: ${r.cancel_note}</i>` : ''}</td>
-      <td class="r nowrap">${r.status === 'pending' && isOwner() && r.user_id !== S.me.id ? html`<button class="btn sm primary" data-act="decide" data-id="${r.id}" data-approve="1" data-who="${r.user_name}" data-range="${range(r)}" data-emergency="${r.emergency ? '1' : ''}" data-note="${r.note || ''}">Approve</button> <button class="btn sm" data-act="decide" data-id="${r.id}" data-who="${r.user_name}" data-range="${range(r)}">Decline</button> `
+      <td class="r nowrap">${canDecide(r) ? html`<button class="btn sm primary" data-act="decide" data-id="${r.id}" data-approve="1" data-who="${r.user_name}" data-range="${range(r)}" data-emergency="${r.emergency ? '1' : ''}" data-note="${r.note || ''}">Approve</button> <button class="btn sm" data-act="decide" data-id="${r.id}" data-who="${r.user_name}" data-range="${range(r)}">Decline</button> `
         : ''}${canCancel(r, today) ? html`<button class="btn sm danger" data-act="cancel-leave" data-id="${r.id}" data-mine="${r.user_id === S.me.id ? '1' : ''}" data-who="${r.user_name}" data-range="${range(r)}">Cancel</button>` : ''}</td></tr>`;
     const table = (list, empt) => list.length ? html`<div class="tbl-wrap"><table class="t stack"><thead><tr>${mgr ? html`<th>Person</th>` : ''}<th>Pay</th><th>Dates</th><th>Length</th><th>Status</th><th>Reason</th><th></th></tr></thead><tbody>${list.map((r) => (r.mo ? html`<tr class="lv-mo" data-k="m${r.mo}"><th colspan="${mgr ? 7 : 6}" scope="colgroup">${monthLabel(r.mo)}<span>${plural(r.n, 'request')}</span></th></tr>` : row(r)))}</tbody></table></div>` : empty(empt[0], empt[1]);
     return html`
-      <div class="page-h"><div><h1>Time off</h1><p class="sub">${isOwner() ? 'You approve or decline every request' : `${owner()} approves every request`}</p></div>
-        <div class="tools"><button class="btn primary" data-act="new-leave">${isOwner() ? 'Record time off' : mgr ? 'Ask for time off' : 'Request time off'}</button></div></div>
+      <div class="page-h"><div><h1>Time off</h1><p class="sub">${isOwner() ? (mgrsDecide() ? 'You and each person’s manager approve or decline requests' : 'You approve or decline every request') : decidesTeam() ? `You approve your team’s requests. ${owner()} approves yours` : `${approver()} approves every request`}</p></div>
+        <div class="tools"><button class="btn primary" data-act="new-leave">${isOwner() || decidesTeam() ? 'Record time off' : mgr ? 'Ask for time off' : 'Request time off'}</button></div></div>
       ${rules()}
       ${leaveBento({ reqs, hol, refs, pending, away, upcoming, mine, mgr, today })}
-      ${pending.length && !status ? html`<section class="panel flush"><header><h2>${isOwner() ? 'Waiting for your decision' : `Waiting for ${ownerFirst(false)}`}</h2></header><div class="body">${table(pending, ['', ''])}</div></section>` : ''}
+      ${(() => { if (!pending.length || status) return ''; const mineToDo = pending.filter(canDecide), rest = pending.filter((r) => !canDecide(r));
+        return html`${mineToDo.length ? html`<section class="panel flush"><header><h2>Waiting for your decision</h2></header><div class="body">${table(mineToDo, ['', ''])}</div></section>` : ''}${rest.length ? html`<section class="panel flush"><header><h2>Waiting for ${isOwner() || decidesTeam() ? 'someone else' : approver(false)}</h2></header><div class="body">${table(rest, ['', ''])}</div></section>` : ''}`; })()}
       ${requestsPanel({ reqs, status, mgr, today, q, table })}
       ${holidaysPanel(allHol, refs, today)}
       ${mgr ? html`<section class="panel flush"><header><h2>This month</h2><span class="muted small">${monthLabel(today.slice(0, 7))} · ${plural(perMonth(), 'paid day')} each</span></header><div class="body"><div class="tbl-wrap"><table class="t"><thead><tr><th>Person</th><th class="r">Paid used</th><th class="r">Paid left</th><th class="r">Unpaid</th><th></th></tr></thead><tbody>
@@ -95,7 +103,8 @@ function rules() {
     <div><b>${plural(n, 'paid day')} a month</b><span>Use ${n === 1 ? 'it' : 'them'} that month; unused days don’t carry over.</span></div>
     <div><b>Unpaid, any time</b><span>Take as many as you need. Each one comes off that month’s pay.</span></div>
     ${S.settings.no_sandwich_leave !== false ? html`<div><b>Not next to a weekend</b><span>No time off on a Friday, a Monday or beside a holiday, unless it’s an emergency.</span></div>` : ''}
-    <div><b>${ownerFirst()} approves</b><span>Every request goes to ${isOwner() ? 'you' : owner(false)}. You get a notification either way.</span></div></section>`;
+    ${mgrsDecide() ? html`<div><b>${isOwner() ? 'You or their manager' : `Manager or ${ownerFirst()}`} approves</b><span>Each request goes to the person’s manager and ${isOwner() ? 'you' : owner(false)}. Whoever decides first, everyone sees who it was.</span></div>`
+      : html`<div><b>${ownerFirst()} approves</b><span>Every request goes to ${isOwner() ? 'you' : owner(false)}. You get a notification either way.</span></div>`}</section>`;
 }
 
 const code = (r) => ({ 'United States': 'US', Pakistan: 'PK' }[r] || String(r || '').slice(0, 2).toUpperCase());
@@ -157,12 +166,12 @@ function leaveBento({ reqs, hol, refs, pending, away, upcoming, mine, mgr, today
     ? html`<div class="kpi bt-wa ${pending.length ? 'warn' : 'good'}"><div class="l">${icon('bell')}Waiting for a decision</div><div class="v">${pending.length}</div>
         ${p0 ? html`${p0.note ? html`<p class="lv-q">“${p0.note}”</p>` : ''}<div class="lv-who">${face(p0.user_id, p0.user_name)}<span><b>${p0.user_name}</b>, ${range(p0)}<br><span class="muted">${plural(p0.working_days, 'working day')}</span></span></div>` : html`${upcoming.length ? html`<ul class="at-who lv-up">${upcoming.slice(0, 3).map((r) => html`<li>${face(r.user_id, r.user_name)}<span><b>${first(r.user_name)}</b>, ${range(r)}</span></li>`)}</ul>` : ''}<div class="f">All caught up.${upcoming.length ? ` ${plural(upcoming.length, 'approved request')} coming up.` : ''} New requests show here and you get a notification.</div>`}</div>`
     : html`<div class="kpi bt-wa good"><div class="l">${icon('sun')}Paid days left in ${monthLabel(today.slice(0, 7)).split(' ')[0]}</div><div class="lv-ring"><div class="bt-ringw">${ring(mine ? (100 * mine.left) / Math.max(1, mine.allowance) : 0, 'good')}<span class="bt-rv"><b class="num">${mine ? mine.left : 0}</b><small>of ${mine ? mine.allowance : 0}</small></span></div>
-        <span class="muted small">${mine && mine.taken ? `${mine.taken} used` : 'None used yet'}${mine && mine.asked ? `, ${mine.asked} asked for` : ''}${mine && mine.unpaid ? `. ${plural(mine.unpaid, 'unpaid day')} this month` : ''}${pending.length ? `. ${pending.length} waiting for ${ownerFirst(false)}` : ''}</span></div></div>`;
+        <span class="muted small">${mine && mine.taken ? `${mine.taken} used` : 'None used yet'}${mine && mine.asked ? `, ${mine.asked} asked for` : ''}${mine && mine.unpaid ? `. ${plural(mine.unpaid, 'unpaid day')} this month` : ''}${pending.length ? `. ${pending.length} waiting for ${approver(false)}` : ''}</span></div></div>`;
   // this month, in date order: holidays (off or for reference), then who is away or asked
   const rows = [
     ...hols.map((h) => ({ day: h.day, k: `h${h.day}`, html: html`<li class="lv-ev hol"><span class="lv-dt"><small>${wd(h.day)}</small>${Number(h.day.slice(8))}</span><span class="lv-ev-t"><b>${h.name}</b><span>Day off for everyone</span></span><span class="lv-tag hol">Day off</span></li>` })),
     ...rfs.map((r) => ({ day: r.day, k: `o${r.id}`, html: html`<li class="lv-ev ref"><span class="lv-dt"><small>${wd(r.day)}</small>${Number(r.day.slice(8))}</span><span class="lv-ev-t"><b>${r.name}</b><span>${r.region || 'Holiday elsewhere'} · a normal working day here</span></span><span class="lv-tag ref">${code(r.region)}</span></li>` })),
-    ...live.map((r) => ({ day: r.start_day < `${m}-01` ? `${m}-01` : r.start_day, k: `r${r.id}`, html: html`<li class="lv-ev ${r.status === 'pending' ? 'ask' : 'off'}"><span class="lv-dt"><small>${wd(r.start_day)}</small>${Number(r.start_day.slice(8))}</span><span class="lv-ev-t"><b>${r.user_name}</b><span>${range(r)} · ${r.paid ? 'paid' : 'unpaid'}</span></span><span class="lv-tag ${r.status === 'pending' ? 'ask' : 'off'}">${r.status === 'pending' ? 'Asked' : 'Away'}</span></li>` })),
+    ...live.map((r) => ({ day: r.start_day < `${m}-01` ? `${m}-01` : r.start_day, k: `r${r.id}`, html: html`<li class="lv-ev ${r.status === 'pending' ? 'ask' : 'off'}"><span class="lv-dt"><small>${wd(r.start_day)}</small>${Number(r.start_day.slice(8))}</span><span class="lv-ev-t"><b>${r.user_name}</b><span>${range(r)} · ${r.paid ? 'paid' : 'unpaid'}${r.status === 'approved' && r.decided_by ? ` · approved by ${r.decided_by === S.me.name ? 'you' : first(r.decided_by)}` : ''}</span></span><span class="lv-tag ${r.status === 'pending' ? 'ask' : 'off'}">${r.status === 'pending' ? 'Asked' : 'Away'}</span></li>` })),
   ].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
   const chips = rows.map((x) => x.html);
   return html`<section class="kpis bento lv-bento" aria-label="Time off at a glance">
@@ -179,11 +188,11 @@ function leaveBento({ reqs, hol, refs, pending, away, upcoming, mine, mgr, today
 }
 
 actions['new-leave'] = () => {
-  const mgr = isMgr(), own = isOwner();
+  const mgr = isMgr(), own = isOwner(), team = decidesTeam();
   const today = mgr ? companyToday() : myToday();
   const m = openModal({
     title: own ? 'Record time off' : mgr ? 'Ask for time off' : 'Request time off', submit: own ? 'Record' : 'Send request',
-    sub: own ? 'Time off you record is approved straight away.' : `${owner()} approves it. You’ll get a notification.`,
+    sub: own ? 'Time off you record is approved straight away.' : team ? `Time off you record for your team is approved straight away. Your own goes to ${owner(false)}.` : `${approver()} approves it. You’ll get a notification.`,
     body: html`${mgr ? html`<div class="field"><label class="f" for="lv-u">Person</label><select id="lv-u" name="user_id"><option value="${S.me.id}">Me</option>${(S.people || []).filter((p) => p.id !== S.me.id).map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select></div>` : ''}
       <div class="grid2"><div class="field"><label class="f" for="lv-s">First day</label><input id="lv-s" type="date" name="start_day" value="${today}" required></div>
       <div class="field"><label class="f" for="lv-e">Last day</label><input id="lv-e" type="date" name="end_day" value="${today}" required></div></div>
@@ -191,12 +200,13 @@ actions['new-leave'] = () => {
         <label class="lv-opt"><input type="radio" name="kind" value="paid" checked><span><b>Paid</b><small data-lv-paid>${plural(perMonth(), 'paid day')} a month</small></span></label>
         <label class="lv-opt"><input type="radio" name="kind" value="unpaid"><span><b>Unpaid</b><small>Comes off that month’s pay</small></span></label></fieldset>
       <div class="lv-check" data-lv-check role="status" aria-live="polite"></div>
-      <label class="lv-em" data-lv-em hidden><input type="checkbox" name="emergency"><span><b>This is an emergency</b><small>Say what happened below. ${ownerFirst()} decides.</small></span></label>
+      <label class="lv-em" data-lv-em hidden><input type="checkbox" name="emergency"><span><b>This is an emergency</b><small>Say what happened below. ${approver()} decides.</small></span></label>
       <div class="field"><label class="f" for="lv-n" data-lv-nl>Reason</label><textarea id="lv-n" name="note" maxlength="500" minlength="3" required placeholder="A family wedding, a doctor’s visit…"></textarea></div>`,
     onSubmit: async (fd) => {
       if (String(fd.get('note') || '').trim().length < 3) { f.querySelector('#lv-n').focus(); throw new Error(f.emergency && f.emergency.checked ? 'Say what the emergency is' : 'Give a reason for the time off'); }
       await post('/api/timeoff', { user_id: fd.get('user_id') ? Number(fd.get('user_id')) : undefined, kind: fd.get('kind'), start_day: fd.get('start_day'), end_day: fd.get('end_day'), note: fd.get('note') || null, emergency: !!fd.get('emergency') });
-      toast(own ? 'Time off recorded' : `Sent to ${ownerFirst(false)}`); S.refresh();
+      const forMe = !fd.get('user_id') || Number(fd.get('user_id')) === S.me.id;
+      toast(own || (team && !forMe) ? 'Time off recorded' : mgrsDecide() && !team ? 'Sent for approval' : `Sent to ${ownerFirst(false)}`); S.refresh();
     },
   });
   // as the dates and pay change: how many days, paid days left, and whether a day sits next to a weekend

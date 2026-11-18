@@ -110,6 +110,7 @@ module.exports = (ctx) => {
     leave_days_per_year: cfg.leaveDaysPerYear,
     paid_leave_per_month: cfg.paidLeavePerMonth,
     no_sandwich_leave: cfg.noSandwichLeave !== false,
+    managers_approve_leave: cfg.managersApproveLeave !== false,
     no_signal_min: cfg.noSignalMin,
     stale_min: cfg.staleMin,
     employees_can_delete_shots: !!cfg.employeesCanDeleteShots,

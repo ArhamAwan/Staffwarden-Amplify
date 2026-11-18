@@ -149,7 +149,7 @@ test('the day rolls over per person: a different time zone gets a different day'
   assert.ok(app);
 });
 
-test('time off: one paid day a month, unpaid as needed, no Monday or Friday unless an emergency, only the owner decides', async () => {
+test('time off: one paid day a month, unpaid as needed, no Monday or Friday unless an emergency, the owner or her manager decides', async () => {
   const { ok, api, tokens } = env;
   const carolId = (await ok('GET', '/api/users', { token: tokens.owner })).find((u) => u.name === 'Carol').id;
   // a paid day mid-week goes in, waiting for the owner
@@ -172,21 +172,31 @@ test('time off: one paid day a month, unpaid as needed, no Monday or Friday unle
   assert.equal((await api('POST', '/api/timeoff', { token: tokens.carol, body: { kind: 'unpaid', start_day: '2026-10-26', note: 'Sick', end_day: '2026-10-26', emergency: true } })).status, 400, 'say what happened');
   const em = await ok('POST', '/api/timeoff', { token: tokens.carol, body: { kind: 'unpaid', start_day: '2026-10-26', end_day: '2026-10-26', emergency: true, note: 'My father is in hospital' } });
   assert.equal(em.emergency, true); assert.deepEqual(em.sandwich_days, ['2026-10-26']);
-  // only the owner decides: not her manager, not herself
-  assert.equal((await api('POST', `/api/timeoff/${req.id}/decision`, { token: tokens.max, body: { approve: true } })).status, 403);
+  // she can't decide her own; with managers switched off, her manager can't either
   assert.equal((await api('POST', `/api/timeoff/${req.id}/decision`, { token: tokens.carol, body: { approve: true } })).status, 403);
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { managers_approve_leave: false } });
+  const off = await api('POST', `/api/timeoff/${req.id}/decision`, { token: tokens.max, body: { approve: true } });
+  assert.equal(off.status, 403); assert.doesNotMatch(off.data.error, /manager/);
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { managers_approve_leave: true } });
   assert.equal((await ok('GET', `/api/dashboard/team?day=${DAY}`, { token: tokens.max })).kpis.pending_timeoff, 3);
-  await ok('POST', `/api/timeoff/${req.id}/decision`, { token: tokens.owner, body: { approve: true, note: 'Enjoy' } });
+  // her manager approves, and the request says who did; the owner is told, and can't decide it again
+  const byMax = await ok('POST', `/api/timeoff/${req.id}/decision`, { token: tokens.max, body: { approve: true, note: 'Enjoy' } });
+  assert.deepEqual([byMax.status, byMax.decided_by], ['approved', 'Max']);
   await ok('POST', `/api/timeoff/${em.id}/decision`, { token: tokens.owner, body: { approve: true } });
   assert.equal((await api('POST', `/api/timeoff/${req.id}/decision`, { token: tokens.owner, body: { approve: false } })).status, 409, 'already decided');
-  // a manager recording time off for someone also waits for the owner; the owner's own goes straight in
+  assert.equal((await ok('GET', '/api/timeoff?status=approved', { token: tokens.carol })).find((x) => x.id === req.id).decided_by, 'Max', 'she sees who approved it');
+  // time off her manager records for her goes straight in, approved by him; the owner's own too
   const rec = await ok('POST', '/api/timeoff', { token: tokens.max, body: { user_id: carolId, kind: 'paid', start_day: '2026-11-04', note: 'Family matter', end_day: '2026-11-04' } });
-  assert.equal(rec.status, 'pending');
+  assert.deepEqual([rec.status, rec.decided_by], ['approved', 'Max']);
   const own = await ok('POST', '/api/timeoff', { token: tokens.owner, body: { kind: 'paid', start_day: '2026-11-04', note: 'Family matter', end_day: '2026-11-04' } });
   assert.equal(own.status, 'approved');
+  // a manager's own time off still waits for someone else
+  const maxOwn = await ok('POST', '/api/timeoff', { token: tokens.max, body: { kind: 'unpaid', start_day: '2026-11-11', note: 'Family matter', end_day: '2026-11-11' } });
+  assert.equal(maxOwn.status, 'pending');
+  assert.equal((await api('POST', `/api/timeoff/${maxOwn.id}/decision`, { token: tokens.max, body: { approve: true } })).status, 403);
 
-  // cancelling: not her manager; the owner only with a reason she sees; who cancelled is kept apart from who approved
-  assert.equal((await api('DELETE', `/api/timeoff/${rec.id}`, { token: tokens.max })).status, 403);
+  // cancelling someone else's needs a reason she sees; who cancelled is kept apart from who approved
+  assert.equal((await api('DELETE', `/api/timeoff/${rec.id}`, { token: tokens.max })).status, 400);
   assert.equal((await api('DELETE', `/api/timeoff/${rec.id}`, { token: tokens.owner })).status, 400);
   await ok('DELETE', `/api/timeoff/${rec.id}?reason=${encodeURIComponent('Client call that day')}`, { token: tokens.owner });
   const gone = (await ok('GET', '/api/timeoff?status=cancelled', { token: tokens.carol })).find((x) => x.id === rec.id);
