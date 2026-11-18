@@ -111,6 +111,11 @@ test('time off: the owner and the person’s manager hear about requests, the pe
   assert.equal(d.title, 'Owner declined your time off');
   assert.match(d.body, /Release week/);
   assert.match((await inbox('mona')).items[0].title, /^Owner declined .*time off$/, 'his manager hears who decided');
+  // time off the owner records for him: he's told, and so is his manager
+  await ok('POST', '/api/timeoff', { token: T('owner'), body: { user_id: ids.dan, kind: 'unpaid', start_day: '2026-11-25', end_day: '2026-11-25', note: 'Moving house' } });
+  assert.equal((await inbox('dan')).items[0].title, 'Owner recorded time off for you');
+  assert.match((await inbox('mona')).items[0].title, /^Owner recorded time off for /);
+  assert.ok(!(await kinds('owner')).filter((k) => k === 'timeoff_decision').length, 'the owner isn’t told about what they did themselves');
 });
 
 test('once a working day, from the start of the shift: what is due today or overdue', async () => {

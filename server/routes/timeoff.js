@@ -106,6 +106,8 @@ module.exports = (ctx) => {
     const what = `${w.paid ? 'Paid' : 'Unpaid'}, ${span}${emergency ? '. Emergency' : ''}${note ? `: ${String(note).slice(0, 120)}` : ''}`;
     if (!auto) ctx.notify.notify(deciders(target.id).filter((id2) => id2 !== user.id), { kind: 'timeoff_request', title: target.id === user.id ? `${target.name} asked for time off` : `${user.name} asked for time off for ${target.name}`, body: what, link: '#/timeoff', actor: user });
     else if (target.id !== user.id) ctx.notify.notify(target.id, { kind: 'timeoff_decision', title: `${user.name} recorded time off for you`, body: what, link: '#/timeoff', actor: user });
+    // the others who decide this person's time off (their manager, or the owner when a manager recorded it) hear too
+    if (auto && target.id !== user.id) ctx.notify.notify(deciders(target.id).filter((x) => x !== user.id), { kind: 'timeoff_decision', title: `${user.name} recorded time off for ${target.name}`, body: what, link: '#/timeoff', actor: user });
     emit('timeoff', target.id);
     return out(db.prepare('SELECT * FROM leave_requests WHERE id = ?').get(id));
   });
