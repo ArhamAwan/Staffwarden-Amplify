@@ -190,9 +190,16 @@ function createPlatform(opts) {
     const r = row(slug);
     if (!r) return;
     const n = countSeats(slug);
-    if (n !== r.seats) setRow(slug, { seats: n });
-    if (stripe.ready && r.stripe_subscription && r.stripe_item && (r.status === 'active' || r.status === 'trial' || r.status === 'past_due') && n !== r.billed_seats && !r.closing_at) {
-      await stripe.call('POST', `/subscription_items/${r.stripe_item}`, { quantity: Math.max(1, n), proration_behavior: 'create_prorations' });
+    // the most people each month: what a company paying by bank transfer is invoiced for, so archiving
+    // people the day before the invoice and bringing them back after saves nothing
+    const month = iso().slice(0, 7);
+    const peak = r.seats_peak_month === month ? { seats_peak: Math.max(r.seats_peak || 0, n) } : { seats_peak: n, seats_peak_month: month, seats_peak_last: r.seats_peak_month ? r.seats_peak || 0 : 0 };
+    if (n !== r.seats || peak.seats_peak !== r.seats_peak || peak.seats_peak_month) setRow(slug, { seats: n, ...peak });
+    // On a card: someone added is charged now for the time left in the period (as the Terms say), not at
+    // renewal, so adding people and closing before the renewal doesn't skip paying for them. Someone removed
+    // isn't refunded; the bill shrinks at the renewal (the sweep sets it then).
+    if (stripe.ready && r.stripe_subscription && r.stripe_item && (r.status === 'active' || r.status === 'trial' || r.status === 'past_due') && (n > (r.billed_seats || 0) || (r.status === 'trial' && n !== r.billed_seats)) && !r.closing_at) {
+      await stripe.call('POST', `/subscription_items/${r.stripe_item}`, { quantity: Math.max(1, n), proration_behavior: r.status === 'trial' ? 'none' : 'always_invoice' });
       setRow(slug, { billed_seats: n });
       event(slug, 'seats', `${n} people`);
     }
@@ -631,9 +638,19 @@ function createPlatform(opts) {
           }
         }
         if (r.pending_plan && r.stripe_subscription && r.paid_through && Date.parse(r.paid_through) - t <= 2 * DAY && priceId(r.pending_plan, r.pending_interval)) {
-          await stripe.call('POST', `/subscriptions/${r.stripe_subscription}`, { items: { 0: { id: r.stripe_item, price: priceId(r.pending_plan, r.pending_interval), quantity: Math.max(1, countSeats(r.slug)) } }, proration_behavior: 'none' });
-          setRow(r.slug, { plan: r.pending_plan, interval: r.pending_interval, pending_plan: null, pending_interval: null });
+          const n = Math.max(1, countSeats(r.slug));
+          await stripe.call('POST', `/subscriptions/${r.stripe_subscription}`, { items: { 0: { id: r.stripe_item, price: priceId(r.pending_plan, r.pending_interval), quantity: n } }, proration_behavior: 'none' });
+          setRow(r.slug, { plan: r.pending_plan, interval: r.pending_interval, pending_plan: null, pending_interval: null, billed_seats: n });
           event(r.slug, 'plan.changed', `${P.PLANS[r.pending_plan].name} at renewal`);
+        }
+        // people removed during the period come off at the renewal: the new bill counts who is there then
+        else if (stripe.ready && r.stripe_subscription && r.stripe_item && r.status === 'active' && !r.closing_at && r.paid_through && Date.parse(r.paid_through) - t <= 2 * DAY) {
+          const n = countSeats(r.slug);
+          if (n < (r.billed_seats || 0)) {
+            await stripe.call('POST', `/subscription_items/${r.stripe_item}`, { quantity: Math.max(1, n), proration_behavior: 'none' });
+            setRow(r.slug, { billed_seats: n });
+            event(r.slug, 'seats', `${n} people from the renewal`);
+          }
         }
       } catch (e) { log.error('sweep', r.slug, e.message); }
     }
@@ -678,7 +695,7 @@ function createPlatform(opts) {
     const each = P.seatCents(r.plan, r.interval);
     const monthly = r.comped ? 0 : Math.round((r.seats || 0) * (r.interval === 'year' ? each / 12 : each));
     const late = store.prepare("SELECT at FROM payments WHERE slug = ? AND status = 'failed' ORDER BY at DESC LIMIT 1").get(r.slug);
-    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
+    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
   };
 
   // ---------------- the plain address and the console: their API ----------------

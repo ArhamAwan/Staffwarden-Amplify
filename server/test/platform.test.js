@@ -265,9 +265,24 @@ test('billing: checkout carries the trial, Stripe’s news makes it active, a de
   assert.equal((await ok(at('orbit'), 'GET', '/api/billing', { token: o.token })).payments[0].status, 'paid');
   // a new person: Stripe is told the new count
   await ok(at('orbit'), 'POST', '/api/users', { token: o.token, body: { email: 'kai@orbit.test', name: 'Kai Ito', password: 'kai-pass-12345', role: 'employee' } });
-  await ok(at('orbit'), 'POST', '/api/users', { token: o.token, body: { email: 'lu@orbit.test', name: 'Lu Wen', password: 'lu-pass-123456', role: 'employee' } });
+  const lu = await ok(at('orbit'), 'POST', '/api/users', { token: o.token, body: { email: 'lu@orbit.test', name: 'Lu Wen', password: 'lu-pass-123456', role: 'employee' } });
   await new Promise((res) => setTimeout(res, 30));
   assert.equal(P.row('orbit').billed_seats, 2);
+  const seatCalls = () => stripeCalls.filter((c) => c.path.startsWith('/subscription_items/'));
+  assert.equal(seatCalls().at(-1).body.proration_behavior, 'always_invoice', 'someone added is charged now, not at the renewal');
+  // someone archived isn't refunded part-way: the bill shrinks at the renewal
+  const before = seatCalls().length;
+  await ok(at('orbit'), 'PATCH', `/api/users/${lu.id}`, { token: o.token, body: { active: false } });
+  await new Promise((res) => setTimeout(res, 30));
+  assert.equal(seatCalls().length, before, 'no credit for archiving mid-period');
+  assert.equal(P.row('orbit').billed_seats, 2);
+  const saved = clock.t;
+  clock.t = Date.parse(P.row('orbit').paid_through) - DAY;
+  await P.sweep();
+  assert.equal(seatCalls().at(-1).body.quantity, '1');
+  assert.equal(seatCalls().at(-1).body.proration_behavior, 'none');
+  assert.equal(P.row('orbit').billed_seats, 1, 'the renewal counts who is there then');
+  clock.t = saved;
   // a move down waits for the renewal; closing waits for the end of what was paid
   const down = await ok(at('orbit'), 'POST', '/api/billing/change', { token: o.token, body: { plan: 'starter', interval: 'year' } });
   assert.equal(down.when, 'renewal');
@@ -432,6 +447,11 @@ test('loopholes: everyone who signs in is paid for, and a paused company can’t
   await ok(H, 'POST', '/api/auth/login', { body: { email: 'zoe@loophole.test', password: 'zoe-own-pass-7766' } });
   assert.ok(app.db.prepare('SELECT joined_at FROM users WHERE id = ?').get(zoe.id).joined_at, 'signing in marks them joined');
   assert.equal(await seats(), 2);
+  // archiving someone before the invoice doesn't lower what a bank-transfer company is invoiced for
+  await ok(H, 'PATCH', `/api/users/${zoe.id}`, { token: c.token, body: { active: false } });
+  assert.equal(await seats(), 1);
+  assert.equal(P.row('loophole').seats_peak, 2, 'the most people this month');
+  await ok(H, 'PATCH', `/api/users/${zoe.id}`, { token: c.token, body: { active: true } });
 
   // the trial ends unpaid: paused on Business
   P.store.prepare("UPDATE companies SET trial_ends_at = ? WHERE slug = 'loophole'").run(new Date(clock.t - DAY).toISOString());

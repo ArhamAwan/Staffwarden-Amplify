@@ -116,7 +116,7 @@ export function billingBlock({ bill: b, acc }) {
       <div class="bl-tile">${mid}</div>
       <div class="bl-tile${b.owed ? ' bad' : ''}">${third}</div>
     </div>
-    ${b.comped ? '' : html`<div class="bl-who"><div class="bl-whoh"><h3>Who you pay for</h3><span class="muted small">Counted on the day the bill is made. Adding someone mid-${b.interval} charges only the time left.</span></div>
+    ${b.comped ? '' : html`<div class="bl-who"><div class="bl-whoh"><h3>Who you pay for</h3><span class="muted small">Adding someone mid-${b.interval} is charged straight away, for the time left. Someone archived comes off at the next bill.</span></div>
       <div class="bl-grid"><div class="pay"><b class="num">${b.seats}</b><span>Active ${b.seats === 1 ? 'person' : 'people'}, paid for</span></div><div><b class="num">1</b><span>You, the owner: free</span></div>${free.invited ? html`<div><b class="num">${free.invited}</b><span>Invited, not joined: free until they do</span></div>` : ''}<div><b class="num">${free.archived || 0}</b><span>Archived: free, records kept</span></div><div><b class="num">${free.clients || 0}</b><span>Clients on the portal: free</span></div></div></div>`}
     ${b.comped ? '' : html`<div class="bl-bills"><h3>Bills</h3>${b.next || b.payments.length ? html`<div class="tbl-wrap"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>${billRows(b)}</tbody></table></div>` : html`<p class="muted">No bills yet.</p>`}
       <p class="hint">Paid bills appear here with a receipt.</p></div>`}

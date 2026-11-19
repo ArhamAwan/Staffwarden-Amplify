@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 6;
+const VERSION = 7;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -97,6 +97,13 @@ function openStore(file) {
   if (v < 6) {
     const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
     if (!cols.includes('paused_plan')) db.exec('ALTER TABLE companies ADD COLUMN paused_plan TEXT');
+  }
+  // 7: the most people a company had each month, for companies paying by bank transfer
+  if (v < 7) {
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    if (!cols.includes('seats_peak')) db.exec('ALTER TABLE companies ADD COLUMN seats_peak INTEGER NOT NULL DEFAULT 0');
+    if (!cols.includes('seats_peak_month')) db.exec('ALTER TABLE companies ADD COLUMN seats_peak_month TEXT');
+    if (!cols.includes('seats_peak_last')) db.exec('ALTER TABLE companies ADD COLUMN seats_peak_last INTEGER NOT NULL DEFAULT 0');
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;
