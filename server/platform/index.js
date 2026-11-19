@@ -26,7 +26,7 @@ const RESERVED = new Set(['www', 'admin', 'api', 'app', 'apps', 'help', 'mail', 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,30})[a-z0-9]$/;
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const code6 = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webp': 'image/webp', '.webm': 'video/webm', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webp': 'image/webp', '.webm': 'video/webm', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.jpg': 'image/jpeg', '.xml': 'application/xml; charset=utf-8' };
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 const PAGE_CSP = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
@@ -1153,7 +1153,25 @@ function createPlatform(opts) {
     const file = path.normalize(path.join(webDir, rel));
     if (!file.startsWith(path.normalize(webDir) + path.sep) || /\.html$/.test(file) && !Object.values(pages).includes(path.basename(file))) { res.writeHead(404, { 'Content-Type': 'text/plain', ...SEC }); res.end('Not found'); return; }
     const long = file.includes(`${path.sep}fonts${path.sep}`) || file.includes(`${path.sep}vendor${path.sep}`);
+    // a page that isn't there (a mistyped link): the site's own Not found page, not a blank one
+    if (pages === APEX_PAGES && !path.extname(rel) && !fs.existsSync(file)) return notFound(req, res);
     return serveFile(req, res, file, { cache: long ? 'public, max-age=604800' : 'no-cache' });
+  }
+  function notFound(req, res) {
+    let body = 'Not found';
+    try { body = fs.readFileSync(path.join(webDir, '404.html')); } catch { /* plain text then */ }
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...SEC, 'Content-Security-Policy': PAGE_CSP });
+    res.end(body);
+  }
+  // search engines: the public site is listed, company addresses and the console are not
+  function robots(res, open) {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC });
+    res.end(open ? `User-agent: *\nAllow: /\nDisallow: /setup\nSitemap: ${apexUrl}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
+  }
+  function sitemap(res) {
+    const pages = ['/', '/signup', '/terms', '/privacy'];
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', ...SEC });
+    res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `  <url><loc>${apexUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n')}\n</urlset>\n`);
   }
   function noCompany(res, slug) {
     const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>No company here · Staffwarden</title><link rel="stylesheet" href="/css/start.css"></head><body class="st-body"><main class="st-lost"><img src="/icons/icon-192.png" alt="" width="64" height="64"><h1>There’s no company at ${String(slug).replace(/[^a-z0-9-]/g, '')}.${base}</h1><p>Check the address in your invite, or find your company by email.</p><p><a class="st-btn" href="${apexUrl}/signin">Find your company</a> <a class="st-link" href="${apexUrl}/signup">Start a free trial</a></p></main></body></html>`;
@@ -1193,6 +1211,10 @@ function createPlatform(opts) {
     const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
     const isApex = !base || host === base || host === `www.${base}`;
     const sub = base && host.endsWith(`.${base}`) ? host.slice(0, -base.length - 1) : null;
+    // browsers always use https here from now on (only when the service runs on https)
+    if (scheme === 'https' && base) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    if (url.pathname === '/robots.txt' && base) return robots(res, isApex);
+    if (url.pathname === '/sitemap.xml' && isApex && base) return sitemap(res);
     // installers are the same for everyone
     if (url.pathname.startsWith('/downloads/') || url.pathname === '/api/downloads' || url.pathname === '/api/app/latest') {
       const a = deflt() || tenants.values().next().value;

@@ -23,6 +23,9 @@ export default {
     const needs = (u) => problems(u, downloads).length > 0;
     const inTeam = active.filter((u) => !teamF || String(u.team_id) === teamF);
     const counts = { all: inTeam.length, working: inTeam.filter(working).length, offline: inTeam.filter((u) => u.tracks_time && !working(u)).length, attention: inTeam.filter(needs).length };
+    // name what needs doing, so the filter says why: no desktop app yet, an update, or the policy not accepted
+    const kinds = new Set(inTeam.flatMap((u) => problems(u, downloads).map((x) => (x.kind === 'app' && /^Update/.test(x.text) ? 'update' : x.kind))));
+    const attnLabel = kinds.size === 1 ? { app: 'No desktop app yet', update: 'App update waiting', policy: 'Policy not accepted' }[[...kinds][0]] : 'Needs setup';
     const list = inTeam.filter((u) => show === 'working' ? working(u) : show === 'offline' ? u.tracks_time && !working(u) : show === 'attention' ? needs(u) : true)
       .sort((a, b) => (working(b) - working(a)) || a.name.localeCompare(b.name));
     const gone = users.filter((u) => !u.active);
@@ -43,7 +46,7 @@ export default {
         </dl></div></section>
 
       <div class="pbar">
-        <nav class="pfilters" aria-label="Show">${link('all', 'Everyone', counts.all)}${link('working', 'Working now', counts.working)}${link('offline', 'Not working', counts.offline)}${link('attention', 'Needs attention', counts.attention)}</nav>
+        <nav class="pfilters" aria-label="Show">${link('all', 'Everyone', counts.all)}${link('working', 'Working now', counts.working)}${link('offline', 'Not working', counts.offline)}${link('attention', attnLabel, counts.attention)}</nav>
         <div class="pbar-r">
           <label class="psearch"><span class="sr">Find a person</span>${icon('search')}<input type="search" id="pfind" placeholder="Find by name or email" autocomplete="off" data-find></label>
           ${teams.length ? html`<label class="sr" for="tf">Team</label><select id="tf" data-q="team"><option value="">All teams</option>${teams.map((t) => html`<option value="${t.id}" ${String(t.id) === teamF ? raw('selected') : ''}>${t.name}</option>`)}</select>` : ''}
