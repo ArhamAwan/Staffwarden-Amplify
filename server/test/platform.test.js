@@ -67,7 +67,7 @@ const apex = 'staffwarden.test';
 const at = (slug) => `${slug}.${apex}`;
 
 async function signUp({ name, email, password = 'a-long-pass-123', company, slug, country = 'US' }) {
-  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { name, email, password } });
+  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name, email, password } });
   assert.ok(s.dev_code, 'without a mail server the code comes back for local testing');
   await ok(apex, 'POST', '/api/platform/signup/verify', { body: { token: s.token, code: s.dev_code } });
   const c = await ok(apex, 'POST', '/api/platform/signup/company', { body: { token: s.token, company, slug, country, size: '11-50' } });
@@ -88,7 +88,7 @@ test.before(async () => {
 test.after(async () => { await new Promise((r) => P.server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('sign-up: a checked email, a free address, and the owner arrives signed in at their own address', async () => {
-  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { name: 'Dana Lee', email: 'Dana@Northwind.test', password: 'a-long-pass-123' } });
+  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name: 'Dana Lee', email: 'Dana@Northwind.test', password: 'a-long-pass-123' } });
   assert.equal(s.email, 'dana@northwind.test');
   assert.match(lastMail('code', 'dana@northwind.test').subject, /code/);
   // a wrong code is refused, and the company can't be made before the email is checked
@@ -380,7 +380,7 @@ test('in production, sign-up waits for a mail server and never shows the code', 
   const p2 = Q.server.address().port;
   try {
     const r = await new Promise((resolve, reject) => {
-      const data = JSON.stringify({ name: 'Eve', email: 'eve@x.test', password: 'a-long-pass-123' });
+      const data = JSON.stringify({ agree: true, name: 'Eve', email: 'eve@x.test', password: 'a-long-pass-123' });
       const q = http.request({ host: '127.0.0.1', port: p2, method: 'POST', path: '/api/platform/signup/start', headers: { Host: apex, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(c).toString() })); });
       q.on('error', reject); q.end(data);
     });
@@ -390,7 +390,7 @@ test('in production, sign-up waits for a mail server and never shows the code', 
 });
 
 test('a sign-up stops for good after 20 wrong codes, however many new codes are sent', async () => {
-  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { name: 'Guess Er', email: 'guess@x.test', password: 'a-long-pass-123' } });
+  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name: 'Guess Er', email: 'guess@x.test', password: 'a-long-pass-123' } });
   const wrong = s.dev_code === '000000' ? '111111' : '000000';
   let last;
   for (let round = 0; round < 4; round++) {

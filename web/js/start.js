@@ -59,6 +59,7 @@ function signupYou(prefill = {}) {
       <div class="field"><label for="em">Work email</label><input id="em" class="inp" name="email" type="email" autocomplete="email" required maxlength="200" value="${esc(prefill.email || '')}" aria-describedby="em-h"><small id="em-h">We send a 6-digit code here to check it’s yours.</small></div>
       <div class="field"><label for="pw">Password</label><div class="pw"><input id="pw" class="inp" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200" aria-describedby="pw-h"><button type="button" data-peek aria-controls="pw">Show</button></div><small id="pw-h">At least 10 characters.</small></div>
       <p class="err" role="alert"></p>
+      <label class="agree"><input type="checkbox" name="agree" required> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
       <button class="btn pri wide big" type="submit">Continue</button>
     </form>
     <p class="note">${cfg.trial_days || 14} days free. No card needed.</p>`);
@@ -70,9 +71,10 @@ function signupYou(prefill = {}) {
     if (name.length < 2) { f.name.focus(); return showErr('Type your name.'); }
     if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { f.email.focus(); return showErr('That doesn’t look like an email address. Check the part after the @.'); }
     if (password.length < 10) { f.password.focus(); return showErr('Use at least 10 characters for the password.'); }
+    if (!f.agree.checked) { f.agree.focus(); return showErr('Tick the box to agree to the Terms and the Privacy Policy.'); }
     showErr(''); busy(btn, true, 'Sending the code');
     try {
-      const r = await call('POST', '/api/platform/signup/start', { name, email, password });
+      const r = await call('POST', '/api/platform/signup/start', { name, email, password, agree: true });
       store.set({ token: r.token, email: r.email, name, step: 'code', dev: r.dev_code || null, sentAt: Date.now() });
       signupCode();
     } catch (ex) { busy(btn, false); showErr(ex.message); }
@@ -320,6 +322,7 @@ function requestForm(prefill = {}) {
         <div class="size" role="group" aria-labelledby="sz-l">${RSIZES.map(([v, l]) => `<button type="button" data-size="${v}" aria-pressed="${prefill.size === v}">${l}</button>`).join('')}</div></div>
       <div class="field"><label for="co">Country</label><select id="co" class="sel" name="country">${cfg.countries.map((c) => `<option value="${esc(c.code)}"${c.code === country ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="nt">What do you want to use it for? <span class="opt-l">Optional</span></label><textarea id="nt" class="inp ta" name="note" rows="3" maxlength="600">${esc(prefill.note || '')}</textarea></div>
+      <label class="agree"><input type="checkbox" name="agree" required> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
       <p class="err" role="alert"></p>
       <button class="btn pri wide big" type="submit">Request access</button>
     </form>
@@ -336,6 +339,8 @@ function requestForm(prefill = {}) {
     if (v.name.length < 2) { f.name.focus(); return showErr('Type your name.'); }
     if (v.company.length < 2) { f.company.focus(); return showErr('Type the company’s name.'); }
     if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v.email)) { f.email.focus(); return showErr('That doesn’t look like an email address. Check the part after the @.'); }
+    if (!f.agree.checked) { f.agree.focus(); return showErr('Tick the box to agree to the Terms and the Privacy Policy.'); }
+    v.agree = true;
     showErr(''); busy(btn, true, 'Sending the code');
     try {
       const r = await call('POST', '/api/platform/request/start', v);

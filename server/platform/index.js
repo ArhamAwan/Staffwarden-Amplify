@@ -538,6 +538,33 @@ function createPlatform(opts) {
     return { ok: true };
   }
 
+  // ---------------- removing a company ----------------
+  // Its folder is moved aside at once (nothing can reach it any more) and erased for good REMOVED_DAYS later,
+  // a last chance to undo a mistake. Backups that hold it age out on their own (14 days nightly, 30 before
+  // updates and offsite).
+  const REMOVED_DAYS = 30;
+  const removedDir = path.join(root, 'removed');
+  function removeCompany(r, why) {
+    const app = tenants.get(r.slug);
+    if (app) { app.stop(); try { app.db.close(); } catch { /* closed */ } tenants.delete(r.slug); }
+    const dir = r.data_dir || path.join(companiesDir, r.slug);
+    fs.mkdirSync(removedDir, { recursive: true });
+    let to = path.join(removedDir, `${r.slug}-${iso().slice(0, 10)}`);
+    for (let i = 2; fs.existsSync(to); i++) to = path.join(removedDir, `${r.slug}-${iso().slice(0, 10)}-${i}`);
+    if (fs.existsSync(dir) && path.resolve(dir) !== path.resolve(root)) fs.renameSync(dir, to);
+    setRow(r.slug, { status: 'deleted' });
+    event(r.slug, 'removed', why);
+  }
+  function eraseRemoved() {
+    let names = [];
+    try { names = fs.readdirSync(removedDir); } catch { return; }
+    for (const n of names) {
+      const m = /-(\d{4}-\d{2}-\d{2})(?:-\d+)?$/.exec(n);
+      if (!m || Date.parse(`${m[1]}T00:00:00Z`) > now() - REMOVED_DAYS * DAY) continue;
+      try { fs.rmSync(path.join(removedDir, n), { recursive: true, force: true }); if (log.info) log.info('erased', n); } catch (e) { log.error('erase', n, e.message); }
+    }
+  }
+
   // ---------------- the daily round: trials, grace, reminders, moves down a plan ----------------
   async function sweep() {
     const t = now();
@@ -573,7 +600,12 @@ function createPlatform(opts) {
           markPaused(r.slug, 'Payment still failing after the grace days');
           await mailer.send('grace_over', r.owner_email, { ...owner, deleteAfter: row(r.slug).delete_after }, r.slug);
         }
-        if ((r.status === 'paused' || r.status === 'closed') && r.delete_after) {
+        if ((r.status === 'paused' || r.status === 'closed') && r.delete_after && Date.parse(r.delete_after) <= t && r.slug !== defaultSlug) {
+          // the keep date has passed: the company is removed, as the emails said it would be
+          removeCompany(r, 'Its keep date passed');
+          continue;
+        }
+        if ((r.status === 'paused' || r.status === 'closed') && r.delete_after && !r.demo) {
           const left = Date.parse(r.delete_after) - t;
           for (const days of [30, 7]) {
             if (left <= days * DAY && left > 0 && !rem[`del${days}`] && !(days === 30 && left <= 7 * DAY)) {
@@ -589,6 +621,7 @@ function createPlatform(opts) {
         }
       } catch (e) { log.error('sweep', r.slug, e.message); }
     }
+    eraseRemoved();
     // when each company was last used (for your console)
     for (const [slug, app] of tenants) {
       try { const t2 = (app.db.prepare('SELECT MAX(last_used_at) AS t FROM sessions').get() || {}).t; if (t2) setRow(slug, { last_used_at: `${t2.replace(' ', 'T')}Z` }); } catch { /* empty */ }
@@ -650,6 +683,7 @@ function createPlatform(opts) {
     need(signupMode === 'open', 403, 'Staffwarden opens to companies by request. Ask for access instead.');
     limit(`su:${ipOf(req)}`, 8, 3600000);
     needMail();
+    need(body.agree === true, 400, 'Agree to the Terms and the Privacy Policy to sign up');
     const name = str(body.name, 'name', 100).trim();
     need(name.length >= 2, 400, 'Type your name');
     const email = str(body.email, 'email', 200).trim().toLowerCase();
@@ -660,7 +694,7 @@ function createPlatform(opts) {
     need(!bad, 400, bad);
     const { salt, hash } = hashPassword(password);
     const token = newToken();
-    const id = Number(store.prepare('INSERT INTO signups (token, email, name, pw_salt, pw_hash, created_at) VALUES (?,?,?,?,?,?)').run(sha(token), email, name, salt, hash, iso()).lastInsertRowid);
+    const id = Number(store.prepare('INSERT INTO signups (token, email, name, pw_salt, pw_hash, created_at, terms_at) VALUES (?,?,?,?,?,?,?)').run(sha(token), email, name, salt, hash, iso(), iso()).lastInsertRowid);
     const sent = await sendCode({ id, email }, name);
     return { token, email, ...codeOut(sent) };
   });
@@ -728,6 +762,7 @@ function createPlatform(opts) {
     need(signupMode === 'approval', 404, 'Start a free trial instead');
     limit(`rq:${ipOf(req)}`, 8, 3600000);
     needMail();
+    need(body.agree === true, 400, 'Agree to the Terms and the Privacy Policy to ask for access');
     const name = str(body.name, 'name', 100).trim();
     need(name.length >= 2, 400, 'Type your name');
     const email = str(body.email, 'email', 200).trim().toLowerCase();
@@ -744,8 +779,8 @@ function createPlatform(opts) {
     const no = store.prepare("SELECT decided_at FROM access_requests WHERE email = ? AND status = 'declined' ORDER BY id DESC LIMIT 1").get(email);
     need(!no || Date.parse(no.decided_at) < now() - 30 * DAY, 409, 'We couldn’t approve this email recently. You can ask again 30 days after that.');
     const token = newToken();
-    const id = Number(store.prepare('INSERT INTO access_requests (token, email, name, company, size, country, note, created_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(sha(token), email, name, company, size, body.country, note, iso()).lastInsertRowid);
+    const id = Number(store.prepare('INSERT INTO access_requests (token, email, name, company, size, country, note, created_at, terms_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(sha(token), email, name, company, size, body.country, note, iso(), iso()).lastInsertRowid);
     const sent = await sendRequestCode({ id, email, name });
     return { token, email, ...codeOut(sent) };
   });
@@ -1097,14 +1132,7 @@ function createPlatform(opts) {
     need(r.slug !== defaultSlug && !r.comped, 400, 'This company can’t be removed here');
     need(removable(r), 400, 'A company that has paid can only be removed once it is past its keep date');
     need(String(body.confirm || '') === r.slug, 400, `Type ${r.slug} to confirm`);
-    const app = tenants.get(r.slug);
-    if (app) { app.stop(); try { app.db.close(); } catch { /* closed */ } tenants.delete(r.slug); }
-    const dir = r.data_dir || path.join(companiesDir, r.slug);
-    const removed = path.join(root, 'removed');
-    fs.mkdirSync(removed, { recursive: true });
-    if (fs.existsSync(dir)) fs.renameSync(dir, path.join(removed, `${r.slug}-${iso().slice(0, 10)}`));
-    setRow(r.slug, { status: 'deleted' });
-    event(r.slug, 'removed', `by ${who}`);
+    removeCompany(r, `by ${who}`);
     return { ok: true };
   });
 
@@ -1156,7 +1184,7 @@ function createPlatform(opts) {
     }
   }
 
-  const APEX_PAGES = { '/': 'welcome.html', '/welcome': 'welcome.html', '/signup': 'start.html', '/signin': 'start.html', '/forgot': 'start.html', '/setup': 'start.html' };
+  const APEX_PAGES = { '/': 'welcome.html', '/welcome': 'welcome.html', '/terms': 'terms.html', '/privacy': 'privacy.html', '/signup': 'start.html', '/signin': 'start.html', '/forgot': 'start.html', '/setup': 'start.html' };
   const CONSOLE_PAGES = { '/': 'console.html' };
   const deflt = () => (defaultSlug ? tenantApp(defaultSlug) : null);
 

@@ -207,6 +207,9 @@ function createCalc(ctx) {
     return { holidays, leave };
   }
 
+  const joinStmt = () => db.prepare('SELECT joined_on FROM hr_records WHERE user_id = ?');
+  let joinQ = null;
+  const joinedOn = (id) => { try { joinQ = joinQ || joinStmt(); const r = joinQ.get(id); return (r && r.joined_on) || null; } catch { return null; } };
   function attendanceFor(u, day, m, cal) {
     const tz = dayTz(u, day);
     const now = nowMs();
@@ -214,7 +217,11 @@ function createCalc(ctx) {
     const workday = workDaySet(u).has(T.dow(day));
     const hol = cal.holidays.get(day) || null;
     const lv = (cal.leave.get(u.id) || []).find((l) => l.start_day <= day && day <= l.end_day) || null;
-    const joinedDay = u.created_at ? T.localDay(Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(u.created_at) ? u.created_at : `${u.created_at.replace(' ', 'T')}Z`), tz) : null;
+    // their first day: the account's, or a later joining date HR set (invited before they started), so the
+    // days before they start are never absent. An earlier HR date doesn't count: there was no account to track with.
+    const madeDay = u.created_at ? T.localDay(Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(u.created_at) ? u.created_at : `${u.created_at.replace(' ', 'T')}Z`), tz) : null;
+    const hrJoin = joinedOn(u.id);
+    const joinedDay = hrJoin && madeDay && hrJoin > madeDay ? hrJoin : madeDay;
     const before = joinedDay && day < joinedDay && !(m.worked_secs > 0 || m.running) && !lv;
     const planned = workday && !hol && !lv && !before;
     const expected = planned ? dailyTargetMin(u, day) * 60 : 0;

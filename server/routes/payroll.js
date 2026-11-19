@@ -73,6 +73,10 @@ module.exports = (ctx) => {
     if (noBank.length) checks.push({ kind: 'bank', text: `${noBank.map((s) => s.name).join(', ')} ${noBank.length === 1 ? 'has' : 'have'} no bank details`, people: noBank.map((s) => ({ id: s.id, name: s.name })) });
     const att = slips.filter((s) => s.lines.some((l) => l.kind === 'attendance' && l.counted && l.amount < 0));
     if (att.length) checks.push({ kind: 'attendance', text: `${att.length === 1 ? '1 person has' : att.length + ' people have'} attendance deductions`, people: att.map((s) => ({ id: s.id, name: s.name })) });
+    const zero = slips.filter((s) => s.facts.owed > 0 || s.facts.advance_held);
+    if (zero.length) checks.push({ kind: 'zero', text: `${zero.map((s) => s.name).join(', ')}: ${zero.length === 1 ? 'pay doesn’t' : 'pay doesn’t'} cover this month’s deductions${zero.some((s) => s.facts.advance_held) ? '. The advance repayment was held back to what the month covers' : ''}`, people: zero.map((s) => ({ id: s.id, name: s.name })) });
+    const fx = slips.filter((s) => (s.facts.other_expenses || []).length);
+    if (fx.length) checks.push({ kind: 'expenses', text: `${fx.map((s) => `${s.name} (${s.facts.other_expenses.map((e) => P().fmtMoney(e.amount, e.currency)).join(', ')})`).join(', ')}: approved expenses in another currency than their pay. Pay these by hand`, people: fx.map((s) => ({ id: s.id, name: s.name })) });
     const shown = slips.filter((s) => s.lines.some((l) => !l.counted));
     if (shown.length) checks.push({ kind: 'shown', text: `${shown.length === 1 ? '1 person has' : shown.length + ' people have'} lines to decide by hand`, people: shown.map((s) => ({ id: s.id, name: s.name })) });
     const missing = db.prepare("SELECT id, name FROM users WHERE active = 1 AND role != 'owner' AND COALESCE((SELECT employed FROM hr_records WHERE user_id = users.id), CASE WHEN users.is_dev = 1 AND users.tracks_time = 0 THEN 0 ELSE 1 END) = 1 AND id NOT IN (SELECT user_id FROM pay_setup) ORDER BY name").all();
@@ -567,6 +571,7 @@ module.exports = (ctx) => {
     one('day_basis', ['working', '30', 'calendar']); one('unpaid_leave', ['deduct', 'show']); one('absent', ['deduct', 'show', 'off']); one('first_month', ['same', 'next']);
     if (body.late) { need(['off', 'show', 'deduct'].includes(body.late.mode), 400, 'late.mode must be off, show or deduct'); next.late = { mode: body.late.mode, every: int(body.late.every ?? cur.late.every, 'late.every', 1, 31), days: Number(body.late.days ?? cur.late.days) }; need([0.25, 0.5, 1].includes(next.late.days), 400, 'late.days must be 0.25, 0.5 or 1'); }
     if (body.overtime) { need(['off', 'show', 'deduct'].includes(body.overtime.mode), 400, 'overtime.mode must be off, show or deduct'); const rate = Number(body.overtime.rate ?? cur.overtime.rate); need(rate >= 1 && rate <= 3, 400, 'overtime.rate must be between 1 and 3'); next.overtime = { mode: body.overtime.mode, rate }; }
+    if (body.short) { need(['off', 'show', 'deduct'].includes(body.short.mode), 400, 'short.mode must be off, show or deduct'); const al = Number(body.short.allow_hours ?? (cur.short || {}).allow_hours ?? 2); need(al >= 0 && al <= 100, 400, 'Allowed hours must be between 0 and 100'); next.short = { mode: body.short.mode, allow_hours: Math.round(al * 2) / 2 }; }
     if ('pay_day' in body) next.pay_day = int(body.pay_day, 'pay_day', 1, 28);
     if ('pay_by' in body) next.pay_by = int(body.pay_by, 'pay_by', 1, 28);
     if (next.pay_by != null && next.pay_day != null) need(next.pay_by >= next.pay_day, 400, 'The last pay day has to be on or after the first');

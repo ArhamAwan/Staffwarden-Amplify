@@ -1432,8 +1432,8 @@ tr.link { transition: background-color .18s; }
 .pr-check { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; color: #fff !important; text-decoration: none; font-size: 13.5px; background: rgba(255,255,255,.06); }
 .pr-check span { flex: 1; } .pr-check .ic { width: 16px; height: 16px; flex: none; }
 .pr-check.question { background: rgb(var(--v-6b55d6, 107 85 214) / .3); } .pr-check.question .ic:first-child { color: #9CCCE6; }
-.pr-check.bank, .pr-check.missing { background: rgba(224,89,42,.2); } .pr-check.bank .ic:first-child, .pr-check.missing .ic:first-child { color: #FFB59B; }
-.pr-check.attendance, .pr-check.shown { background: rgba(240,168,0,.15); } .pr-check.attendance .ic:first-child, .pr-check.shown .ic:first-child { color: #F6CE6C; }
+.pr-check.bank, .pr-check.missing, .pr-check.zero { background: rgba(224,89,42,.2); } .pr-check.bank .ic:first-child, .pr-check.missing .ic:first-child, .pr-check.zero .ic:first-child { color: #FFB59B; }
+.pr-check.attendance, .pr-check.shown, .pr-check.expenses { background: rgba(240,168,0,.15); } .pr-check.attendance .ic:first-child, .pr-check.shown .ic:first-child, .pr-check.expenses .ic:first-child { color: #F6CE6C; }
 .pr-check:hover { filter: brightness(1.12); }
 .pr-ok { display: flex; align-items: center; gap: 8px; margin: 0; color: #7BE0B3; } .pr-ok .ic { width: 16px; height: 16px; }
 .prt td { vertical-align: middle; }

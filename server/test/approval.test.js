@@ -35,7 +35,7 @@ async function consoleToken() {
   return (await ok(at('admin'), 'POST', '/api/console/login', { body: { email: 'boss@sw.test', code } })).token;
 }
 async function ask(email, company, extra = {}) {
-  const r = await ok(apex, 'POST', '/api/platform/request/start', { body: { name: 'Laura Bennett', email, company, size: '11-50', country: 'US', note: 'Dispatch team across two time zones', ...extra } });
+  const r = await ok(apex, 'POST', '/api/platform/request/start', { body: { agree: true, name: 'Laura Bennett', email, company, size: '11-50', country: 'US', note: 'Dispatch team across two time zones', ...extra } });
   return r;
 }
 
@@ -49,7 +49,7 @@ test.after(async () => { await new Promise((r) => P.server.close(r)); fs.rmSync(
 
 test('by default a company asks for access: open sign-up is closed', async () => {
   assert.equal((await ok(apex, 'GET', '/api/platform/config')).signup, 'approval');
-  assert.equal((await req(apex, 'POST', '/api/platform/signup/start', { body: { name: 'X Y', email: 'x@y.test', password: 'a-long-pass-123' } })).status, 403);
+  assert.equal((await req(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name: 'X Y', email: 'x@y.test', password: 'a-long-pass-123' } })).status, 403);
 });
 
 test('ask, confirm the email, get approved, set up: nothing exists until the setup link is used', async () => {
@@ -64,7 +64,7 @@ test('ask, confirm the email, get approved, set up: nothing exists until the set
   assert.equal(v.status, 'waiting');
   assert.ok(lastMail('access_request', 'boss@sw.test'), 'the admins are told');
   // the same email can't ask twice while waiting
-  assert.equal((await req(apex, 'POST', '/api/platform/request/start', { body: { name: 'Laura B', email: 'laura@northwind.co', company: 'Again', country: 'US' } })).status, 409);
+  assert.equal((await req(apex, 'POST', '/api/platform/request/start', { body: { agree: true, name: 'Laura B', email: 'laura@northwind.co', company: 'Again', country: 'US' } })).status, 409);
   const list = (await ok(at('admin'), 'GET', '/api/console/requests', { token: ct })).requests;
   assert.equal(list.length, 1);
   const q = list[0];
@@ -105,7 +105,7 @@ test('decline, undo, and a setup link that runs out or is cancelled', async () =
   assert.equal(q.thin_note, true, 'a one-word reason is flagged');
   await ok(at('admin'), 'POST', `/api/console/requests/${q.id}/decline`, { token: ct, body: { message: 'We only open to registered companies for now.' } });
   assert.match(lastMail('access_declined', 'sam@quickstaff.test').text, /registered companies/);
-  assert.equal((await req(apex, 'POST', '/api/platform/request/start', { body: { name: 'Sam Lee', email: 'sam@quickstaff.test', company: 'Quickstaff', country: 'US' } })).status, 409, 'not again for 30 days');
+  assert.equal((await req(apex, 'POST', '/api/platform/request/start', { body: { agree: true, name: 'Sam Lee', email: 'sam@quickstaff.test', company: 'Quickstaff', country: 'US' } })).status, 409, 'not again for 30 days');
   // undo the decline, then approve, then cancel the link
   assert.equal((await ok(at('admin'), 'POST', `/api/console/requests/${q.id}/reopen`, { token: ct })).status, 'waiting');
   await ok(at('admin'), 'POST', `/api/console/requests/${q.id}/approve`, { token: ct, body: {} });
@@ -295,4 +295,25 @@ test('a demo pauses at its end date, quietly: no trial emails', async () => {
   assert.ok(!mailer.outbox.slice(before).some((m) => m.to === 'grace@meridian.test'), 'nothing sent to them');
   const c = await ok(at('admin'), 'POST', '/api/console/companies/meridian-clinics/extend', { token: await consoleToken(), body: { days: 7 } });
   assert.equal(c.status, 'trial');
+});
+
+test('a paused company is deleted at its keep date, as its emails said, and its folder is erased 30 days later', async () => {
+  const ct = await consoleToken();
+  await ok(at('admin'), 'POST', '/api/console/demos', { token: ct, body: { name: 'Owen Price', email: 'owen@keystone.test', company: 'Keystone Labs', days: 7, sample: false } });
+  const dir = path.join(dataDir, 'companies', 'keystone-labs');
+  assert.ok(fs.existsSync(path.join(dir, 'tracker.db')));
+  const before = mailer.outbox.length;
+  clock.t += 8 * DAY; await P.sweep();
+  assert.equal(P.row('keystone-labs').status, 'paused');
+  clock.t += 50 * DAY; await P.sweep();
+  assert.equal(P.row('keystone-labs').status, 'paused', 'not before its keep date');
+  assert.ok(!mailer.outbox.slice(before).some((m) => m.to === 'owen@keystone.test'), 'a demo gets no deletion warnings');
+  clock.t += 11 * DAY; await P.sweep();
+  assert.equal(P.row('keystone-labs').status, 'deleted');
+  assert.ok(!fs.existsSync(dir), 'its folder is gone from the live data');
+  const removed = path.join(dataDir, 'removed');
+  assert.ok(fs.readdirSync(removed).some((n) => n.startsWith('keystone-labs-')), 'kept aside for a while');
+  assert.notEqual((await req(at('keystone-labs'), 'GET', '/api/me')).status, 200, 'its address no longer answers');
+  clock.t += 31 * DAY; await P.sweep();
+  assert.ok(!fs.readdirSync(removed).some((n) => n.startsWith('keystone-labs-')), 'erased for good');
 });

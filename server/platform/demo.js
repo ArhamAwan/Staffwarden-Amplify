@@ -29,7 +29,6 @@ const TASKS = [
   ['Reply to the open tickets from the weekend', 1, 'done'], ['Update the help articles', 1, 'in_progress'],
   ['Weekly support report', 1, 'in_review'], ['Fix the refund template', 1, 'todo'], ['Tag last month’s tickets', 1, 'todo'],
 ];
-const APPS = ['Chrome', 'Google Sheets', 'Slack', 'Gmail', 'Zendesk', 'Excel', 'Zoom'];
 const DID = [
   ['Closed out the morning tickets and updated two help articles', 'Weekly report and the refund template'],
   ['Onboarding call with the new client, sent the summary', 'Timeline draft and account set-up'],
@@ -84,7 +83,8 @@ function seed(app, { now = Date.now() } = {}) {
       if (db.prepare('SELECT 1 FROM projects WHERE name = ?').get(name)) name = `${name} (sample)`;
       const id = Number(db.prepare("INSERT INTO projects (name, key, color, lead_id, status, access, created_at) VALUES (?,?,?,?, 'active', 'members', ?)").run(name, pr.key, pr.color, ownerId || null, joined).lastInsertRowid);
       made.projects.push(id);
-      for (const p of people) db.prepare("INSERT OR IGNORE INTO project_members (project_id, user_id, role) VALUES (?,?,'member')").run(id, p.id);
+      // each project is its own team's, so a client sees the people who work on it, not the whole company
+      for (const p of people.filter((x) => x.team === PROJECTS.indexOf(pr))) db.prepare("INSERT OR IGNORE INTO project_members (project_id, user_id, role) VALUES (?,?,'member')").run(id, p.id);
       if (ownerId) db.prepare("INSERT OR IGNORE INTO project_members (project_id, user_id, role) VALUES (?,?,'lead')").run(id, ownerId);
       pr.id = id;
     }
@@ -139,7 +139,7 @@ function seed(app, { now = Date.now() } = {}) {
           if (r() < 0.5) { const is = from + Math.floor((to - from) * r() * 0.8); insI.run(eid, p.id, iso(is), iso(is + (5 + Math.floor(r() * 9)) * MIN)); }
           for (let t = Math.ceil(from / (10 * MIN)) * 10 * MIN; t + 10 * MIN <= to; t += 10 * MIN) {
             const act = Math.round(600 * (0.55 + r() * 0.42));
-            insA.run(p.id, eid, iso(t), 600, act, APPS[Math.floor(r() * APPS.length)]);
+            insA.run(p.id, eid, iso(t), 600, act, null);
           }
           worked += (to - from) / 1000;
         }

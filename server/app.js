@@ -55,7 +55,7 @@ function createApp(opts = {}) {
     tzName: opts.tzName || null,          // the company's zone by place (Asia/Karachi), which follows daylight saving
     // payroll rules HR chooses; amounts in whole rupees. Tax brackets: [up to, fixed tax, % on the part above the last bracket]
     payroll: {
-      day_basis: 'working', unpaid_leave: 'deduct', absent: 'deduct', late: { mode: 'off', every: 3, days: 0.5 }, overtime: { mode: 'off', rate: 1.5 },
+      day_basis: 'working', unpaid_leave: 'deduct', absent: 'deduct', late: { mode: 'off', every: 3, days: 0.5 }, overtime: { mode: 'off', rate: 1.5 }, short: { mode: 'off', allow_hours: 2 },
       pay_day: 1, pay_by: 10, leave_payout: true, owner_approves: true, hr_own_pay: false, managers_first: true,
       tax: { on: true, label: 'Tax year 2027 (July 2026 to June 2027), from the Finance Act 2026', brackets: [[600000, 0, 0], [1200000, 0, 1], [2200000, 6000, 11], [3200000, 116000, 20], [4100000, 316000, 25], [5600000, 541000, 29], [7000000, 976000, 32], [null, 1424000, 35]] },
       eobi: { on: false, min_wage: 40700, er: 5, ee: 1 },

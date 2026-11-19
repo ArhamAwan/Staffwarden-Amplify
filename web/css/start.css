@@ -217,3 +217,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .rq-facts dt { color: var(--faint); font-size: 12.5px; }
 .rq-facts dd { margin: 2px 0 0; font-size: 14.5px; }
 .btn.warn { color: var(--red); border-color: rgba(255,138,115,.45); }
+
+/* agreeing to the Terms and the Privacy Policy */
+.agree { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--ink2); cursor: pointer; }
+.agree input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; accent-color: #8C78E8; cursor: pointer; }
+.agree a { color: var(--lilac, #C3B3FF); text-underline-offset: 2px; }

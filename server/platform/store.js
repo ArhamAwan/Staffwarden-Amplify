@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 4;
+const VERSION = 5;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -85,6 +85,13 @@ function openStore(file) {
   if (v < 4) {
     const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
     if (!cols.includes('demo')) db.exec('ALTER TABLE companies ADD COLUMN demo INTEGER NOT NULL DEFAULT 0');
+  }
+  // 5: when someone agreed to the Terms and the Privacy Policy, asking for access or signing up
+  if (v < 5) {
+    for (const t of ['access_requests', 'signups']) {
+      const cols = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+      if (!cols.includes('terms_at')) db.exec(`ALTER TABLE ${t} ADD COLUMN terms_at TEXT`);
+    }
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;
