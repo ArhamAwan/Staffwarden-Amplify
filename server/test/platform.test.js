@@ -444,5 +444,17 @@ test('loopholes: everyone who signs in is paid for, and a paused company can’t
   // and no hours are added while tracking is paused
   const start = new Date(clock.t - 3 * 3600000).toISOString(), end = new Date(clock.t - 3600000).toISOString();
   assert.equal((await req(H, 'POST', '/api/time/manual', { token: c.token, body: { user_id: max.id, start, end, note: 'Worked offline' } })).status, 403);
+  // and the whole account is read-only: looking, billing and your own settings still work, adding anything doesn't
+  const team = await req(H, 'POST', '/api/teams', { token: c.token, body: { name: 'Night desk' } });
+  assert.equal(team.status, 403);
+  assert.match(team.text, /read-only/);
+  assert.equal((await req(H, 'PATCH', `/api/users/${max.id}`, { token: c.token, body: { name: 'Max R' } })).status, 403);
+  assert.equal((await req(H, 'GET', '/api/users', { token: c.token })).status, 200);
+  assert.equal((await req(H, 'PUT', '/api/me/theme', { token: c.token, body: { theme: null } })).status < 400, true);
+  assert.equal((await req(H, 'POST', '/api/billing/preview', { token: c.token, body: { plan: 'starter', interval: 'month' } })).status, 200);
+  const maxTok = (await ok(H, 'POST', '/api/auth/login', { body: { email: 'max@loophole.test', password: 'max-own-pass-9988' } })).token;
+  const tr = await req(H, 'POST', '/api/time-requests', { token: maxTok, body: { day: '2026-01-05', minutes: 60, note: 'Forgot the timer' } });
+  assert.equal(tr.status, 403);
+  assert.match(tr.text, /read-only at Loophole for now/);
   P.store.prepare("UPDATE companies SET status = 'trial', trial_ends_at = ?, paused_at = NULL, delete_after = NULL WHERE slug = 'loophole'").run(new Date(clock.t + 9 * DAY).toISOString());
 });

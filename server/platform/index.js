@@ -80,6 +80,12 @@ function createPlatform(opts) {
   // no new hours while paused: not by the timer, and not added by hand or by approving a time request
   const TRACK_WRITE = [/^\/api\/timer\/(start|resume)$/, /^\/api\/activity$/, /^\/api\/screenshots$/, /^\/api\/time\/manual$/, /^\/api\/time-requests\/\d+\/decide$/];
 
+  // while paused (or closed) the account is read-only: people can look, sign in and out, export, and sort out
+  // billing, but nothing new is added until it's paid. These few changes still go through.
+  const PAUSED_OK = [/^\/api\/auth\//, /^\/api\/billing\//, /^\/api\/account(\/|$)/, /^\/api\/push\//, /^\/api\/errors$/,
+    /^\/api\/me\/(password|theme|notify-prefs|boost-prefs|consent|notify-test|devices\/\d+)$/, /^\/api\/(portal\/)?notifications\/read$/,
+    /^\/api\/chat\/threads\/\d+\/(read|typing)$/, /^\/api\/announcements\/\d+\/(seen|confirm)$/, /^\/api\/timer\/(stop|pause|ping|idle)$/];
+  const PAUSED_DELETE_OK = [/^\/api\/screenshots\/\d+$/];   // anyone can still delete their own screenshots
   function hooksFor(slug) {
     let seatTimer = null;
     const hooks = {
@@ -99,6 +105,10 @@ function createPlatform(opts) {
         if (r.status === 'closed' && user && !(user.role === 'owner' && !user.dev_owner && user.kind !== 'client')) return { status: 403, message: `${r.name}’s Staffwarden account is closed.`, extra: { closed: true, company: r.name } };
         if (method === 'POST' && TRACK_WRITE.some((re) => re.test(pathname)) && paused(r)) {
           return { status: 403, message: r.status === 'closed' ? `${r.name}’s Staffwarden account is closed, so tracking is off.` : `Tracking is paused at ${r.name}. The account needs attention, and the owner already knows.`, extra: { paused: true } };
+        }
+        if (method !== 'GET' && method !== 'HEAD' && paused(r) && !PAUSED_OK.some((re) => re.test(pathname)) && !(method === 'DELETE' && PAUSED_DELETE_OK.some((re) => re.test(pathname)))) {
+          const owner = user && user.role === 'owner' && !user.dev_owner && user.kind !== 'client';
+          return { status: 403, message: owner ? 'Your account is paused, so Staffwarden is read-only. Choose a plan and add a card in Settings › Billing to carry on.' : user && user.kind === 'client' ? 'The client portal is read-only right now. Ask your contact at the agency.' : `Staffwarden is read-only at ${r.name} for now. The owner already knows and is sorting it out.`, extra: { paused: true, read_only: true } };
         }
         const f = P.featureOf(pathname);
         if (f && !allows(r, f) && !(method === 'GET' && ALWAYS_GET.some((re) => re.test(pathname)))) {
