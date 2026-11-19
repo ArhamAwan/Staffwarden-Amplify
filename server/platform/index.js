@@ -70,11 +70,15 @@ function createPlatform(opts) {
 
   // what a company's own app may do right now, given its account
   const paused = (r) => r.status === 'paused' || r.status === 'closed' || r.status === 'deleted';
-  const effectivePlan = (r) => (r.status === 'trial' || r.comped ? 'pro' : r.plan);
+  // a paused or closed company keeps what its plan had when it stopped: picking a bigger plan without paying
+  // (or starting a checkout and leaving) unlocks nothing until the payment comes through
+  const lower = (a, b) => (P.ORDER.indexOf(a) <= P.ORDER.indexOf(b) ? a : b);
+  const effectivePlan = (r) => (r.status === 'trial' || r.comped ? 'pro' : paused(r) && P.validPlan(r.paused_plan) ? lower(r.plan, r.paused_plan) : r.plan);
   const allows = (r, feature) => P.planHas(effectivePlan(r), feature);
   const ALWAYS_GET = [/^\/api\/tasks\/summary$/, /^\/api\/client-inbox$/, /^\/api\/screenshots(\/|$)/];
   const SOFT_EMPTY = [/^\/api\/projects$/, /^\/api\/tasks$/];
-  const TRACK_WRITE = [/^\/api\/timer\/(start|resume)$/, /^\/api\/activity$/, /^\/api\/screenshots$/];
+  // no new hours while paused: not by the timer, and not added by hand or by approving a time request
+  const TRACK_WRITE = [/^\/api\/timer\/(start|resume)$/, /^\/api\/activity$/, /^\/api\/screenshots$/, /^\/api\/time\/manual$/, /^\/api\/time-requests\/\d+\/decide$/];
 
   function hooksFor(slug) {
     let seatTimer = null;
@@ -169,7 +173,9 @@ function createPlatform(opts) {
   for (const r of store.prepare("SELECT * FROM companies WHERE status != 'deleted'").all()) loadTenant(r);
 
   // ---------------- seats ----------------
-  const countSeats = (slug) => { const app = tenantApp(slug); return app ? app.db.prepare("SELECT COUNT(*) AS n FROM users WHERE active = 1 AND role != 'owner' AND NOT (invited_at IS NOT NULL AND joined_at IS NULL)").get().n : 0; };
+  // everyone active but the owner; someone invited who hasn't joined only until they sign in or track time
+  const countSeats = (slug) => { const app = tenantApp(slug); return app ? app.db.prepare(`SELECT COUNT(*) AS n FROM users u WHERE active = 1 AND role != 'owner' AND NOT (invited_at IS NOT NULL AND joined_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id) AND NOT EXISTS (SELECT 1 FROM time_entries e WHERE e.user_id = u.id))`).get().n : 0; };
   async function syncSeats(slug) {
     const r = row(slug);
     if (!r) return;
@@ -432,13 +438,13 @@ function createPlatform(opts) {
   function markPaused(slug, why) {
     const r = row(slug);
     if (paused(r) || r.comped) return;
-    setRow(slug, { status: 'paused', paused_at: iso(), delete_after: iso(now() + P.KEEP_DAYS * DAY), grace_ends_at: null });
+    setRow(slug, { status: 'paused', paused_at: iso(), delete_after: iso(now() + P.KEEP_DAYS * DAY), grace_ends_at: null, paused_plan: r.plan });
     event(slug, 'paused', why);
     stopTracking(slug, why);
   }
   function markClosed(slug, why) {
     const t = now();
-    setRow(slug, { status: 'closed', closed_at: iso(t), closing_at: null, delete_after: iso(t + P.KEEP_DAYS * DAY) });
+    setRow(slug, { status: 'closed', closed_at: iso(t), closing_at: null, delete_after: iso(t + P.KEEP_DAYS * DAY), paused_plan: row(slug).plan });
     event(slug, 'closed', why);
     stopTracking(slug, why);
     const app = tenantApp(slug);

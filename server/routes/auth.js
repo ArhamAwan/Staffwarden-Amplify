@@ -54,6 +54,8 @@ module.exports = (ctx) => {
     fails.delete(`pair|${ip}|${email}`);
     const token = newToken();
     db.prepare("INSERT INTO sessions (token, user_id, last_used_at) VALUES (?, ?, datetime('now'))").run(tokenHash(token), u.id);
+    // signing in is joining, however the password came about
+    if (u.invited_at && !u.joined_at) { db.prepare('UPDATE users SET joined_at = ? WHERE id = ?').run(ctx.nowIso(), u.id); ctx.emit('users', u.id); }
     audit(u, 'login', u.id, `from ${ip}`);
     return { token, user: publicUser(u) };
   });

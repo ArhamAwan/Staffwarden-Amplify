@@ -413,3 +413,36 @@ test('signing out of the console ends the session on the server', async () => {
   await ok(at('admin'), 'POST', '/api/console/logout', { token });
   assert.equal((await req(at('admin'), 'GET', '/api/console/overview', { token })).status, 401);
 });
+
+test('loopholes: everyone who signs in is paid for, and a paused company can’t unlock a bigger plan or add hours', async () => {
+  const c = await signUp({ name: 'Ava Stone', email: 'ava@loophole.test', company: 'Loophole', slug: 'loophole' });
+  const H = at('loophole');
+  const seats = async () => { await new Promise((r) => setTimeout(r, 30)); return P.store.prepare('SELECT seats FROM companies WHERE slug = ?').get('loophole').seats; };
+  // invited, then given a password from the edit form instead of accepting the invite: that's a member
+  const max = await ok(H, 'POST', '/api/users', { token: c.token, body: { email: 'max@loophole.test', name: 'Max Reed', invite: true } });
+  assert.equal(await seats(), 0, 'an invite nobody accepted isn’t paid for');
+  await ok(H, 'PATCH', `/api/users/${max.id}`, { token: c.token, body: { password: 'max-own-pass-9988' } });
+  assert.equal(await seats(), 1, 'a password given to an invited person counts them');
+  // invited, and somehow signed in some other way: signing in is joining
+  const zoe = await ok(H, 'POST', '/api/users', { token: c.token, body: { email: 'zoe@loophole.test', name: 'Zoe Hart', invite: true } });
+  const app = P.tenantApp('loophole');
+  const { hashPassword } = require('../auth');
+  const h = hashPassword('zoe-own-pass-7766');
+  app.db.prepare('UPDATE users SET pw_salt = ?, pw_hash = ? WHERE id = ?').run(h.salt, h.hash, zoe.id);
+  await ok(H, 'POST', '/api/auth/login', { body: { email: 'zoe@loophole.test', password: 'zoe-own-pass-7766' } });
+  assert.ok(app.db.prepare('SELECT joined_at FROM users WHERE id = ?').get(zoe.id).joined_at, 'signing in marks them joined');
+  assert.equal(await seats(), 2);
+
+  // the trial ends unpaid: paused on Business
+  P.store.prepare("UPDATE companies SET trial_ends_at = ? WHERE slug = 'loophole'").run(new Date(clock.t - DAY).toISOString());
+  await P.sweep();
+  assert.equal(P.store.prepare('SELECT status FROM companies WHERE slug = ?').get('loophole').status, 'paused');
+  // choosing Pro without paying is saved for checkout, but unlocks nothing
+  await ok(H, 'POST', '/api/billing/change', { token: c.token, body: { plan: 'pro', interval: 'year' } });
+  assert.equal((await req(H, 'GET', '/api/clients', { token: c.token })).status, 403, 'the client portal stays a Pro feature');
+  assert.equal((await req(H, 'GET', '/api/hr/people', { token: c.token })).status, 200, 'what Business had is still there to look at');
+  // and no hours are added while tracking is paused
+  const start = new Date(clock.t - 3 * 3600000).toISOString(), end = new Date(clock.t - 3600000).toISOString();
+  assert.equal((await req(H, 'POST', '/api/time/manual', { token: c.token, body: { user_id: max.id, start, end, note: 'Worked offline' } })).status, 403);
+  P.store.prepare("UPDATE companies SET status = 'trial', trial_ends_at = ?, paused_at = NULL, delete_after = NULL WHERE slug = 'loophole'").run(new Date(clock.t + 9 * DAY).toISOString());
+});

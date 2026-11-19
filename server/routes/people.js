@@ -225,6 +225,8 @@ module.exports = (ctx) => {
       need(!bad, 400, bad);
       const { salt, hash } = hashPassword(pw);
       set.pw_salt = salt; set.pw_hash = hash;
+      // a password given to someone invited makes them a member now (and someone the company pays for)
+      if (t.invited_at && !t.joined_at) set.joined_at = ctx.nowIso();
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(t.id);
     }
     const keys = Object.keys(set);

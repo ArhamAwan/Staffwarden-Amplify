@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 5;
+const VERSION = 6;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -92,6 +92,11 @@ function openStore(file) {
       const cols = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
       if (!cols.includes('terms_at')) db.exec(`ALTER TABLE ${t} ADD COLUMN terms_at TEXT`);
     }
+  }
+  // 6: the plan a company was on when it was paused: choosing a bigger one without paying unlocks nothing
+  if (v < 6) {
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    if (!cols.includes('paused_plan')) db.exec('ALTER TABLE companies ADD COLUMN paused_plan TEXT');
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;
