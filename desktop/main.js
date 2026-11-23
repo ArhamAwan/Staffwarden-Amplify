@@ -806,7 +806,7 @@ handle('start', async (projectId, taskId) => {
   }
   const s = await loadSettings();
   try { applyUser(await client.me()); } catch { /* use what we had */ }
-  tracker.configure(s ? { idleLimitSecs: s.idle_limit_min * 60 } : {});
+  tracker.configure(s ? { idleLimitSecs: s.idle_limit_min * 60, activeWindowSecs: s.active_window_secs } : {});
   await tracker.start(projectId || null, taskId || null);
   push();
   return { ok: true };

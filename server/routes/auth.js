@@ -98,6 +98,7 @@ module.exports = (ctx) => {
     capture_interval_min: 10,   // activity is counted in 10-minute blocks; kept for older desktop apps
     shots_per_interval: 1,
     idle_limit_min: cfg.idleLimitMin,
+    active_window_secs: cfg.activeWindowSecs,
     retention_days: cfg.retentionDays,
     tz_offset_min: ctx.calc.companyTz(),
     tz_name: cfg.tzName || null,

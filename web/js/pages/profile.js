@@ -109,7 +109,7 @@ export default {
         <li>Time is only tracked while you have pressed <b>Start</b> in the desktop app. Pausing or stopping ends tracking straight away.</li>
         <li>${(S.me.shots_per_10 ?? s.shots_per_10) === 0 ? html`<b>Screenshots are turned off for you.</b> Only your time and activity are tracked.` : html`A screenshot is taken ${(S.me.shots_per_10 ?? s.shots_per_10) === 1 ? 'once' : `${S.me.shots_per_10 ?? s.shots_per_10} times`} every 10 minutes, at random moments. <b>None are taken while you are paused or idle.</b>`}</li>
         <li>Messaging apps like WhatsApp, password managers, private browser windows and notification pop-ups (which can show a message) are painted black on your computer before a screenshot is saved.</li>
-        <li>Activity is a count of seconds with keyboard or mouse input. What you type is never recorded.</li>
+        <li>Activity is the share of your time with keyboard or mouse use in the last ${s.active_window_secs || 30} ${(s.active_window_secs || 30) === 1 ? 'second' : 'seconds'}, so reading and thinking count too. What you type is never recorded.</li>
         <li>Which apps or websites you use is not recorded.</li>
         <li>If you are idle for ${s.idle_limit_min} minutes your timer keeps running, but that time is shown as idle.</li>
         <li>If your computer sleeps or restarts, the timer carries on when it is back. The time it was off is not counted.</li>

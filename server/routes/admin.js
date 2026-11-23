@@ -16,6 +16,7 @@ module.exports = (ctx) => {
     blackout_full_front: ['blackoutFullFront', (v) => B(v, 'blackout_full_front')],
     task_review_required: ['taskReviewRequired', (v) => B(v, 'task_review_required')],
     idle_limit_min: ['idleLimitMin', (v) => int(v, 'idle_limit_min', 1, 120)],
+    active_window_secs: ['activeWindowSecs', (v) => int(v, 'active_window_secs', 2, 120)],
     retention_days: ['retentionDays', (v) => int(v, 'retention_days', 1, 3650)],
     grace_min: ['graceMin', (v) => int(v, 'grace_min', 0, 120)],
     shift_start: ['shiftStart', (v) => { need(T.validHhmm(v), 400, 'shift_start must look like 09:00'); return v; }],

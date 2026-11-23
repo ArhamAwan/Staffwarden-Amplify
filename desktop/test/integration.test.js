@@ -61,7 +61,7 @@ async function run(tracker, seconds) {
   }
 }
 const myDay = (s, day = DAY) => raw('GET', `/api/users/me/day?day=${day}`, s.token);
-const halfActive = () => ((clock / 1000) % 2 === 0 ? 0 : 10);
+const halfActive = () => ((clock / 1000) % 2 === 0 ? 0 : 40);   // half the seconds past the 30-second active window
 
 test('a day with a lunch break: the app and the server agree on every number, and nothing is captured while paused', async () => {
   online = true; clock = T0;

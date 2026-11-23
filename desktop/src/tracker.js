@@ -39,7 +39,8 @@ class Tracker {
     // so idle is not marked and activity is not measured. Screenshots follow the person's own setting.
     this.otherDevice = !!otherDevice;
     this.blockShots = 0;        // screenshots already taken in the current block
-    this.meter = new ActivityMeter({ slotMs });
+    this.activeWindowSecs = 30;
+    this.meter = new ActivityMeter({ slotMs, activeIdleSecs: this.activeWindowSecs });
     this.lastError = null;
     this.mode = 'stopped';
     this.entryId = null; this.projectId = null; this.taskId = null; this.startedAt = null;
@@ -53,7 +54,8 @@ class Tracker {
   }
 
   // Applies server-provided settings. Never changes the schedule in the middle of a session.
-  configure({ slotMs, idleLimitSecs, tzOffsetMin, shotsPer10, otherDevice } = {}) {
+  configure({ slotMs, idleLimitSecs, tzOffsetMin, shotsPer10, otherDevice, activeWindowSecs } = {}) {
+    if (activeWindowSecs >= 2 && activeWindowSecs <= 120) { this.activeWindowSecs = activeWindowSecs; this.meter.activeIdleSecs = activeWindowSecs; }
     if (tzOffsetMin != null) this.tzOffsetMin = tzOffsetMin;
     if (otherDevice != null && !!otherDevice !== this.otherDevice) {
       this.otherDevice = !!otherDevice;
@@ -65,7 +67,7 @@ class Tracker {
       if (this.mode === 'running' && shotsPer10 === 0) this.shotTimes = [];
     }
     if (this.mode !== 'stopped') return;
-    if (slotMs > 0) { this.slotMs = slotMs; this.meter = new ActivityMeter({ slotMs }); }
+    if (slotMs > 0) { this.slotMs = slotMs; this.meter = new ActivityMeter({ slotMs, activeIdleSecs: this.activeWindowSecs }); }
     if (idleLimitSecs > 0) this.idleLimitSecs = idleLimitSecs;
   }
 
@@ -318,7 +320,7 @@ class Tracker {
       const idle = this.idleSecs();
       const dt = prev == null ? 0 : Math.min(5, Math.max(0, Math.round((t - prev) / 1000)));
       const finished = this.meter.tick(t, idle);
-      if (dt > 0 && !this.otherDevice) { const st = this.dayStats(t); st.tracked += dt; if (idle < 2) st.active += dt; }
+      if (dt > 0 && !this.otherDevice) { const st = this.dayStats(t); st.tracked += dt; if (idle < this.activeWindowSecs) st.active += dt; }
       if (finished) this.addActivity(finished);
       if (slotStart(t, this.slotMs) !== this.shotSlot) this.plan(t);
 

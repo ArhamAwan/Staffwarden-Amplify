@@ -21,6 +21,16 @@ test('by default only the screen in use is captured and nothing is blurred; the 
   await ok('PUT', '/api/settings', { token: tokens.owner, body: { capture_screens: 'active', blur_shots: false } });
 });
 
+test('activity counts input in the last 30 seconds by default; the owner can make it strict', async () => {
+  const { ok, api, tokens } = env;
+  assert.equal((await ok('GET', '/api/settings', { token: tokens.nia })).active_window_secs, 30);
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { active_window_secs: 2 } });
+  assert.equal((await ok('GET', '/api/settings', { token: tokens.nia })).active_window_secs, 2, 'the desktop app gets the new rule');
+  assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { active_window_secs: 600 } })).status, 400);
+  assert.equal((await api('PUT', '/api/settings', { token: tokens.mo, body: { active_window_secs: 60 } })).status, 403);
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { active_window_secs: 30 } });
+});
+
 test('people see who opened their screenshots; nobody else can, and looking at your own is not recorded', async () => {
   const { ok, api, tokens, advance } = env;
   await ok('POST', '/api/timer/start', { token: tokens.nia, body: {} });

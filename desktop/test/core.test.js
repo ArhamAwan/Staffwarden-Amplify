@@ -432,3 +432,18 @@ test('pickShotTimes: two per 10 minutes are spread out, never seconds apart, als
   assert.ok(minGap >= 2 * 60 * 1000, `at least 2 minutes apart (was ${minGap / 1000}s)`);
   assert.ok(maxGap <= 8 * 60 * 1000, `at most 8 minutes apart (was ${maxGap / 1000}s)`);
 });
+
+test('activity: reading and thinking count, walking away doesn’t, and the company can choose strict', () => {
+  const { ActivityMeter } = require('../src/activity');
+  const t0 = Date.UTC(2026, 10, 23, 10, 0, 0);
+  // someone reading: a scroll every 20 seconds, for 5 minutes
+  const run = (m, idleAt) => { m.begin(t0); for (let s = 1; s <= 300; s++) m.tick(t0 + s * 1000, idleAt(s)); return m.snapshot(); };
+  const reading = (s) => s % 20;
+  const fair = run(new ActivityMeter(), reading);
+  assert.equal(fair.active_secs, fair.tracked_secs, 'a scroll every 20 seconds is fully active by default');
+  const strict = run(new ActivityMeter({ activeIdleSecs: 2 }), reading);
+  assert.ok(strict.active_secs / strict.tracked_secs < 0.15, 'the strict rule counts only the seconds right after input');
+  // away from the desk after one minute: only that minute and the 30 seconds after count
+  const away = run(new ActivityMeter(), (s) => (s <= 60 ? 0 : s - 60));
+  assert.ok(away.active_secs >= 85 && away.active_secs <= 92, 'walked away: ' + away.active_secs);
+});

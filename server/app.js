@@ -71,6 +71,9 @@ function createApp(opts = {}) {
     retentionDays: opts.retentionDays ?? 60,
     captureIntervalMin: Math.min(60, Math.max(1, Number(opts.captureIntervalMin) || 2)),
     idleLimitMin: Math.min(120, Math.max(1, Number(opts.idleLimitMin) || 10)),
+    // a second counts as active when the keyboard or mouse was used within this many seconds: 2 is
+    // Hubstaff-strict (reading, thinking and calls all show as inactive), 30 is fairer for real work
+    activeWindowSecs: Math.min(120, Math.max(2, Number(opts.activeWindowSecs) || 30)),
     noSignalMin: opts.noSignalMin ?? 3,       // a running timer silent this long is shown as "no signal"
     staleMin: opts.staleMin ?? 20,            // ...and closed at its last sign of life after this long
     employeesCanDeleteShots: opts.employeesCanDeleteShots ?? true,

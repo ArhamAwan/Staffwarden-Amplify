@@ -1,11 +1,13 @@
 'use strict';
 const { DEFAULT_SLOT_MS, slotStart } = require('./schedule');
 
-// Counts how many seconds of each slot the user was active.
+// Counts how many seconds of each slot the user was active: a second counts when the keyboard or mouse
+// was used within the last `activeIdleSecs` (the company's setting, 30 by default), so reading, thinking
+// and scrolling through a page count as work, and walking away doesn't.
 // Input is only "seconds since last keyboard/mouse input" from the OS idle timer, so
 // there is no key hook and no way to learn what was typed.
 class ActivityMeter {
-  constructor({ activeIdleSecs = 2, maxStepSecs = 5, slotMs = DEFAULT_SLOT_MS } = {}) {
+  constructor({ activeIdleSecs = 30, maxStepSecs = 5, slotMs = DEFAULT_SLOT_MS } = {}) {
     this.slotMs = slotMs;
     this.activeIdleSecs = activeIdleSecs;
     this.maxStepSecs = maxStepSecs; // a sleep/suspend gap is not counted as tracked time
