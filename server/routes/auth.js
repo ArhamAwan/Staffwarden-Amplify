@@ -90,7 +90,9 @@ module.exports = (ctx) => {
   route('GET', '/api/downloads', () => ctx.listDownloads());
   route('GET', '/api/app/latest', ({ query }) => ctx.latestApp(query.get('platform'), query.get('arch')));
 
-  route('GET', '/api/settings', ({ user }) => (user.kind === 'client' ? { org_name: cfg.orgName, company: ctx.companyPublic(), tz_name: cfg.tzName || null, tz_offset_min: ctx.calc.companyTz() } : {
+  // ?for=me: what applies to the person asking (their team's settings over the company's); the desktop app
+  // asks this way. Without it, the company's settings (the Settings page).
+  route('GET', '/api/settings', ({ user, query }) => mine(user, query.get('for') === 'me', user.kind === 'client' ? { org_name: cfg.orgName, company: ctx.companyPublic(), tz_name: cfg.tzName || null, tz_offset_min: ctx.calc.companyTz() } : {
     org_name: cfg.orgName, company: ctx.companyPublic(), pay_currency: ctx.homeCurrency(),
     idle_tell_lead: (() => { try { return !!JSON.parse((db.prepare("SELECT value FROM settings WHERE key = 'idle_rules'").get() || {}).value || '{}').tell_lead; } catch { return false; } })(),
     owner_name: (db.prepare("SELECT name FROM users WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1").get() || {}).name || null,
@@ -119,8 +121,8 @@ module.exports = (ctx) => {
     employees_can_delete_shots: !!cfg.employeesCanDeleteShots,
     capture_screens: cfg.captureScreens === 'all' ? 'all' : 'active',
     blur_shots: !!cfg.blurShots,
-    blackout_apps: cfg.blackoutApps,
-    blackout_categories: { banking: true, social: true },   // always hidden
+    blackout_apps: ctx.extraBlackout(),
+    blackout_categories: { passwords: true, ...ctx.companyBlackout() },
     blackout_full_front: false,
     app_tracking: false,        // which apps and sites are used is not tracked
     task_review_required: cfg.taskReviewRequired !== false,
@@ -128,6 +130,12 @@ module.exports = (ctx) => {
     require_latest_app: cfg.requireLatestApp !== false,
     pause_reasons: PAUSE_REASONS,
   }), { client: true });
+  function mine(user, want, s) {
+    if (!want || user.kind === 'client') return s;
+    const e = ctx.effective(user);
+    return { ...s, blur_shots: e.blur_shots, capture_screens: e.capture_screens, employees_can_delete_shots: e.employees_can_delete_shots,
+      idle_limit_min: e.idle_limit_min, active_window_secs: e.active_window_secs, blackout_categories: e.blackout_categories, mine: true };
+  }
 
   route('GET', '/api/events', () => ({ sse: true }), { client: true });
 

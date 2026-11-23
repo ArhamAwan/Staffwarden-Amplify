@@ -328,16 +328,16 @@ test('settings: owner only, validated, and visible to the desktop app', async ()
   await ok('PUT', '/api/settings', { token: tokens.owner, body: { shots_per_10: 2, grace_min: 10 } });
 });
 
-test('settings: apps hidden in screenshots always include WhatsApp, owner-only, validated', async () => {
+test('settings: extra apps hidden in screenshots, owner-only, validated (WhatsApp is the Messaging apps switch)', async () => {
   const { ok, api, tokens } = env;
-  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.alice })).blackout_apps, ['WhatsApp']);
+  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.alice })).blackout_apps, []);
   assert.equal((await api('PUT', '/api/settings', { token: tokens.max, body: { blackout_apps: ['Telegram'] } })).status, 403);
   assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { blackout_apps: 'Telegram' } })).status, 400);
   assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { blackout_apps: ['x'.repeat(41)] } })).status, 400);
   await ok('PUT', '/api/settings', { token: tokens.owner, body: { blackout_apps: [' Telegram ', 'telegram', 'whatsapp', ''] } });
-  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.alice })).blackout_apps, ['WhatsApp', 'Telegram']);
+  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.alice })).blackout_apps, ['Telegram', 'whatsapp'].filter((a) => a !== 'whatsapp'));
   await ok('PUT', '/api/settings', { token: tokens.owner, body: { blackout_apps: [] } });
-  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.alice })).blackout_apps, ['WhatsApp'], 'WhatsApp cannot be removed');
+  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.alice })).blackout_apps, []);
 });
 
 test('screenshots: viewing is scoped, employees can delete their own, deletes are audited', async () => {

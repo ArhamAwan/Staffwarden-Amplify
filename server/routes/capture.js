@@ -159,7 +159,7 @@ module.exports = (ctx) => {
 
   route('DELETE', '/api/screenshots/:id', ({ user, params }) => {
     const s = loadShot(user, params.id);
-    if (s.user_id === user.id && !isManager(user)) need(cfg.employeesCanDeleteShots, 403, 'Your company has turned off deleting your own screenshots. Ask your manager.');
+    if (s.user_id === user.id && !isManager(user)) need(ctx.effective(user).employees_can_delete_shots, 403, 'Your company has turned off deleting your own screenshots. Ask your manager.');
     // someone else's screenshot is removed only by the owner (a manager can delete only their own)
     if (s.user_id !== user.id) need(user.role === 'owner', 403, 'Only the owner can delete someone else’s screenshots');
     removeShots([s]);

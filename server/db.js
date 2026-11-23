@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 38;
+const SCHEMA_VERSION = 39;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -83,6 +83,7 @@ function openDb(file = ':memory:') {
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
+  if (version === 38) return migrateV39(db);
   if (version === 37) return migrateV38(db);
   if (version === 36) return migrateV37(db);
   if (version === 35) return migrateV36(db);
@@ -1325,6 +1326,21 @@ function migrateV38(db) {
   try {
     addColumn(db, 'users', 'must_change_pw', 'INTEGER NOT NULL DEFAULT 0');
     addColumn(db, 'users', 'otp_expires_at', 'TEXT');
+    db.exec('PRAGMA user_version = 38');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV39(db);
+}
+
+// v39: a team's own tracking settings (screenshots, private windows, activity), JSON; a key that's
+// missing follows the company
+function migrateV39(db) {
+  db.exec('BEGIN');
+  try {
+    addColumn(db, 'teams', 'settings', 'TEXT');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {

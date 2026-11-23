@@ -78,12 +78,14 @@ function createApp(opts = {}) {
     staleMin: opts.staleMin ?? 20,            // ...and closed at its last sign of life after this long
     employeesCanDeleteShots: opts.employeesCanDeleteShots ?? true,
     taskReviewRequired: true,                 // assigned tasks go to 'In review' and a manager marks them done
-    blackoutApps: ['WhatsApp'],               // extra apps hidden (painted black) in screenshots; WhatsApp is always on the list
+    blackoutApps: [],                         // extra apps or sites hidden (painted black) in screenshots, by name
     // Screenshots per 10-minute block (Hubstaff style): 0 = off, 1-3. Teams and people can override it.
     shotsPer10: opts.shotsPer10 ?? (opts.captureIntervalMin ? Math.min(3, Math.max(1, Math.round(10 / Number(opts.captureIntervalMin)))) : 2),
     // Built-in private categories that are always hidden: messaging apps, password managers, private browser windows.
     // These two are the owner's choice.
-    blackoutCategories: { banking: true, social: false },
+    // private windows painted black before a screenshot leaves the computer: each can be switched off by the
+    // owner (for the company or one team), except password managers, which are never captured
+    blackoutCategories: { messaging: true, private_browsing: true, banking: true, social: true, notifications: true },
     blackoutFullFront: false,                 // retired: only private windows are painted black
     // Staff use their own computers: by default only the screen they are working on is captured (the one
     // with the mouse), not a second monitor; blurring makes screenshots show that work happens, not detail.
@@ -241,6 +243,29 @@ function createApp(opts = {}) {
   function audit(actor, action, targetUserId = null, detail = null) {
     db.prepare('INSERT INTO audit (at, actor_id, actor_name, action, target_user_id, detail) VALUES (?,?,?,?,?,?)')
       .run(nowIso(), actor ? actor.id : null, actor ? actor.name : 'system', action, targetUserId, detail == null ? null : String(detail).slice(0, 500));
+  }
+
+  // A team's own settings (screenshots, private windows, activity). A key that isn't there follows the company.
+  const BLACKOUT_KEYS = ['messaging', 'private_browsing', 'banking', 'social', 'notifications'];
+  function teamSettings(t) { try { const v = JSON.parse((t && t.settings) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } }
+  const extraBlackout = () => (cfg.blackoutApps || []).filter((a) => String(a).toLowerCase() !== 'whatsapp');
+  function companyBlackout() { const c = cfg.blackoutCategories || {}; return Object.fromEntries(BLACKOUT_KEYS.map((k) => [k, c[k] !== false])); }
+  // What applies to one person: their team's setting where it has one, otherwise the company's.
+  function effective(u) {
+    const t = u && u.team_id ? db.prepare('SELECT * FROM teams WHERE id = ?').get(u.team_id) : null;
+    const ts = teamSettings(t), has = (k) => ts[k] !== undefined && ts[k] !== null;
+    const cats = companyBlackout();
+    for (const k of BLACKOUT_KEYS) if (ts.blackout_categories && typeof ts.blackout_categories[k] === 'boolean') cats[k] = ts.blackout_categories[k];
+    const sp = shotPolicy(u || {});
+    return {
+      shots_per_10: sp.per_10, shots_source: sp.source,
+      blur_shots: has('blur_shots') ? !!ts.blur_shots : !!cfg.blurShots,
+      capture_screens: has('capture_screens') ? (ts.capture_screens === 'all' ? 'all' : 'active') : (cfg.captureScreens === 'all' ? 'all' : 'active'),
+      employees_can_delete_shots: has('employees_can_delete_shots') ? !!ts.employees_can_delete_shots : !!cfg.employeesCanDeleteShots,
+      idle_limit_min: has('idle_limit_min') ? ts.idle_limit_min : cfg.idleLimitMin,
+      active_window_secs: has('active_window_secs') ? ts.active_window_secs : cfg.activeWindowSecs,
+      blackout_categories: { passwords: true, ...cats },
+    };
   }
 
   // How many screenshots per 10 minutes apply to this person, and where that comes from.
@@ -503,7 +528,7 @@ function createApp(opts = {}) {
   const ctx = {
     isRealOwner,
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
-    POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
+    POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
     isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale,
     saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), latestApp: (p, a) => latestApp(p, a),
     // set when this company runs on the shared Staffwarden service (one app per company): its account and

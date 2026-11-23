@@ -140,18 +140,18 @@ test('screenshots carry their privacy mark to the dashboard', async () => {
   await ok('POST', '/api/timer/stop', { token: tokens.dina, body: {} });
 });
 
-test('privacy settings: categories are owner settings the desktop app reads', async () => {
+test('privacy settings: the owner switches kinds of private window off; password managers are always hidden', async () => {
   const { ok, api, tokens } = env;
+  const ALL = { passwords: true, messaging: true, private_browsing: true, banking: true, social: true, notifications: true };
   const s0 = await ok('GET', '/api/settings', { token: tokens.dina });
-  assert.deepEqual(s0.blackout_categories, { banking: true, social: true }, 'banking and social media are always hidden');
+  assert.deepEqual(s0.blackout_categories, ALL, 'everything private is hidden by default');
   assert.equal(s0.blackout_full_front, false, 'only private windows are painted black, never the whole screenshot');
-  await ok('PUT', '/api/settings', { token: tokens.owner, body: { blackout_categories: { social: false, banking: false }, blackout_full_front: false, shots_per_10: 1 } });
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { blackout_categories: { social: false, banking: false, passwords: false }, shots_per_10: 1 } });
   const s1 = await ok('GET', '/api/settings', { token: tokens.dina });
-  assert.deepEqual(s1.blackout_categories, { banking: true, social: true });
-  assert.equal(s1.blackout_full_front, false);
+  assert.deepEqual(s1.blackout_categories, { ...ALL, social: false, banking: false }, 'password managers stay hidden whatever is sent');
+  assert.equal(s1.shots_per_10, 1);
   await ok('PUT', '/api/settings', { token: tokens.owner, body: { blackout_full_front: true } });
   assert.equal((await ok('GET', '/api/settings', { token: tokens.dina })).blackout_full_front, false, 'the old setting is accepted but has no effect');
-  assert.equal(s1.shots_per_10, 1);
-  assert.deepEqual((await ok('GET', '/api/settings', { token: tokens.dina })).blackout_categories, { banking: true, social: true }, 'trying to switch them off changes nothing');
-  assert.equal((await api('PUT', '/api/settings', { token: tokens.dina, body: { blackout_full_front: false } })).status, 403);
+  assert.equal((await api('PUT', '/api/settings', { token: tokens.dina, body: { blackout_categories: {} } })).status, 403);
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { blackout_categories: ALL } });
 });

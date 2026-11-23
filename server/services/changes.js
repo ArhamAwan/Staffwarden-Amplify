@@ -24,6 +24,7 @@ function daysText(wd) {
 const tzText = (m) => `UTC${m >= 0 ? '+' : '-'}${Math.floor(Math.abs(m) / 60)}${Math.abs(m) % 60 ? ':' + String(Math.abs(m) % 60).padStart(2, '0') : ''}`;
 const zoneText = (z) => { const city = z.split('/').pop().replace(/_/g, ' '); return z === 'UTC' ? 'UTC' : city; };
 const hoursText = (min) => { const h = min / 60; return `${Number.isInteger(h) ? h : h.toFixed(1)} hours`; };
+const BLACKOUT_NAMES = { passwords: 'Password managers', messaging: 'Messaging apps', private_browsing: 'Private browser windows', banking: 'Banking and payments', social: 'Social media', notifications: 'Notification pop-ups' };
 const shotsText = (n) => (n === 0 ? 'Off' : `${n} every 10 minutes`);
 
 // What a person agreed to be captured. Compared with today's to show what changed since they agreed,
@@ -37,7 +38,9 @@ function moreThan(old, cur) {
   if (old.blur && !cur.blur) reasons.push('blur');
   if (cur.retention > old.retention) reasons.push('retention');
   if (old.del && !cur.del) reasons.push('del');
-  if ((old.hidden || []).some((a) => !(cur.hidden || []).some((b) => b.toLowerCase() === a.toLowerCase()))) reasons.push('hidden');
+  // WhatsApp used to be listed by name; the Messaging apps switch covers it now
+  const covered = (a) => (cur.hidden || []).some((b) => b.toLowerCase() === a.toLowerCase()) || (a.toLowerCase() === 'whatsapp' && (cur.hidden || []).includes('Messaging apps'));
+  if ((old.hidden || []).some((a) => !covered(a))) reasons.push('hidden');
   if (old.device && !cur.device) reasons.push('device');
   if ((SEEN_RANK[cur.seen] ?? 2) > (SEEN_RANK[old.seen] ?? 2)) reasons.push('seen');
   return reasons;
@@ -51,9 +54,13 @@ function createChanges(ctx) {
 
   // raw terms, for consent
   function termsOf(u) {
+    const e = ctx.effective(u);
     return {
-      shots: ctx.shotPolicy(u).per_10, screens: cfg.captureScreens === 'all' ? 'all' : 'active', blur: !!cfg.blurShots,
-      retention: cfg.retentionDays, del: !!cfg.employeesCanDeleteShots, hidden: [...(cfg.blackoutApps || ['WhatsApp'])], device: !!u.other_device,
+      shots: ctx.shotPolicy(u).per_10, screens: e.capture_screens, blur: e.blur_shots,
+      // what is painted black: the private-window kinds switched on, then the apps added by name.
+      // One switched off is "less hidden", so the person is asked to agree again.
+      retention: cfg.retentionDays, del: e.employees_can_delete_shots,
+      hidden: [...Object.keys(BLACKOUT_NAMES).filter((k) => e.blackout_categories[k]).map((k) => BLACKOUT_NAMES[k]), ...ctx.extraBlackout()], device: !!u.other_device,
       seen: ['off', 'team', 'everyone'].includes(cfg.teamVisibility) ? cfg.teamVisibility : 'everyone',
     };
   }
@@ -66,7 +73,7 @@ function createChanges(ctx) {
   };
   const LABEL = {
     shots: 'Screenshots', screens: 'Screens captured', blur: 'Screenshot blur', retention: 'Screenshots kept for',
-    del: 'Deleting your own screenshots', hidden: 'Apps always blacked out', device: 'Works on another device',
+    del: 'Deleting your own screenshots', hidden: 'Always blacked out', device: 'Works on another device',
     seen: 'Who can see your status and hours today',
     idle: 'Marked idle after', shift: 'Shift', brk: 'Scheduled break', days: 'Working days', target: 'Weekly target',
     grace: 'Counted late after', tz: 'Time zone', team: 'Team',
@@ -76,7 +83,7 @@ function createChanges(ctx) {
   function viewOf(u) {
     const t = termsOf(u), v = {};
     for (const k of TERM_KEYS) v[k] = termText[k](t);
-    v.idle = `${cfg.idleLimitMin} minutes without keyboard or mouse`;
+    v.idle = `${ctx.effective(u).idle_limit_min} minutes without keyboard or mouse`;
     const sh = { start: u.shift_start || cfg.shiftStart, end: u.shift_end || cfg.shiftEnd, bs: u.break_start || cfg.breakStart, be: u.break_end || cfg.breakEnd };
     v.shift = `${clock(sh.start)} to ${clock(sh.end)}`;
     v.brk = sh.bs && sh.be ? `${clock(sh.bs)} to ${clock(sh.be)}` : 'None';

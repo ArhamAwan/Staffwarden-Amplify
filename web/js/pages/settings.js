@@ -14,7 +14,14 @@ const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e
 // the right as plain rows (what it is, then the control), a picture of the shift that follows the times
 // as they are typed, and a save bar that only appears once something has changed.
 const SECTIONS = [['billing', 'Billing'], ['company', 'Your company'], ['account', 'Account'], ['hours', 'Working hours'], ['shots', 'Screenshots'], ['privacy', 'Private windows'], ['tasks', 'Tasks'], ['open', 'Transparency'], ['live', 'Live status'], ['reports', 'Report email'], ['storage', 'Storage'], ['chat', 'Chat']];
-const ALWAYS = ['Messaging apps (WhatsApp, Telegram, Signal…)', 'Password managers', 'Private and incognito windows', 'Banking and payments', 'Social media', 'Notification pop-ups'];
+// the kinds of private window; each is hidden unless switched off (password managers always are)
+export const PRIVATE_KINDS = [
+  ['messaging', 'Messaging apps', 'WhatsApp, Telegram, Signal and others.'],
+  ['private_browsing', 'Private and incognito windows', 'Any private browser window.'],
+  ['banking', 'Banking and payments', 'Bank sites, wallets and payment pages.'],
+  ['social', 'Social media', 'Facebook, Instagram, X, TikTok and others.'],
+  ['notifications', 'Notification pop-ups', 'They can show messages from any app.'],
+];
 const SHOTS = [[0, 'Off'], [1, '1'], [2, '2'], [3, '3']];
 const short = (t) => (t ? hhmmText(t).replace(':00', '') : '');
 const dayRun = (wd) => {
@@ -36,7 +43,7 @@ function summaries(s, { storage, gifs, mail, co, bill } = {}) {
     company: co && co.images && co.images.logo ? 'Logo and details' : co && (co.address || co.ntn) ? 'Details, no logo yet' : 'Add your logo',
     hours: `${short(s.shift_start)}–${short(s.shift_end)}, ${dayRun(wd)}`,
     shots: s.shots_per_10 ? `${s.shots_per_10} per 10 min` : 'Off',
-    privacy: extra ? `Always on, +${extra}` : 'Always on',
+    privacy: (() => { const off = PRIVATE_KINDS.filter(([k]) => s.blackout_categories && s.blackout_categories[k] === false).length; return `${off ? `${PRIVATE_KINDS.length - off + 1} of ${PRIVATE_KINDS.length + 1} hidden` : 'All hidden'}${extra ? `, +${extra}` : ''}`; })(),
     tasks: s.task_review_required !== false ? 'Review first' : 'Done when ticked',
     open: { everyone: 'Everyone sees status', team: 'Own team only', off: 'Managers only' }[s.team_visibility || 'everyone'],
     live: `No signal: ${s.no_signal_min} min`,
@@ -92,7 +99,7 @@ export const settingsPage = {
     const sec = (key, title, lead, body) => html`<section class="panel sset" id="set-${key}" data-k="set-${key}"><header><div><h2>${title}</h2>${lead ? html`<p>${lead}</p>` : ''}</div></header><div class="body">${body}</div></section>`;
     const extra = (s.blackout_apps || []).filter((a) => a.toLowerCase() !== 'whatsapp');
     return html`
-      <div class="page-h"><div><h1>Settings</h1><p class="sub">Rules for the whole company. Teams and people can have their own schedule and screenshots on the People page.</p></div></div>
+      <div class="page-h"><div><h1>Settings</h1><p class="sub">Rules for the whole company. On the People page, a team can have its own screenshots, private windows and activity settings, and a person their own schedule and screenshots.</p></div></div>
       <div class="set-wrap">
         <nav class="set-nav" aria-label="Settings sections">${SECTIONS.filter(([k]) => (k !== 'chat' || gifs) && (k !== 'reports' || mail) && (k !== 'billing' || (acct && acct.bill)) && (k !== 'account' || (acct && acct.acc))).map(([k, t]) => html`<button type="button" data-act="set-jump" data-to="${k}" data-k="nav-${k}" title="${sum[k] ? `${t}: ${sum[k]}` : t}"><i class="sn-ic" aria-hidden="true">${icon(SEC_ICON[k] || 'gear')}</i><span class="sn-t"><b>${t}</b>${sum[k] ? html`<span data-sum="${k}">${sum[k]}</span>` : ''}</span></button>`)}</nav>
         <div class="set-main">
@@ -132,7 +139,9 @@ export const settingsPage = {
             ${row('People can delete their own screenshots', 'They can always see their screenshots and who opened each one.', sw('employees_can_delete_shots', s.employees_can_delete_shots, 's-del'), { id: 's-del', tog: true })}`)}
 
           ${sec('privacy', 'Private windows', 'Painted black on the employee’s computer before a screenshot leaves it, so nobody ever sees them.', html`
-            <div class="srow wide"><div class="srow-t"><span class="srow-l">Always hidden</span><p>These can’t be turned off.</p></div><div class="srow-c"><ul class="always">${ALWAYS.map((t) => html`<li>${icon('lock')}${t}</li>`)}</ul></div></div>
+            <div class="srow tog"><div class="srow-t"><span class="srow-l">Password managers</span><p>Always hidden: passwords would be readable in screenshots.</p></div><div class="srow-c"><span class="lockd">${icon('lock')}Always hidden</span></div></div>
+            ${PRIVATE_KINDS.map(([k, label, hint]) => row(label, hint, sw(`bo_${k}`, !s.blackout_categories || s.blackout_categories[k] !== false, `s-bo-${k}`), { id: `s-bo-${k}`, tog: true }))}
+            <p class="hint set-note">Switching one off means it shows in screenshots. Everyone is asked to agree again before their timer starts.</p>
             <div class="srow wide"><div class="srow-t"><label for="s-bo-add">Also hide</label><p>Matches the app name or window title, so a site open in any browser is covered too.</p></div>
               <div class="srow-c"><input type="hidden" name="blackout_apps" value="${extra.join(', ')}" data-initial="${extra.join(', ')}" data-tags-value>
                 <div class="tags" data-tags>${extra.map((t) => html`<span class="tag-x">${t}<button type="button" data-act="set-tag-rm" data-tag="${t}" aria-label="Stop hiding ${t}">${icon('x')}</button></span>`)}
@@ -318,6 +327,7 @@ actions['save-settings'] = async (form) => {
     ...(() => { const v = String(fd.get('tz') || ''); if (v.startsWith('z:')) return { tz_name: v.slice(2), tz_offset_min: zoneOffset(v.slice(2)) }; return {}; })(), weekly_target_min: Math.round(n('weekly_h') * 60), paid_leave_per_month: n('paid_leave_per_month'), no_sandwich_leave: !!fd.get('no_sandwich_leave'), managers_approve_leave: !!fd.get('managers_approve_leave'),
     work_days: wd.join(','), shots_per_10: n('shots_per_10'), idle_limit_min: n('idle_limit_min'), active_window_secs: n('active_window_secs') || 30, retention_days: n('retention_days'),
     blackout_apps: String(fd.get('blackout_apps') || '').split(',').map((x) => x.trim()).filter(Boolean),
+    blackout_categories: Object.fromEntries(PRIVATE_KINDS.map(([k]) => [k, fd.get(`bo_${k}`) === 'on'])),
     employees_can_delete_shots: !!fd.get('employees_can_delete_shots'), team_visibility: ['everyone', 'team', 'off'].includes(fd.get('team_visibility')) ? fd.get('team_visibility') : 'everyone', require_latest_app: !!fd.get('require_latest_app'), capture_screens: fd.get('capture_screens') === 'all' ? 'all' : 'active', blur_shots: !!fd.get('blur_shots'), task_review_required: !!fd.get('task_review_required'), no_signal_min: n('no_signal_min'), stale_min: n('stale_min'),
   };
   btn.disabled = true;

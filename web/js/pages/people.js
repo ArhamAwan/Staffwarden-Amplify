@@ -3,6 +3,7 @@ import { get, post, patch, del, qs } from '../api.js';
 import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag } from '../ui.js';
 import { isMgr, zoneOptions, readZone } from '../parts.js';
 import { loginsEditor, loginsResult } from '../logins.js';
+import { PRIVATE_KINDS } from './settings.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 let cache = { users: [], teams: [] };
@@ -11,6 +12,7 @@ export default {
   title: 'People',
   async load() {
     const [users, teams, downloads] = await Promise.all([get('/api/users?all=1'), get('/api/teams'), get('/api/downloads').catch(() => [])]);
+    S.teamsCache = teams;   // for the Team settings dialog
     S.teams = teams; cache = { users, teams };
     return { users, teams, downloads };
   },
@@ -61,8 +63,9 @@ export default {
       <section class="panel"><header><h2>Teams</h2><span class="muted small">Managers only see the teams they are assigned to</span></header><div class="body">
         ${teams.length ? html`<div class="tcards">${teams.map((t) => html`<div class="tcard" data-k="t${t.id}">
           <div class="tc-h"><b>${t.name}</b><span class="muted small">${plural(t.members, 'member')}</span></div>
-          <p class="small muted">${t.managers.length ? 'Managed by ' + t.managers.map((m) => m.name).join(', ') : 'No manager assigned'}<br>Screenshots: ${t.shots_per_10 == null ? 'company default' : shotsText(t.shots_per_10)}</p>
-          ${owner ? html`<div class="tc-a"><button class="linkbtn" data-act="team-shots" data-id="${t.id}" data-name="${t.name}" data-v="${t.shots_per_10 ?? ''}">Screenshots</button><button class="linkbtn" data-act="rename-team" data-id="${t.id}" data-name="${t.name}">Rename</button><button class="linkbtn danger" data-act="del-team" data-id="${t.id}" data-name="${t.name}">Delete</button></div>` : ''}
+          <p class="small muted">${t.managers.length ? 'Managed by ' + t.managers.map((m) => m.name).join(', ') : 'No manager assigned'}</p>
+          ${(() => { const d = teamDiffs(t); return d.length ? html`<ul class="tc-diff">${d.map(([k, v]) => html`<li><span>${k}</span><b>${v}</b></li>`)}</ul>` : html`<p class="small tc-same">Follows the company settings</p>`; })()}
+          ${owner ? html`<div class="tc-a"><button class="btn primary sm" data-act="team-settings" data-id="${t.id}">Team settings</button><button class="linkbtn" data-act="rename-team" data-id="${t.id}" data-name="${t.name}">Rename</button><button class="linkbtn danger" data-act="del-team" data-id="${t.id}" data-name="${t.name}">Delete</button></div>` : ''}
         </div>`)}</div>` : empty('No teams yet', owner ? 'Teams let you give each manager their own group of people. Create one with New team.' : 'No teams yet.')}</div></section>`;
   },
 };
@@ -366,6 +369,78 @@ actions['new-team'] = () => openModal({
   body: html`<div class="field"><label class="f" for="tn">Team name</label><input id="tn" name="name" maxlength="80" required placeholder="Design"></div>`,
   onSubmit: async (fd) => { await post('/api/teams', { name: fd.get('name') }); toast('Team created'); S.refresh(); },
 });
+// What a team has set for itself, in words, for its card.
+const yesNo = (v) => (v ? 'On' : 'Off');
+function teamDiffs(t) {
+  const s = t.settings || {}, out = [];
+  if (t.shots_per_10 != null) out.push(['Screenshots', t.shots_per_10 === 0 ? 'Off' : `${t.shots_per_10} per 10 min`]);
+  if (s.blur_shots != null) out.push(['Blur', yesNo(s.blur_shots)]);
+  if (s.capture_screens != null) out.push(['Screens', s.capture_screens === 'all' ? 'All screens' : 'The screen in use']);
+  if (s.employees_can_delete_shots != null) out.push(['Delete own screenshots', s.employees_can_delete_shots ? 'Allowed' : 'Not allowed']);
+  const shown = PRIVATE_KINDS.filter(([k]) => s.blackout_categories && s.blackout_categories[k] === false).map(([, l]) => l);
+  const hidden = PRIVATE_KINDS.filter(([k]) => s.blackout_categories && s.blackout_categories[k] === true).map(([, l]) => l);
+  if (shown.length) out.push(['Captured', shown.join(', ')]);
+  if (hidden.length) out.push(['Hidden', hidden.join(', ')]);
+  if (s.idle_limit_min != null) out.push(['Idle after', `${s.idle_limit_min} min`]);
+  if (s.active_window_secs != null) out.push(['Counts as active', s.active_window_secs >= 60 ? '1 minute' : `${s.active_window_secs} seconds`]);
+  return out;
+}
+
+// One team's own settings: each one follows the company until it is switched to This team.
+actions['team-settings'] = (el) => {
+  const t = (S.teamsCache || []).find((x) => String(x.id) === el.dataset.id);
+  if (!t) return;
+  const s = t.settings || {}, c = S.settings || {};
+  const ccat = (k) => !c.blackout_categories || c.blackout_categories[k] !== false;
+  const shotsWord = (n) => (n === 0 ? 'Off' : `On, ${n} per 10 min`);
+  const sw = (name, on, label, words = ['On', 'Off']) => html`<label class="switch"><input type="checkbox" name="${name}" ${on ? raw('checked') : ''} aria-label="${label}"><span></span></label><span class="ts-sw" aria-hidden="true"><i class="y">${words[0]}</i><i class="n">${words[1]}</i></span>`;
+  const row = (key, label, hint, isTeam, companyText, control) => html`<div class="ts-row ${isTeam ? 'is-team' : ''}" data-ts="${key}">
+    <div class="ts-t"><b>${label}</b><p>${hint}</p></div>
+    <div class="ts-mode seg-r" role="radiogroup" aria-label="${label}: follow the company or set for this team">
+      <label><input type="radio" name="m_${key}" value="company" ${isTeam ? '' : raw('checked')}><span>Company</span></label>
+      <label><input type="radio" name="m_${key}" value="team" ${isTeam ? raw('checked') : ''}><span>This team</span></label>
+    </div>
+    <p class="ts-co">Company: <span>${companyText}</span></p>
+    <div class="ts-val">${control}<span class="ts-cmp">Company: ${companyText}</span></div>
+  </div>`;
+  const shotsTeam = t.shots_per_10 != null, shotsVal = shotsTeam ? t.shots_per_10 : (c.shots_per_10 || 0);
+  const body = html`<p class="muted ts-lead">For the ${plural(t.members, 'person', 'people')} in ${t.name}. Each setting follows the company until you switch it to This team. A person’s own setting still wins.</p>
+    <h3 class="ts-h">Screenshots</h3>
+    ${row('shots', 'Screenshots', 'Off means no screenshots at all for this team.', shotsTeam, shotsWord(c.shots_per_10 || 0), html`${sw('v_shots', shotsVal > 0, `Screenshots for ${t.name}`)}<label class="ts-n">per 10 min <select name="v_shots_n">${[1, 2, 3].map((n) => html`<option value="${n}" ${n === (shotsVal || 2) ? raw('selected') : ''}>${n}</option>`)}</select></label>`)}
+    ${row('blur_shots', 'Blur screenshots', 'Shows what kind of work it is, without readable text.', s.blur_shots != null, yesNo(c.blur_shots), sw('v_blur_shots', s.blur_shots != null ? s.blur_shots : c.blur_shots, `Blur screenshots for ${t.name}`))}
+    ${row('capture_screens', 'Screens to capture', 'With more than one screen connected.', s.capture_screens != null, c.capture_screens === 'all' ? 'All screens' : 'The screen in use', html`<select name="v_capture_screens" aria-label="Screens to capture for ${t.name}"><option value="active">The screen in use</option><option value="all" ${(s.capture_screens || c.capture_screens) === 'all' ? raw('selected') : ''}>All screens</option></select>`)}
+    ${row('employees_can_delete_shots', 'People can delete their own screenshots', 'Deleted screenshots take their time with them.', s.employees_can_delete_shots != null, c.employees_can_delete_shots ? 'Allowed' : 'Not allowed', sw('v_employees_can_delete_shots', s.employees_can_delete_shots != null ? s.employees_can_delete_shots : c.employees_can_delete_shots, `Deleting own screenshots for ${t.name}`, ['Allowed', 'Not allowed']))}
+    <h3 class="ts-h">Private windows</h3>
+    <p class="muted small ts-sub">Painted black on the person’s computer before a screenshot leaves it. Turning one off asks the team to agree again.</p>
+    <div class="ts-row ts-locked"><div class="ts-t"><b>Password managers</b><p>Passwords would be readable, so these are never captured.</p></div><span class="lockd">${icon('lock')}Always hidden</span></div>
+    ${PRIVATE_KINDS.map(([k, label, hint]) => { const has = s.blackout_categories && typeof s.blackout_categories[k] === 'boolean'; return row(`bo_${k}`, label, hint, has, ccat(k) ? 'Hidden' : 'Captured', sw(`v_bo_${k}`, has ? s.blackout_categories[k] : ccat(k), `Hide ${label} for ${t.name}`, ['Hidden', 'Captured'])); })}
+    <h3 class="ts-h">Activity</h3>
+    ${row('idle_limit_min', 'Idle after', 'No keyboard or mouse for this long marks the time idle.', s.idle_limit_min != null, `${c.idle_limit_min} min`, html`<span class="unit-in"><input name="v_idle_limit_min" type="number" min="1" max="120" value="${s.idle_limit_min ?? c.idle_limit_min}" aria-label="Idle after, for ${t.name}"><em>min</em></span>`)}
+    ${row('active_window_secs', 'Counts as active', 'Keyboard or mouse used within this long before each second.', s.active_window_secs != null, (c.active_window_secs || 30) >= 60 ? '1 minute' : `${c.active_window_secs || 30} seconds`, html`<select name="v_active_window_secs" aria-label="Counts as active, for ${t.name}">${[[2, '2 seconds'], [30, '30 seconds'], [60, '1 minute']].map(([v, l]) => html`<option value="${v}" ${v === (s.active_window_secs ?? c.active_window_secs ?? 30) ? raw('selected') : ''}>${l}</option>`)}</select>`)}`;
+  openModal({
+    title: `${t.name} team settings`, submit: 'Save', wide: true, body,
+    onSubmit: async (fd) => {
+      const team = (k) => fd.get(`m_${k}`) === 'team', on = (k) => fd.get(`v_${k}`) === 'on';
+      const settings = {
+        blur_shots: team('blur_shots') ? on('blur_shots') : null,
+        capture_screens: team('capture_screens') ? fd.get('v_capture_screens') : null,
+        employees_can_delete_shots: team('employees_can_delete_shots') ? on('employees_can_delete_shots') : null,
+        idle_limit_min: team('idle_limit_min') ? Number(fd.get('v_idle_limit_min')) : null,
+        active_window_secs: team('active_window_secs') ? Number(fd.get('v_active_window_secs')) : null,
+        blackout_categories: Object.fromEntries(PRIVATE_KINDS.map(([k]) => [k, team(`bo_${k}`) ? on(`bo_${k}`) : null])),
+      };
+      const shots_per_10 = team('shots') ? (on('shots') ? Number(fd.get('v_shots_n')) : 0) : null;
+      await patch(`/api/teams/${t.id}`, { settings, shots_per_10 });
+      toast('Saved'); S.refresh();
+    },
+  });
+};
+// switching a row between Company and This team shows or hides its own value
+document.addEventListener('change', (e) => {
+  const r = e.target.closest && e.target.closest('.ts-row');
+  if (r && e.target.name && e.target.name.startsWith('m_')) r.classList.toggle('is-team', e.target.value === 'team');
+});
+
 actions['team-shots'] = (el) => openModal({
   title: `Screenshots for ${el.dataset.name}`, submit: 'Save',
   body: html`<div class="field"><label class="f" for="tsh">Screenshots per 10 minutes</label><select id="tsh" name="shots">${shotsOptions(el.dataset.v === '' ? null : Number(el.dataset.v), S.settings.shots_per_10, 'Company default')}</select>

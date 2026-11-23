@@ -264,7 +264,7 @@ module.exports = (ctx) => {
     const rows = db.prepare('SELECT * FROM teams ORDER BY name').all();
     const scope = isManager(user) ? managedTeamIds(user) : null;
     return rows.filter((t) => !isManager(user) ? t.id === user.team_id : scope === null || scope.includes(t.id)).map((t) => ({
-      id: t.id, name: t.name, shots_per_10: t.shots_per_10 ?? null,
+      id: t.id, name: t.name, shots_per_10: t.shots_per_10 ?? null, settings: ctx.teamSettings(t),
       members: db.prepare('SELECT COUNT(*) n FROM users WHERE team_id = ? AND active = 1').get(t.id).n,
       managers: db.prepare('SELECT u.id, u.name FROM manager_teams m JOIN users u ON u.id = m.user_id WHERE m.team_id = ?').all(t.id),
     }));
@@ -282,7 +282,7 @@ module.exports = (ctx) => {
     needOwner(user);
     const t = db.prepare('SELECT * FROM teams WHERE id = ?').get(Number(params.id));
     need(t, 404, 'Team not found');
-    need('name' in body || 'shots_per_10' in body, 400, 'Nothing to change');
+    need('name' in body || 'shots_per_10' in body || 'settings' in body, 400, 'Nothing to change');
     let name = t.name;
     if ('name' in body) {
       name = str(body.name, 'name', 80);
@@ -294,6 +294,38 @@ module.exports = (ctx) => {
       const v = body.shots_per_10 === null ? null : int(body.shots_per_10, 'shots_per_10', 0, 3);
       ctx.changes.track(db.prepare('SELECT * FROM users WHERE team_id = ? AND active = 1').all(t.id), user, () => db.prepare('UPDATE teams SET shots_per_10 = ? WHERE id = ?').run(v, t.id));
       audit(user, 'team.screenshots', null, `${name}: ${v === null ? 'company default' : v === 0 ? 'off' : `${v} per 10 min`}`);
+    }
+    // the team's own settings: each key set to a value, or null to follow the company again
+    if ('settings' in body) {
+      const b = body.settings;
+      need(b && typeof b === 'object' && !Array.isArray(b), 400, 'settings must be an object');
+      const next = { ...ctx.teamSettings(t) };
+      const B = (v, k) => { need(typeof v === 'boolean', 400, `${k} must be true or false`); return v; };
+      const RULES = {
+        blur_shots: (v) => B(v, 'blur_shots'),
+        employees_can_delete_shots: (v) => B(v, 'employees_can_delete_shots'),
+        capture_screens: (v) => { need(['all', 'active'].includes(v), 400, 'capture_screens must be all or active'); return v; },
+        idle_limit_min: (v) => int(v, 'idle_limit_min', 1, 120),
+        active_window_secs: (v) => int(v, 'active_window_secs', 2, 120),
+        blackout_categories: (v) => {
+          need(v && typeof v === 'object' && !Array.isArray(v), 400, 'blackout_categories must be an object');
+          const out = {};
+          for (const [k, x] of Object.entries(v)) {
+            need(k !== 'passwords', 400, 'Password managers are always hidden');
+            need(ctx.BLACKOUT_KEYS.includes(k), 400, `Unknown kind of private window: ${k}`);
+            if (x !== null) out[k] = B(x, k);
+          }
+          return Object.keys(out).length ? out : null;
+        },
+      };
+      for (const [k, v] of Object.entries(b)) {
+        need(RULES[k], 400, `${k} can't be set for a team`);
+        if (v === null) delete next[k];
+        else { const val = RULES[k](v); if (val === null) delete next[k]; else next[k] = val; }
+      }
+      const json = Object.keys(next).length ? JSON.stringify(next) : null;
+      ctx.changes.track(db.prepare('SELECT * FROM users WHERE team_id = ? AND active = 1').all(t.id), user, () => db.prepare('UPDATE teams SET settings = ? WHERE id = ?').run(json, t.id));
+      audit(user, 'team.settings', null, `${name}: ${json || 'follows the company'}`);
     }
     emit('users');
     return { id: t.id, name };

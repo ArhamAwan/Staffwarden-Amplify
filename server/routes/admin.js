@@ -12,7 +12,8 @@ module.exports = (ctx) => {
     capture_interval_min: ['captureIntervalMin', (v) => int(v, 'capture_interval_min', 1, 60)], // no longer used; accepted so old clients don't fail
     shots_per_10: ['shotsPer10', (v) => int(v, 'shots_per_10', 0, 3)],
     // Banking and social media are always hidden now; the setting is accepted from older pages but cannot turn them off.
-    blackout_categories: ['blackoutCategories', (v) => { need(v && typeof v === 'object' && !Array.isArray(v), 400, 'blackout_categories must be an object'); return { banking: true, social: true }; }],
+    // which private windows are painted black (password managers always are, so they aren't a choice)
+    blackout_categories: ['blackoutCategories', (v) => { need(v && typeof v === 'object' && !Array.isArray(v), 400, 'blackout_categories must be an object'); return Object.fromEntries(ctx.BLACKOUT_KEYS.map((k) => [k, v[k] !== false])); }],
     blackout_full_front: ['blackoutFullFront', (v) => B(v, 'blackout_full_front')],
     task_review_required: ['taskReviewRequired', (v) => B(v, 'task_review_required')],
     idle_limit_min: ['idleLimitMin', (v) => int(v, 'idle_limit_min', 1, 120)],
@@ -40,7 +41,7 @@ module.exports = (ctx) => {
     require_latest_app: ['requireLatestApp', (v) => B(v, 'require_latest_app')],
     blackout_apps: ['blackoutApps', (v) => {
       need(Array.isArray(v) && v.length <= 20, 400, 'blackout_apps must be a list of up to 20 names');
-      const out = ['WhatsApp']; // always hidden, cannot be removed
+      const out = []; // WhatsApp is covered by the Messaging apps switch
       for (const x of v) {
         need(typeof x === 'string' && x.trim().length <= 40, 400, 'Each app name must be 40 characters or fewer');
         const t = x.trim();

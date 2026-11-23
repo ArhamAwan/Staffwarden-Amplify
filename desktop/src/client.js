@@ -35,7 +35,7 @@ class Client {
 
   login(email, password) { return this.req('POST', '/api/auth/login', { email, password }); }
   me() { return this.req('GET', '/api/me'); }
-  settings() { return this.req('GET', '/api/settings'); }
+  settings() { return this.req('GET', '/api/settings?for=me'); }   // with the person's team settings
   acceptPolicy() { return this.req('POST', '/api/me/consent'); }
   projects() { return this.req('GET', '/api/projects'); }
   myTasks() { return this.req('GET', '/api/tasks?assignee=me&status=todo,in_progress,in_review'); }

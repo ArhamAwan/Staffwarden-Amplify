@@ -1760,6 +1760,9 @@ body > #sysban.portal > b { flex: 0 1 auto; }
 .always { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 480px; }
 .always li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; background: var(--line-2); color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
 .always .ic { width: 13px; height: 13px; stroke: var(--blue); }
+.lockd { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; background: var(--line-2); color: var(--ink-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.lockd .ic { width: 13px; height: 13px; stroke: var(--blue); }
+.set-note { margin: 10px 0 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: min(420px, 100%); min-height: 42px; padding: 5px 6px; border: 1px solid rgb(var(--v-7666b3, 118 102 179) / 0.3); border-radius: var(--r-ctl); background: var(--card); }
 .tags:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgb(var(--v-6b55d6, 107 85 214) / .15); }
 .tag-x { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 99px; background: var(--blue-wash); color: var(--blue-dark); font-weight: 600; font-size: 13px; }
@@ -1871,4 +1874,34 @@ body > #sysban.portal > b { flex: 0 1 auto; }
   .datenav { max-width: 100%; min-width: 0; }
   .datenav .dn-btn { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 10px; }
   .datenav .dn-btn .ic { display: none; }
+}
+
+/* People › Teams: what a team sets for itself, and its settings dialog */
+.tcards .tcard .tc-diff { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tc-diff li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.tc-diff li::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: var(--lilac); flex: none; transform: translateY(-1px); }
+.tc-diff span { color: var(--muted); } .tc-diff b { color: var(--ink); font-weight: 600; }
+.tc-same { margin: 8px 0 0; color: var(--ink-2); }
+.modal .ts-lead { margin: 0 0 4px; font-size: 14px; line-height: 1.5; }
+.modal .ts-h { margin: 18px 0 2px; font-size: 13px; font-weight: 600; color: var(--lilac); }
+.modal .ts-sub { margin: 0 0 4px; }
+.ts-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line-2); }
+.ts-t b { font-size: 14.5px; font-weight: 600; } .ts-t p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.ts-mode { justify-self: end; }
+.ts-co, .ts-val { grid-column: 1 / -1; margin: 0; }
+.ts-co { color: var(--faint); font-size: 13px; } .ts-co span { color: var(--ink-2); }
+.ts-val { display: none; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ts-row.is-team .ts-val { display: flex; } .ts-row.is-team .ts-co { display: none; }
+.ts-val select { min-height: 34px; }
+.ts-val .ts-cmp { color: var(--faint); font-size: 12.5px; }
+.ts-val .ts-sw { font-size: 13.5px; font-weight: 600; } .ts-sw i { font-style: normal; }
+.ts-val:has(.switch input:checked) .ts-sw .n, .ts-val:not(:has(.switch input:checked)) .ts-sw .y { display: none; }
+.ts-val:not(:has(.switch input:checked)) .ts-n { display: none; }
+.ts-n { white-space: nowrap; }
+.modal:has(.ts-row) > footer { position: sticky; bottom: 0; z-index: 1; background: rgb(var(--v-1a1238, 26 18 56)); }
+.ts-n { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.ts-locked { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 560px) {
+  .ts-row { grid-template-columns: 1fr; }
+  .ts-mode { justify-self: start; }
 }

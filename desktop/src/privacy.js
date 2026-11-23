@@ -8,25 +8,26 @@
 // listWindows() asks the OS for the on-screen windows and is the only platform-specific part.
 const { execFile } = require('node:child_process');
 
-// What counts as private. All five categories are always hidden and cannot be turned off; the owner
-// can add any other app or site by name. A window matches when its app name or its
+// What counts as private. Every kind is hidden unless the owner switches it off (for the company or one
+// team); password managers are always hidden, since passwords would be readable. The owner can also add
+// any other app or site by name. A window matches when its app name or its
 // title contains one of the words, or equals one of the exact names (for generic names like "Messages").
 const CATEGORIES = {
-  messaging: { always: true, label: 'Messaging apps',
+  messaging: { always: false, label: 'Messaging apps',
     words: ['whatsapp', 'telegram', 'messenger', 'viber', 'wechat', 'snapchat', 'imo messenger', 'botim', 'skype'],
     exact: ['signal', 'messages', 'facetime', 'imo'] },
   passwords: { always: true, label: 'Password managers',
     words: ['1password', 'bitwarden', 'lastpass', 'dashlane', 'keepass', 'keeper', 'nordpass', 'proton pass', 'keychain access', 'enpass'],
     exact: ['passwords'] },
-  private_browsing: { always: true, label: 'Private and incognito browser windows',
+  private_browsing: { always: false, label: 'Private and incognito browser windows',
     words: ['incognito', 'inprivate', 'private browsing', '(private)', 'private window'], exact: [] },
-  banking: { always: true, label: 'Banking and payments',
+  banking: { always: false, label: 'Banking and payments',
     words: ['bank', 'jazzcash', 'easypaisa', 'sadapay', 'nayapay', 'paypal', 'payoneer', 'raast', 'western union', 'remitly'], exact: [] },
   // a pop-up from WhatsApp or any other app can show a message even while the app itself is hidden, and the
   // pop-up doesn't say which app it came from, so every notification on screen is hidden
-  notifications: { always: true, label: 'Notification pop-ups (they can show messages)',
+  notifications: { always: false, label: 'Notification pop-ups (they can show messages)',
     words: [], exact: ['notificationcenter', 'notification center', 'notification centre', 'usernotificationcenter', 'new notification', 'notification'] },
-  social: { always: true, label: 'Social media',
+  social: { always: false, label: 'Social media',
     words: ['facebook', 'instagram', 'tiktok', 'twitter', 'reddit', 'pinterest', 'threads'], exact: ['x'] },
 };
 const ALWAYS = Object.keys(CATEGORIES).filter((k) => CATEGORIES[k].always);
@@ -35,14 +36,14 @@ const COVER_FULL = 0.6;  // kept for older callers; no longer used to hide whole
 
 // Builds the matcher from the company settings. Returns (window) => category name, or null.
 function buildMatcher({ categories = {}, extra = [] } = {}) {
-  const on = Object.keys(CATEGORIES).filter((k) => CATEGORIES[k].always || (k in categories ? !!categories[k] : k === 'banking'));
+  const on = Object.keys(CATEGORIES).filter((k) => CATEGORIES[k].always || (k in categories ? categories[k] !== false : true));
   const words = [], exact = new Set();
   for (const k of on) { for (const w of CATEGORIES[k].words) words.push([w, k]); for (const e of CATEGORIES[k].exact) exact.add(e + '\u0000' + k); }
   for (const t of Array.isArray(extra) ? extra : []) { const v = String(t).trim().toLowerCase(); if (v) words.push([v, 'custom']); }
   const exactMap = new Map([...exact].map((x) => x.split('\u0000')));
   const match = (win) => {
     // Windows Chrome does not put "Incognito" in GetWindowText; the OS scan sets priv via accessibility.
-    if (win && win.priv) return 'private_browsing';
+    if (win && win.priv) return on.includes('private_browsing') ? 'private_browsing' : null;
     const app = String(win.app || '').trim().toLowerCase(), title = String(win.title || '').trim().toLowerCase();
     if (exactMap.has(app)) return exactMap.get(app);
     if (exactMap.has(title)) return exactMap.get(title);

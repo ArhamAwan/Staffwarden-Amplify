@@ -79,7 +79,7 @@ test('parses what each system reports', () => {
   const f = wins[0]; assert.ok(f.x < 100 && f.y < 200 && f.w > 800 && f.h > 600, 'box also covers the title bar and border');
 });
 
-test('strict rules: messaging, password managers, private windows, banking and social media are always hidden', () => {
+test('by default every kind of private window is hidden; the owner can switch kinds off, never password managers', () => {
   const m = P.buildMatcher({});
   const cases = [
     [{ app: 'WhatsApp', title: '' }, 'messaging'], [{ app: 'Google Chrome', title: 'WhatsApp Web' }, 'messaging'],
@@ -95,11 +95,14 @@ test('strict rules: messaging, password managers, private windows, banking and s
     [{ app: 'Code', title: 'signal.ts - project' }, null], [{ app: 'Slack', title: 'general' }, null], [{ app: 'Chrome', title: 'Instagram' }, 'social'], [{ app: 'Chrome', title: 'Docs - Google Sheets' }, null],
   ];
   for (const [w, want] of cases) assert.equal(m(w), want, `${w.app} / ${w.title}${w.priv ? ' (priv)' : ''}`);
-  const strict = P.buildMatcher({ categories: { social: false, banking: false }, extra: ['Zoom'] });
-  assert.equal(strict({ app: 'Chrome', title: 'Instagram' }), 'social', 'social media cannot be switched off');
-  assert.equal(strict({ app: 'Chrome', title: 'Meezan Bank' }), 'banking', 'banking cannot be switched off');
-  assert.equal(strict({ app: 'zoom.us', title: 'Zoom Meeting' }), 'custom');
-  assert.equal(strict({ app: 'WhatsApp', title: '' }), 'messaging', 'the always-on categories cannot be switched off');
+  const some = P.buildMatcher({ categories: { social: false, banking: false, messaging: false, private_browsing: false, passwords: false }, extra: ['Zoom'] });
+  assert.equal(some({ app: 'Chrome', title: 'Instagram' }), null, 'social media switched off: captured');
+  assert.equal(some({ app: 'Chrome', title: 'Meezan Bank' }), null, 'banking switched off: captured');
+  assert.equal(some({ app: 'WhatsApp', title: '' }), null, 'messaging switched off: captured');
+  assert.equal(some({ app: 'chrome', title: 'Security Code | HighLevel', priv: true }), null, 'private windows switched off: captured');
+  assert.equal(some({ app: 'Bitwarden', title: 'Vault' }), 'passwords', 'password managers can never be switched off');
+  assert.equal(some({ app: 'zoom.us', title: 'Zoom Meeting' }), 'custom');
+  assert.ok(some.categories.includes('notifications'), 'a kind not mentioned stays hidden');
 });
 
 test('strict decision: padded boxes, two scans combined, and a private window in front hides everything', () => {

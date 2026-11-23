@@ -175,7 +175,7 @@ async function captureScreens() {
   // Windows: notification pop-ups have no window to find. Their corner on the main screen is pixelated
   // (unreadable, not a black box) when a pop-up may be showing, or when that can't be told (see toastMayShow).
   const soft = [];
-  if (win && privacy.toastMayShow(toast)) { try { const z = privacy.windowsToastZone(screen.getPrimaryDisplay().workArea); if (z) soft.push(z); } catch { /* no screen info */ } }
+  if (win && matcher.categories.includes('notifications') && privacy.toastMayShow(toast)) { try { const z = privacy.windowsToastZone(screen.getPrimaryDisplay().workArea); if (z) soft.push(z); } catch { /* no screen info */ } }
   const displays = screen.getAllDisplays();
   // On the person's own computer, only the screen they are working on (the one with the mouse) is captured,
   // unless the company chose all screens. If the screens cannot be told apart, all are used.
@@ -911,7 +911,8 @@ app.whenReady().then(() => {
   setInterval(() => { tracker.tick().catch((e) => console.error('tick', e)); push(); }, 1000);
   setInterval(() => { if (config.token) tracker.sync().catch(() => {}); }, 30000);
   // settings a manager changed (screenshots, works on another device) reach the app within a few minutes
-  setInterval(() => { if (config.token) client.me().then(applyUser).catch(() => {}); }, 3 * 60000);
+  // the account and the settings (a team's private windows may change mid-shift)
+  setInterval(() => { if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); } }, 3 * 60000);
   app.on('second-instance', (_e, _argv, _cwd, data) => {
     const theirs = data && data.version;
     if (theirs && cmpVersion(theirs, app.getVersion()) > 0) {
