@@ -301,6 +301,12 @@ function onUpdateChange(st) {
       const n = popup({ title: again ? `Reminder: Staffwarden ${st.latest} is ready` : `Staffwarden ${st.latest} is available`, body: 'Click to update. It takes about a minute, and your timer keeps running.', silent: again });
       n.on('click', () => { showWin(); }); n.show();
     }
+    // a pop-up is easy to miss (or switched off): the first time a version is seen, the window opens too,
+    // showing the update banner, without taking the keyboard from whatever the person is typing in
+    if (!again && win && !win.isDestroyed()) {
+      if (!win.isVisible() || win.isMinimized()) win.showInactive();
+      win.webContents.send('update', { ...st, forceShow: true });
+    }
   }
 }
 const checkForUpdate = () => (app.isPackaged ? updater.check().catch(() => {}) : Promise.resolve());
@@ -416,7 +422,9 @@ const notifier = new Notifier({
     set: (uid, id) => { config.notifSeen = { ...(config.notifSeen || {}), [uid]: id }; try { saveConfig(); } catch { /* next time */ } },
   },
   show: (n) => {
-    if (n.kind === 'app_update' && app.isPackaged) return;   // this app announces updates itself, with an Update button
+    // the server says a newer app is out (within a couple of minutes of it being published): check now rather
+    // than at the next hourly check; this app then announces it itself, with an Update button
+    if (n.kind === 'app_update' && app.isPackaged) { checkForUpdate(); return; }
     if (n.link && /^#\/tasks|^#\/project/.test(n.link)) taskNudge().catch(() => {});
     // the owner's boost clip pops up in the corner instead; if it can't, it is an ordinary notification
     if (boostIdOf(n)) { showBoostClip(n).then((shown) => { if (!shown) osNotify(n); }).catch(() => osNotify(n)); return; }

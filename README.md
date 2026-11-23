@@ -263,7 +263,15 @@ npx electron-builder --mac zip --x64 --arm64 --publish never
 npx electron-builder --win nsis --x64 --publish never
 ```
 
-Name the files `Staffwarden-<version>-mac-Intel.zip`, `Staffwarden-<version>-mac-AppleSilicon.zip` and `Staffwarden-Setup-<version>.exe`, then sign them with the release key:
+Sign the Mac apps with the company's Mac code-signing certificate (`signing/workhelm-signing.pem` on the release Mac). This also names them `Staffwarden-<version>-mac-AppleSilicon.zip` and `Staffwarden-<version>-mac-Intel.zip`:
+
+```bash
+tools/sign-mac.sh ~/path/to/workhelm-signing.pem <out-dir> <version>
+```
+
+**Every release must be signed with this same certificate.** macOS remembers Screen Recording and Accessibility permission against it. An unsigned update, or one signed differently, makes every Mac ask for permission again.
+
+Name the Windows installer `Staffwarden-Setup-<version>.exe`, then sign all three with the release key:
 
 ```bash
 node tools/sign-release.js ~/path/to/staffwarden-release-key.pem dist/Staffwarden-*
