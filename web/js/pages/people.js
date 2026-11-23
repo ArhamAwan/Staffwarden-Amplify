@@ -64,7 +64,7 @@ export default {
         ${teams.length ? html`<div class="tcards">${teams.map((t) => html`<div class="tcard" data-k="t${t.id}">
           <div class="tc-h"><b>${t.name}</b><span class="muted small">${plural(t.members, 'member')}</span></div>
           <p class="small muted">${t.managers.length ? 'Managed by ' + t.managers.map((m) => m.name).join(', ') : 'No manager assigned'}</p>
-          ${(() => { const d = teamDiffs(t); return d.length ? html`<ul class="tc-diff">${d.map(([k, v]) => html`<li><span>${k}</span><b>${v}</b></li>`)}</ul>` : html`<p class="small tc-same">Follows the company settings</p>`; })()}
+          ${(() => { const d = teamDiffs(t); return d.length ? html`<ul class="tc-diff">${d.map(([k, v]) => html`<li><span class="tc-dv"><span>${k}</span> <b>${v}</b></span></li>`)}</ul>` : html`<p class="small tc-same">Follows the company settings</p>`; })()}
           ${owner ? html`<div class="tc-a"><button class="btn primary sm" data-act="team-settings" data-id="${t.id}">Team settings</button><button class="linkbtn" data-act="rename-team" data-id="${t.id}" data-name="${t.name}">Rename</button><button class="linkbtn danger" data-act="del-team" data-id="${t.id}" data-name="${t.name}">Delete</button></div>` : ''}
         </div>`)}</div>` : empty('No teams yet', owner ? 'Teams let you give each manager their own group of people. Create one with New team.' : 'No teams yet.')}</div></section>`;
   },
@@ -418,7 +418,7 @@ actions['team-settings'] = (el) => {
     ${row('idle_limit_min', 'Idle after', 'No keyboard or mouse for this long marks the time idle.', s.idle_limit_min != null, `${c.idle_limit_min} min`, html`<span class="unit-in"><input name="v_idle_limit_min" type="number" min="1" max="120" value="${s.idle_limit_min ?? c.idle_limit_min}" aria-label="Idle after, for ${t.name}"><em>min</em></span>`)}
     ${row('active_window_secs', 'Counts as active', 'Keyboard or mouse used within this long before each second.', s.active_window_secs != null, (c.active_window_secs || 30) >= 60 ? '1 minute' : `${c.active_window_secs || 30} seconds`, html`<select name="v_active_window_secs" aria-label="Counts as active, for ${t.name}">${[[2, '2 seconds'], [30, '30 seconds'], [60, '1 minute']].map(([v, l]) => html`<option value="${v}" ${v === (s.active_window_secs ?? c.active_window_secs ?? 30) ? raw('selected') : ''}>${l}</option>`)}</select>`)}`;
   openModal({
-    title: `${t.name} team settings`, submit: 'Save', wide: true, body,
+    title: /\bteam$/i.test(t.name) ? `${t.name} settings` : `${t.name} team settings`, submit: 'Save', wide: true, body,
     onSubmit: async (fd) => {
       const team = (k) => fd.get(`m_${k}`) === 'team', on = (k) => fd.get(`v_${k}`) === 'on';
       const settings = {

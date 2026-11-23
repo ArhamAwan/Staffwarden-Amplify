@@ -1878,8 +1878,9 @@ body > #sysban.portal > b { flex: 0 1 auto; }
 
 /* People › Teams: what a team sets for itself, and its settings dialog */
 .tcards .tcard .tc-diff { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.tc-diff li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
-.tc-diff li::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: var(--lilac); flex: none; transform: translateY(-1px); }
+.tc-diff li { display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.tc-diff li::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: var(--lilac); transform: translateY(-1px); }
+.tc-dv { min-width: 0; overflow-wrap: anywhere; }
 .tc-diff span { color: var(--muted); } .tc-diff b { color: var(--ink); font-weight: 600; }
 .tc-same { margin: 8px 0 0; color: var(--ink-2); }
 .modal .ts-lead { margin: 0 0 4px; font-size: 14px; line-height: 1.5; }
@@ -1905,3 +1906,10 @@ body > #sysban.portal > b { flex: 0 1 auto; }
   .ts-row { grid-template-columns: 1fr; }
   .ts-mode { justify-self: start; }
 }
+/* team card actions wrap instead of running past the card edge (long names, big text, narrow columns) */
+.tcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 264px), 1fr)); }
+.tcards .tcard { min-width: 0; display: flex; flex-direction: column; }
+.tcards .tcard .tc-a { margin-top: auto; padding-top: 12px; }
+.tcards .tc-a { flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tcards .tc-h { gap: 10px; } .tcards .tc-h b { min-width: 0; overflow-wrap: anywhere; } .tcards .tc-h .muted { white-space: nowrap; }
+#tf { max-width: min(100%, 260px); text-overflow: ellipsis; }
