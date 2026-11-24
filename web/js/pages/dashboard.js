@@ -36,6 +36,8 @@ function axisTicks([lo, hi], ds, nowRel) {
   out.push({ l: '100%', tx: 'translateX(-100%)', label: short(clock(hi)), show: far(hi) });
   return out.filter((t) => t.show).map((t) => html`<span class="${t.cls || ''}" style="left:${t.l};transform:${t.tx}">${t.label}</span>`);
 }
+// a pause's name: "Lunch break", or just "Break" when the reason is a plain break
+const brkName = (r) => { const l = reasonLabel(r); return /break/i.test(l) ? l : `${l} break`; };
 const nowTag = (left) => html`<span class="sh-nowtag" style="left:${left}">Now</span>`;
 
 // ================= manager / owner =================
@@ -179,7 +181,7 @@ function needsOf(M, d) {
       if (m.state === 'no_signal') out.push({ ...base, key: `ns${m.user_id}`, tone: 'bad', kind: 'No signal', when: m.last_seen_at ? relTime(m.last_seen_at) : '', text: 'has a running timer, but the app hasn’t been heard from. It may be closed or offline.', t: m.last_seen_at || m.since });
       else if (m.attendance === 'not_started' && p.plan && M.nowRel >= p.plan[0]) out.push({ ...base, key: `nst${m.user_id}`, tone: 'late', kind: 'Hasn’t started', when: `due ${M.clock(p.plan[0])}`, text: `was due ${dur((M.nowRel - p.plan[0]) * 60)} ago and hasn’t started the timer.`, t: p.plan[0] });
       else if (m.state === 'idle') out.push({ ...base, key: `id${m.user_id}`, tone: 'idle', kind: 'Idle', when: `${mins(m.since)} min`, text: `has been idle since ${tod(m.since, m.tz_offset_min ?? 0)} with the timer running.`, t: m.since });
-      else if (m.state === 'break' && mins(m.since) > M.longBreak) out.push({ ...base, key: `lb${m.user_id}`, tone: 'brk', kind: 'Long break', when: `${mins(m.since)} min`, text: `is on a ${reasonLabel(m.reason).toLowerCase()} break, over ${M.longBreak} minutes now.`, t: m.since });
+      else if (m.state === 'break' && mins(m.since) > M.longBreak) out.push({ ...base, key: `lb${m.user_id}`, tone: 'brk', kind: 'Long break', when: `${mins(m.since)} min`, text: `is on a ${brkName(m.reason).toLowerCase()}, over ${M.longBreak} minutes now.`, t: m.since });
     }
   }
   const seen = new Set(out.map((n) => n.id));
@@ -202,30 +204,62 @@ const needCard = (n, day) => html`<article class="sh-need t-${n.tone}" data-k="n
     ${n.id && !n.href ? html`<button type="button" class="btn sm" data-act="sh-person" data-id="${n.id}">See their shift</button>` : ''}</div></article>`;
 
 // one person's shift, opened from their row, a marker or a card
+// the person's own day, fetched when their panel opens: what they worked on, every pause, their screenshots
+const detail = new Map();   // `${userId}|${day}` -> the /api/users/:id/day answer, or 'loading' / 'failed'
+async function loadDetail(id, day) {
+  const key = `${id}|${day}`;
+  if (detail.has(key) && detail.get(key) !== 'failed') return;
+  detail.set(key, 'loading');
+  try { detail.set(key, await get(`/api/users/${id}/day${qs({ day })}`)); } catch { detail.set(key, 'failed'); }
+  if (ui.sel === id) redraw();
+}
+const PAUSE = { idle: 'Idle', away: 'Computer asleep or off' };
 function drawer(M, d) {
   const p = M.P.find((x) => x.m.user_id === ui.sel);
   if (!p) return '';
   const m = p.m, f = first(m.name), tz = m.tz_offset_min ?? 0;
   const brk = p.segs.filter((s) => s[2] === 'b').reduce((a, [x, y]) => a + y - x, 0);
+  const idle = p.segs.filter((s) => s[2] === 'i').reduce((a, [x, y]) => a + y - x, 0);
+  const startAt = m.first_start ? tod(m.first_start, tz) : null;
   let story;
   if (p.g === 'leave') story = `${f} is on leave ${M.isToday ? 'today' : 'that day'}.`;
   else if (p.g === 'off') story = `${f} wasn’t planned to work ${M.isToday ? 'today' : 'that day'}.`;
   else if (!p.segs.length) story = p.plan ? `${f} was due at ${M.clock(p.plan[0])} and ${M.isToday ? 'hasn’t started yet' : 'didn’t work'}. Nothing tracked, no screenshots.` : `Nothing tracked ${M.isToday ? 'yet' : ''}.`;
   else {
-    const now = M.isToday ? { working: `Working${m.task || m.project ? ` on ${m.task || m.project}` : ''} right now.`, break: 'On a break right now.', idle: 'Idle right now, with the timer still running.', no_signal: 'The app hasn’t been heard from for a while.' }[m.state] || 'Signed off for now.' : '';
-    story = `${f} started at ${M.clock(p.segs[0][0])}${m.late_by_min > 0 ? `, ${dur(m.late_by_min * 60)} late` : p.plan ? ', on time' : ''}. ${now}`;
+    const now = M.isToday ? { working: `Working${m.task || m.project ? ` on ${m.task || m.project}` : ''} right now.`, break: `On a ${brkName(m.reason).toLowerCase()} right now, for ${dur(Math.max(60, (nowMs() - Date.parse(m.since)) / 1000))}.`, idle: 'Idle right now, with the timer still running.', no_signal: 'The app hasn’t been heard from for a while.' }[m.state] || 'Signed off for now.' : '';
+    story = `${f} started at ${startAt}${m.late_by_min > 0 ? `, ${dur(m.late_by_min * 60)} late` : p.plan ? ', on time' : ''}. ${now}`;
   }
-  const shot = (d.recent_shots || []).find((s) => s.user_id === m.user_id);
+  // the person's own axis: their planned shift, stretched to take in their work
+  const win = axisWin([p.segs], p.plan, M.ds), nowIn = M.isToday && M.nowRel >= win[0] && M.nowRel <= win[1];
+  const wk = m.week_target_secs ? Math.round((100 * m.week_secs) / m.week_target_secs) : null;
+  const det = detail.get(`${m.user_id}|${d.day}`);
+  const ok = det && typeof det === 'object';
+  // what the time went on, biggest first
+  const on = new Map();
+  if (ok) for (const e of det.entries || []) { const l = e.task || e.project || 'No project chosen'; const x = on.get(l) || { l, sub: e.task ? e.project : '', secs: 0 }; x.secs += e.worked_secs || 0; on.set(l, x); }
+  const work = [...on.values()].filter((x) => x.secs >= 60).sort((a, b) => b.secs - a.secs), wmax = Math.max(1, ...work.map((x) => x.secs));
+  const pauses = ok ? (det.breaks || []).filter((b) => b.secs >= 60).slice(-6).reverse() : [];
+  const shots = ok ? (det.shots_list || []).slice(-4).reverse() : [];
+  const loading = html`<div class="sh-load" aria-hidden="true"><i></i><i></i><i></i></div>`;
+  const tracked = p.segs.length > 0;
   return html`<div class="sh-dwrap" data-k="dwrap"><div class="sh-scrim" data-act="sh-close"></div>
   <aside class="sh-drawer" role="dialog" aria-modal="true" aria-labelledby="sh-dn" tabindex="-1" data-k="drawer">
     <header>${avatarOf(m, RING[p.g])}<span class="sh-dh"><b id="sh-dn">${m.name}</b><small>${[m.title, m.team].filter(Boolean).join(' · ') || 'No team'}</small></span>
       <button type="button" class="sh-x" data-act="sh-close" aria-label="Close">${icon('x')}</button></header>
-    <p class="sh-st"><span class="sh-pill g-${p.g}"><i></i>${LABEL[p.g]}</span></p>
+    <p class="sh-st"><span class="sh-pill g-${p.g}"><i></i>${LABEL[p.g]}</span>${p.plan ? html`<span class="sh-plan">Shift ${short(M.clock(p.plan[0]))} to ${short(M.clock(p.plan[1]))}</span>` : ''}</p>
     <p class="sh-story">${story}</p>
-    <div class="sh-drib">${ribbon(p.segs, M.win, { large: true, nowMin: M.nowIn ? M.nowRel : null, shift: p.plan, ds: M.ds })}<div class="sh-ticks">${axisTicks(M.win, M.ds, null)}</div></div>
-    <dl class="sh-facts"><div><dt>Worked</dt><dd>${dur(m.worked_secs)}</dd></div><div><dt>Activity</dt><dd>${pctText(m.activity_pct)}</dd></div>
-      <div><dt>Breaks</dt><dd>${brk ? dur(brk * 60) : 'None'}</dd></div><div><dt>Started</dt><dd>${m.first_start ? tod(m.first_start, tz) : '–'}</dd></div></dl>
-    ${shot ? html`<a class="sh-dshot" href="#/screenshots?user=${m.user_id}&day=${d.day}">${shot.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}Private window</span>` : html`<img data-shot="${shot.id}" alt="Latest screenshot by ${m.name}" decoding="async">`}<small>Latest screenshot, ${relTime(shot.taken_at)}</small></a>` : ''}
+    <div class="sh-drib">${ribbon(p.segs, win, { large: true, nowMin: nowIn ? M.nowRel : null, shift: p.plan, ds: M.ds })}<div class="sh-ticks">${axisTicks(win, M.ds, nowIn ? M.nowRel : null)}${nowIn ? nowTag(pct(win[0], win[1] - win[0])(M.nowRel)) : ''}</div></div>
+    <dl class="sh-facts">
+      <div><dt>Worked</dt><dd>${dur(m.worked_secs)}</dd></div>
+      <div><dt>Started</dt><dd>${startAt || '–'}</dd>${m.late_by_min > 0 ? html`<small class="bad">${dur(m.late_by_min * 60)} late</small>` : ''}</div>
+      <div><dt>Breaks</dt><dd>${brk ? dur(brk * 60) : 'None'}</dd>${m.break_count ? html`<small>${plural(m.break_count, 'break')}</small>` : ''}</div>
+      <div><dt>Activity</dt><dd>${m.activity_pct == null ? html`<span class="sh-na">Not measured</span>` : `${m.activity_pct}%`}</dd>${idle ? html`<small>${dur(idle * 60)} idle</small>` : ''}</div>
+      <div class="wide"><dt>This week</dt><dd>${dur(m.week_secs)} <small>of ${hoursText(m.week_target_secs)}</small></dd>${wk != null ? html`<span class="sh-wk"><i style="width:${Math.min(100, wk)}%"></i></span>` : ''}</div>
+    </dl>
+    ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-don"><h3 id="sh-don">Worked on</h3>${!det || det === 'loading' ? loading : work.length ? html`<ul class="sh-on">${work.slice(0, 5).map((x) => html`<li><span><b>${x.l}</b>${x.sub ? html`<small>${x.sub}</small>` : ''}</span><em>${dur(x.secs)}</em><i style="width:${Math.round((100 * x.secs) / wmax)}%"></i></li>`)}</ul>` : html`<p class="sh-dnone">No project or task chosen.</p>`}</section>` : ''}
+    ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-dbr"><h3 id="sh-dbr">Breaks and pauses</h3>${!det || det === 'loading' ? loading : pauses.length ? html`<ul class="sh-pz">${pauses.map((b) => html`<li class="t-${b.type}"><i></i><span>${b.type === 'break' ? brkName(b.reason) : PAUSE[b.type] || 'Pause'}</span><small>${tod(b.started_at, tz)}${b.open ? ', still going' : ` to ${tod(b.ended_at, tz)}`}</small><em>${dur(b.secs)}</em></li>`)}</ul>` : html`<p class="sh-dnone">No breaks taken.</p>`}</section>` : ''}
+    ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-dsh"><h3 id="sh-dsh">Screenshots<a href="#/screenshots?user=${m.user_id}&day=${d.day}">${ok && det.shots_list.length ? `See all ${det.shots_list.length}` : 'Open'}</a></h3>${!det || det === 'loading' ? loading : shots.length ? html`<div class="sh-dshots">${shots.map((s) => html`<a href="#/screenshots?user=${m.user_id}&day=${d.day}" title="${tod(s.taken_at, tz)}">${s.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}</span>` : html`<img data-shot="${s.id}" alt="Screenshot by ${m.name} at ${tod(s.taken_at, tz)}" decoding="async">`}<span>${tod(s.taken_at, tz)}</span></a>`)}</div>` : html`<p class="sh-dnone">None ${M.isToday ? 'yet' : 'that day'}.</p>`}</section>` : ''}
+    ${det === 'failed' ? html`<p class="sh-dnone">Couldn’t load the details. <button type="button" class="btn sm" data-act="sh-person" data-id="${m.user_id}">Try again</button></p>` : ''}
     <footer>${M.isToday && m.user_id !== S.me.id ? html`<button type="button" class="btn primary" data-act="ci-reply" data-id="${m.user_id}">Message ${f}</button>` : ''}<a class="btn" href="#/timeline?user=${m.user_id}&day=${d.day}">Their full day</a></footer>
   </aside></div>`;
 }
@@ -284,7 +318,7 @@ export const teamPage = {
       if (atS) return `${LABEL[r.st]} at ${M.clock(atS.a)}`;
       const on = [m.project, m.task].filter(Boolean).join(' › ');
       if (r.st === 'working') return html`<span class="num" data-since="${m.since}"></span> · ${on || 'No project chosen'}`;
-      if (r.st === 'break') return html`${reasonLabel(m.reason)} break · <span class="num" data-since="${m.since}"></span>`;
+      if (r.st === 'break') return html`${brkName(m.reason)} · <span class="num" data-since="${m.since}"></span>`;
       if (r.st === 'idle') return html`Idle · <span class="num" data-since="${m.since}"></span>`;
       if (r.st === 'no_signal') return `Not heard from since ${tod(m.last_seen_at || m.since, m.tz_offset_min ?? 0)}`;
       if (r.st === 'not_started') return r.p.plan ? `Due ${M.clock(r.p.plan[0])}, not started` : 'Not started';
@@ -355,7 +389,7 @@ function boostTop(d, isToday) {
 let opener = null;
 actions['sh-at'] = (el) => { const i = Number(el.dataset.i); ui.at = ui.at === i ? null : i; redraw(); };
 actions['sh-f'] = (el) => { ui.filter = el.dataset.f; redraw(); };
-actions['sh-person'] = (el) => { opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); };
+actions['sh-person'] = (el) => { if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) loadDetail(ui.sel, here.data.day); };
 actions['sh-close'] = () => {
   ui.sel = null; redraw();
   if (opener && opener.isConnected) opener.focus({ preventScroll: true });
@@ -432,7 +466,7 @@ export const mePage = {
     let status;
     if (!isToday) status = html`<span class="sh-status">${att.first_in ? `Started ${tod(att.first_in, tz)}${att.last_out ? `, stopped ${tod(att.last_out, tz)}` : ''}` : 'No time tracked that day'}</span>`;
     else if (lv.state === 'working') status = html`<span class="sh-status st-working"><i></i>Timer running${on ? html` on <b>${on}</b>` : ''} · <span class="num" data-since="${lv.since}"></span></span>`;
-    else if (lv.state === 'break') status = html`<span class="sh-status st-break"><i></i>On a ${reasonLabel(lv.reason).toLowerCase()} break · <span class="num" data-since="${lv.since}"></span>. Not counted as work, no screenshots.</span>`;
+    else if (lv.state === 'break') status = html`<span class="sh-status st-break"><i></i>On a ${brkName(lv.reason).toLowerCase()} · <span class="num" data-since="${lv.since}"></span>. Not counted as work, no screenshots.</span>`;
     else if (lv.state === 'idle') status = html`<span class="sh-status st-idle"><i></i>${lv.counted ? 'You seem to be away. The timer is still running; no screenshots until you’re back' : 'Paused: no keyboard or mouse'} · <span class="num" data-since="${lv.since}"></span></span>`;
     else if (lv.state === 'no_signal') status = html`<span class="sh-status st-no_signal"><i></i>We can’t reach your timer. Last heard ${tod(lv.last_seen_at, tz)}; open the desktop app and check your connection.</span>`;
     else status = html`<span class="sh-status st-off"><i></i>Your timer is off. Open the Staffwarden desktop app and press <b>Start</b>.</span>`;
