@@ -409,3 +409,5 @@
 .tk-sb > b{font-size:16px;font-weight:650;line-height:1.45;color:rgb(var(--v-f2efff, 242 239 255))}
 .tk-sb .tk-bp,.tk-sb .tk-bl{color:rgb(var(--v-c8c2e6, 200 194 230))}
 .tk-card .tk-ch .tk-btn.tk-sm{height:32px}
+.tk-bedit{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tk-md .tk-desc{min-height:160px;overflow:hidden}

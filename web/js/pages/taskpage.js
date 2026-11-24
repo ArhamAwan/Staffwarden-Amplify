@@ -107,6 +107,7 @@ const pageMod = {
     }
     if (ui.scrollPin) { ui.scrollPin = false; setTimeout(() => document.querySelector('.tk-mark.tk-on')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400); }
     const pd = view.querySelector('#tk-pd'); if (pd && ui.draft && !ui.draft.focused) { ui.draft.focused = true; pd.focus(); }
+    const bd = view.querySelector('#tk-desc'); if (bd) fitDesc(bd);
     const ti = view.querySelector('.tk-title[data-tf]');
     const fit = () => { if (ti && ti.isConnected) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } };
     fit();
@@ -297,7 +298,8 @@ function brief(t, r) {
   if (!r.change && !t.description) return '';
   const editing = r.change && (ui.editBrief === t.id || !t.description);
   return html`<section class="tk-card tk-md"><div class="tk-ch"><h2>What to do</h2>${r.change && !editing ? html`<button type="button" class="tk-btn tk-ghost tk-sm" data-act="tk-editbrief">${I('pen', 14)} Edit</button>` : ''}</div>
-    ${editing ? html`<label class="tk-sr" for="tk-desc">What and why</label><textarea id="tk-desc" class="tk-desc" data-tf="description" data-mention maxlength="10000" placeholder="What needs doing, and why. Number the steps (1. 2. 3.) and they show as a list. Type @ to mention someone.">${t.description}</textarea>`
+    ${editing ? html`<label class="tk-sr" for="tk-desc">What and why</label><textarea id="tk-desc" class="tk-desc" data-mention maxlength="10000" placeholder="What needs doing, and why. Number the steps (1. 2. 3.) and they show as a list. Type @ to mention someone.">${t.description}</textarea>
+      <div class="tk-bedit"><button type="button" class="tk-btn tk-pri tk-sm" data-act="tk-savebrief">Save</button>${t.description ? html`<button type="button" class="tk-btn tk-sm" data-act="tk-cancelbrief">Cancel</button>` : ''}<span class="tk-small tk-muted tk-chint">or press ${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter</span></div>`
       : briefHtml(t.description)}
     <p class="tk-small tk-muted" style="margin:0">Written by ${t.creator || 'someone'}${t.created_at ? ` · ${relTime(t.created_at)}` : ''}</p>
   </section>`;
@@ -743,7 +745,19 @@ actions['tk-tick'] = run(async (el) => {
   if (c) { c.checked = on; c.checked_by = on ? S.me.name : null; redraw(); }
   await patch(`/api/tasks/${t.id}/checks/${el.dataset.id}`, { checked: on }); done();
 });
-actions['tk-editbrief'] = () => { ui.editBrief = T().id; redraw(); setTimeout(() => { const d = document.getElementById('tk-desc'); if (d) { d.focus(); fitDesc(d); } }, 30); };
+actions['tk-editbrief'] = () => { ui.editBrief = T().id; redraw(); setTimeout(() => { const d = document.getElementById('tk-desc'); if (d) { d.focus(); d.setSelectionRange(d.value.length, d.value.length); fitDesc(d); } }, 30); };
+// the brief saves only when you say so: leaving the box (another window, a click elsewhere) keeps you editing
+async function saveBrief() {
+  const d = document.getElementById('tk-desc'), t = T(); if (!d || !t) return;
+  const v = d.value;
+  try {
+    if ((t.description || '') !== v) await patch(`/api/tasks/${t.id}`, { description: v });
+    delete d.dataset.dirty; ui.editBrief = null;
+    if ((t.description || '') !== v) done('Saved'); else redraw();
+  } catch (err) { toast(errMsg(err), true); }
+}
+actions['tk-savebrief'] = () => saveBrief();
+actions['tk-cancelbrief'] = () => { const d = document.getElementById('tk-desc'); if (d) delete d.dataset.dirty; ui.editBrief = null; redraw(); };
 const fitDesc = (d) => { d.style.height = 'auto'; d.style.height = `${d.scrollHeight + 4}px`; };
 actions['tk-delcheck'] = run(async (el) => { await del(`/api/tasks/${T().id}/checks/${el.dataset.id}`); done(); });
 actions['tk-step'] = run(async (el) => {
@@ -880,14 +894,14 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { closeMenus(); if (document.querySelector('.tkp') && (ui.draft || ui.pin) && !document.querySelector('#overlay > *')) { ui.draft = null; ui.pin = null; redraw(); } }
   if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'tk-c') { e.preventDefault(); e.target.form.requestSubmit(); }
   if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('tk-title')) { e.preventDefault(); e.target.blur(); }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'tk-desc') { e.preventDefault(); saveBrief(); }
 });
 document.addEventListener('focusout', (e) => {
   // the title and the description save when you leave them
   if (!e.target.closest || !e.target.closest('.tkp') || !e.target.dataset.tf || !['title', 'description'].includes(e.target.dataset.tf)) return;
   const t = T(); if (!t) return;
   const v = e.target.value;
-  if (e.target.dataset.tf === 'description' && v.trim()) ui.editBrief = null;
-  if ((t[e.target.dataset.tf] || '') === v) { if (e.target.dataset.tf === 'description') redraw(); return; }
+  if ((t[e.target.dataset.tf] || '') === v) return;
   e.target.dispatchEvent(new Event('change', { bubbles: true }));
 });
 window.addEventListener('resize', () => { const ti = document.querySelector('.tk-title[data-tf]'); if (ti) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } });
