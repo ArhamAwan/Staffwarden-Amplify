@@ -2,7 +2,7 @@ import { html, raw, icon, plural, tod, dayShort, addDays, minOfDayIn, dur, hhmmT
 
 const breakLen = (a, b) => (((hm(b) - hm(a)) % 1440) + 1440) % 1440;
 import { get, post, put } from '../api.js';
-import { S, actions, empty, toast, errMsg, confirmBox, qAttr } from '../ui.js';
+import { S, actions, empty, toast, errMsg, confirmBox, qAttr, timeInput } from '../ui.js';
 import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
 import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
@@ -112,10 +112,10 @@ export const settingsPage = {
           ${sec('hours', 'Working hours', 'Attendance, lateness and weekly targets are worked out from these.', html`
             <div data-strip>${shiftStrip(s)}</div>
             <div class="set-times">
-              <div class="field"><label class="f" for="s-ss">Shift starts</label><input id="s-ss" type="time" name="shift_start" value="${s.shift_start}" required></div>
-              <div class="field"><label class="f" for="s-se">Shift ends</label><input id="s-se" type="time" name="shift_end" value="${s.shift_end}" required></div>
-              <div class="field"><label class="f" for="s-bs">Break starts</label><input id="s-bs" type="time" name="break_start" value="${s.break_start || ''}"></div>
-              <div class="field"><label class="f" for="s-be">Break ends</label><input id="s-be" type="time" name="break_end" value="${s.break_end || ''}"></div>
+              <div class="field"><label class="f" for="s-ss">Shift starts</label>${timeInput({ id: 's-ss', name: 'shift_start', value: s.shift_start, required: true, placeholder: '9:00 AM' })}</div>
+              <div class="field"><label class="f" for="s-se">Shift ends</label>${timeInput({ id: 's-se', name: 'shift_end', value: s.shift_end, required: true, placeholder: '6:00 PM' })}</div>
+              <div class="field"><label class="f" for="s-bs">Break starts</label>${timeInput({ id: 's-bs', name: 'break_start', value: s.break_start || '', placeholder: 'No break' })}</div>
+              <div class="field"><label class="f" for="s-be">Break ends</label>${timeInput({ id: 's-be', name: 'break_end', value: s.break_end || '', placeholder: 'No break' })}</div>
             </div>
             <p class="hint set-brk">The desktop app reminds people when the break starts and ends. <button type="button" class="linkbtn" data-act="set-nobreak">No fixed break</button></p>
             ${row('Working days', '', html`<div class="days" role="group" aria-label="Working days">${DAYS.map(([v, n]) => html`<label><input type="checkbox" name="wd" value="${v}" ${wd.has(v) ? raw('checked') : ''}><span>${n}</span></label>`)}</div>`, { wide: true })}

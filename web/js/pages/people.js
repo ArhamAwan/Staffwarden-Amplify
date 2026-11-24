@@ -1,6 +1,6 @@
 import { html, raw, esc, icon, copyText, tzLabel, hhmmText, hoursText, relTime, plural, dur, tzPlace, zoneName, zoneShort, zoneOffset, fmtMin, tod, nowMs } from '../util.js';
 import { get, post, patch, del, qs } from '../api.js';
-import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag } from '../ui.js';
+import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag, timeInput } from '../ui.js';
 import { isMgr, zoneOptions, readZone } from '../parts.js';
 import { loginsEditor, loginsResult } from '../logins.js';
 import { PRIVATE_KINDS } from './settings.js';
@@ -105,10 +105,10 @@ const lenOf = (s, e, bs, be) => {
 function dhRow(day, h = {}) {
   return html`<div class="dh-row">
     <label class="dh-f"><span>Day</span><select name="dh_day">${DAYS.map(([v, n]) => html`<option value="${v}" ${v === day ? raw('selected') : ''}>${DAY_LONG[v]}</option>`)}</select></label>
-    <label class="dh-f"><span>Starts</span><input type="time" name="dh_s" value="${h.shift_start || ''}"></label>
-    <label class="dh-f"><span>Ends</span><input type="time" name="dh_e" value="${h.shift_end || ''}"></label>
+    <label class="dh-f"><span>Starts</span>${timeInput({ name: 'dh_s', value: h.shift_start || '', placeholder: 'Starts' })}</label>
+    <label class="dh-f"><span>Ends</span>${timeInput({ name: 'dh_e', value: h.shift_end || '', placeholder: 'Ends' })}</label>
     <button type="button" class="btn icon dh-del" data-act="dh-del" aria-label="Remove this day" title="Remove this day">${icon('trash')}</button>
-    <div class="dh-brk"><span>Break (optional)</span><input type="time" name="dh_bs" aria-label="Break starts" value="${h.break_start || ''}"><span aria-hidden="true">to</span><input type="time" name="dh_be" aria-label="Break ends" value="${h.break_end || ''}"></div>
+    <div class="dh-brk"><span>Break (optional)</span>${timeInput({ name: 'dh_bs', value: h.break_start || '', label: 'Break starts', placeholder: 'From' })}<span aria-hidden="true">to</span>${timeInput({ name: 'dh_be', value: h.break_end || '', label: 'Break ends', placeholder: 'To' })}</div>
   </div>`;
 }
 function dhSection(u) {
@@ -304,10 +304,10 @@ actions['edit-user'] = (el) => {
       <p class="hint" style="margin:-6px 0 14px">Their computer keeps the timer but sits unused. While the timer is on, the desktop app keeps that computer awake, does not mark idle time and does not measure keyboard and mouse activity. Screenshots of that computer show little, so you may want to turn them off. Needs desktop app 0.9.13 or later.</p>
       <h3 style="margin:6px 0 10px">Schedule</h3>
       <div class="field"><label class="f" for="pz">Time zone</label><select id="pz" name="tz" data-tz>${zoneOptions(u ? u.tz_name : null, { fixed: u ? u.tz_offset_min : null, inherit: `Company default: ${tzPlace(S.settings.tz_name, S.settings.tz_offset_min)}` })}</select>${seenHint(u)}</div>
-      <div class="grid2"><div class="field"><label class="f" for="ps">Shift starts</label><input id="ps" type="time" name="shift_start" value="${(u && u.shift_start) || ''}"><p class="hint">Blank: ${hhmmText(S.settings.shift_start)}</p></div>
-        <div class="field"><label class="f" for="pe2">Shift ends</label><input id="pe2" type="time" name="shift_end" value="${(u && u.shift_end) || ''}"><p class="hint">Blank: ${hhmmText(S.settings.shift_end)}</p></div></div>
-      <div class="grid2"><div class="field"><label class="f" for="pbs">Break starts</label><input id="pbs" type="time" name="break_start" value="${(u && u.break_start) || ''}"><p class="hint">Blank: ${S.settings.break_start ? hhmmText(S.settings.break_start) : 'company (no fixed break)'}</p></div>
-        <div class="field"><label class="f" for="pbe">Break ends</label><input id="pbe" type="time" name="break_end" value="${(u && u.break_end) || ''}"><p class="hint">Blank: ${S.settings.break_end ? hhmmText(S.settings.break_end) : 'company (no fixed break)'}</p></div></div>
+      <div class="grid2"><div class="field"><label class="f" for="ps">Shift starts</label>${timeInput({ id: 'ps', name: 'shift_start', value: (u && u.shift_start) || '', placeholder: `Company: ${hhmmText(S.settings.shift_start)}` })}<p class="hint">Leave empty to follow the company</p></div>
+        <div class="field"><label class="f" for="pe2">Shift ends</label>${timeInput({ id: 'pe2', name: 'shift_end', value: (u && u.shift_end) || '', placeholder: `Company: ${hhmmText(S.settings.shift_end)}` })}<p class="hint">Leave empty to follow the company</p></div></div>
+      <div class="grid2"><div class="field"><label class="f" for="pbs">Break starts</label>${timeInput({ id: 'pbs', name: 'break_start', value: (u && u.break_start) || '', placeholder: S.settings.break_start ? `Company: ${hhmmText(S.settings.break_start)}` : 'No break' })}<p class="hint">Leave empty to follow the company</p></div>
+        <div class="field"><label class="f" for="pbe">Break ends</label>${timeInput({ id: 'pbe', name: 'break_end', value: (u && u.break_end) || '', placeholder: S.settings.break_end ? `Company: ${hhmmText(S.settings.break_end)}` : 'No break' })}<p class="hint">Leave empty to follow the company</p></div></div>
       <p class="hint tz-hint" data-tzhint></p>
       <div class="field"><span class="f" style="display:block">Working days</span><div class="chips">${DAYS.map(([v, n]) => html`<label class="chip" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" name="wd" value="${v}" ${wd.has(v) ? raw('checked') : ''}> ${n}</label>`)}</div></div>
       ${dhSection(u)}

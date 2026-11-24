@@ -58,13 +58,25 @@ const { chromium } = require('playwright');
     await p.evaluate(() => { const m = document.querySelector('.modal'); m.scrollTop = 99999; }); await p.waitForTimeout(250);
     await p.screenshot({ path: `${out}/dlg-end-${w}.png` });
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    // a person's edit dialog: schedule with typed times, one left empty, one that isn't a time
+    await p.click('[data-act="edit-user"]'); await p.waitForTimeout(700);
+    const ps = await p.$('#ps'); await ps.evaluate((x) => x.scrollIntoView({ block: 'center' }));
+    await p.fill('#ps', '6:30 pm'); await p.fill('#pe2', '3:30am'); await p.fill('#pbs', '22:00'); await p.fill('#pbe', 'eleven');
+    await p.click('.modal button[type=submit]'); await p.waitForTimeout(500);
+    await p.screenshot({ path: `${out}/person-${w}.png` });
+    const person = await overflow(p, '.modal');
+    const msg = await p.$eval('.modal', (m) => (m.querySelector('.tf-msg') || {}).textContent || '');
+    if (!/6:30 PM/.test(await p.inputValue('#ps')) || !msg) person.push(`typed times not handled (shown "${await p.inputValue('#ps')}", message "${msg}")`);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
     await p.goto(base + '/#/settings'); await p.waitForTimeout(2000);
     await p.evaluate(() => { document.querySelectorAll('.ngate').forEach((x) => { let e = x; while (e.parentElement && e.parentElement !== document.body) e = e.parentElement; e.remove(); }); });
     const pv = await p.$('#set-privacy'); await pv.evaluate((x) => x.scrollIntoView({ block: 'start' })); await p.waitForTimeout(400);
     await pv.screenshot({ path: `${out}/priv-${w}.png` });
     const priv = await overflow(p, '#set-privacy');
-    if (pageOver > 0 || cards.length || dlg.length || priv.length || errs.length) problems++;
-    console.log(`${w}: page sideways ${pageOver}px | cards ${cards.length ? cards.join(' ; ') : 'ok'} | dialog ${dlg.length ? dlg.join(' ; ') : 'ok'} | private windows ${priv.length ? priv.join(' ; ') : 'ok'} | errors ${errs.length}`);
+    const ss = await p.$('#s-ss'); await ss.evaluate((x) => x.closest('section,.card,form').scrollIntoView({ block: 'start' })); await p.waitForTimeout(300);
+    await p.screenshot({ path: `${out}/schedule-${w}.png` });
+    if (pageOver > 0 || cards.length || dlg.length || priv.length || person.length || errs.length) problems++;
+    console.log(`${w}: page sideways ${pageOver}px | cards ${cards.length ? cards.join(' ; ') : 'ok'} | dialog ${dlg.length ? dlg.join(' ; ') : 'ok'} | private windows ${priv.length ? priv.join(' ; ') : 'ok'} | person dialog ${person.length ? person.join(' ; ') : 'ok'} | errors ${errs.length}`);
     await cx.close();
   }
   await b.close(); app.server.close(); console.log(problems ? `${problems} width(s) with problems` : 'no problems found'); process.exit(problems ? 1 : 0);

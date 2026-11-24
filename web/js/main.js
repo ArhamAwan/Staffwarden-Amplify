@@ -2,7 +2,7 @@ import { get, post, getToken, setToken, setUnauthorizedHandler, setNewBuildHandl
 import { registerSW } from './push.js';
 import { requireNotifications, resetGate } from './notifygate.js';
 import { html, esc, icon, ago, initials, avColor, HELM, owl, setHomeCurrency } from './util.js';
-import { S, actions, toast, errMsg, tickClocks, hydrateImages, openViewer, dial } from './ui.js';
+import { S, actions, toast, errMsg, tickClocks, hydrateImages, openViewer, dial, timeProblem } from './ui.js';
 import { morph } from './morph.js';
 import { enter, snapshot, pulseChanges } from './motion.js';
 import { maybeTour, maybeProjectGuide } from './tour.js';
@@ -696,6 +696,9 @@ document.addEventListener('submit', (e) => {
   const f = e.target.closest('form[data-submit]');
   if (!f) return;
   e.preventDefault();
+  // a time that isn't a time stops the save here, with the reason next to the form's other errors
+  const bad = timeProblem(f);
+  if (bad) { const er = f.querySelector('[data-err], .err'); if (er) er.textContent = bad.message; else toast(bad.message, true); bad.el.focus(); return; }
   const fn = actions[f.dataset.submit];
   if (fn) fn(f, e);
 });

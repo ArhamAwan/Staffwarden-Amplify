@@ -43,6 +43,9 @@ module.exports = (ctx) => {
     for (const k of ['shift_start', 'shift_end', 'break_start', 'break_end']) {
       if (k in body) { const v = body[k] === '' ? null : body[k]; need(v === null || T.validHhmm(v), 400, `${k} must look like 09:00`); out[k] = v; }
     }
+    // a break (or shift) that ends when it starts is a typo, not a choice
+    if (out.break_start && out.break_start === out.break_end) need(false, 400, 'The break ends when it starts. Change one of the times, or leave both blank');
+    if (out.shift_start && out.shift_start === out.shift_end) need(false, 400, 'The shift ends when it starts. Change one of the times');
     if ('work_days' in body) {
       need(body.work_days === null || /^[0-6](,[0-6])*$/.test(body.work_days), 400, 'work_days must be a list like 1,2,3,4,5');
       out.work_days = body.work_days;
@@ -57,6 +60,7 @@ module.exports = (ctx) => {
         const bs = h.break_start || null, be = h.break_end || null;
         need(!bs === !be, 400, 'Give the break both a start and an end, or leave both blank');
         need(bs === null || (T.validHhmm(bs) && T.validHhmm(be)), 400, 'Break times must look like 09:00');
+        need(bs === null || bs !== be, 400, 'A break ends when it starts. Change one of the times, or leave both blank');
         clean[k] = { shift_start: h.shift_start, shift_end: h.shift_end, break_start: bs, break_end: be };
       }
       out.day_hours = Object.keys(clean).length ? JSON.stringify(clean) : null;

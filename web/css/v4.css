@@ -1913,3 +1913,7 @@ body > #sysban.portal > b { flex: 0 1 auto; }
 .tcards .tc-a { flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .tcards .tc-h { gap: 10px; } .tcards .tc-h b { min-width: 0; overflow-wrap: anywhere; } .tcards .tc-h .muted { white-space: nowrap; }
 #tf { max-width: min(100%, 260px); text-overflow: ellipsis; }
+/* typed time fields: a bad time is marked, an empty one shows the company's time faintly */
+.tfield[aria-invalid="true"] { border-color: var(--red, #E5484D); box-shadow: 0 0 0 3px rgba(229, 72, 77, .18); }
+.tfield::-webkit-calendar-picker-indicator { opacity: .55; }
+.tf-msg { margin: 5px 0 0; color: var(--red, #FF8A80); font-size: 12.5px; font-weight: 600; }

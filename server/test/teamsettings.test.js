@@ -81,3 +81,13 @@ test('only the owner sets them, password managers stay hidden, and nonsense is r
   assert.equal((await patch(tokens.owner, { shift_start: '09:00' })).status, 400);
   assert.equal((await patch(tokens.owner, { blur_shots: 'yes' })).status, 400);
 });
+
+test('a shift or break that ends when it starts is refused, a real one saves', async () => {
+  const { ok, api, tokens } = env;
+  const patch = (body) => api('PATCH', `/api/users/${olivia.id}`, { token: tokens.owner, body });
+  assert.equal((await patch({ shift_start: '12:30', shift_end: '01:00', break_start: '12:30', break_end: '12:30' })).status, 400);
+  assert.equal((await patch({ shift_start: '09:00', shift_end: '09:00' })).status, 400);
+  await ok('PATCH', `/api/users/${olivia.id}`, { token: tokens.owner, body: { shift_start: '12:30', shift_end: '01:00', break_start: '18:30', break_end: '19:00' } });
+  const u = (await ok('GET', '/api/users', { token: tokens.owner })).find((x) => x.id === olivia.id);
+  assert.deepEqual([u.shift_start, u.shift_end, u.break_start, u.break_end], ['12:30', '01:00', '18:30', '19:00']);
+});

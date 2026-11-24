@@ -56,7 +56,10 @@ export function openModal({ title, body, submit = 'Save', cancel = 'Cancel', dan
     e.preventDefault();
     if (!onSubmit) return close();
     const btn = form.querySelector('button[type="submit"]');
-    errEl.textContent = ''; btn.disabled = true;
+    errEl.textContent = '';
+    const bad = timeProblem(form);
+    if (bad) { errEl.textContent = bad.message; bad.el.focus(); bad.el.scrollIntoView({ block: 'center' }); return; }
+    btn.disabled = true;
     try {
       const out = await onSubmit(new FormData(form), form);
       if (out !== false) close();
@@ -472,4 +475,66 @@ export function dial(segs, [lo, hi], { size = 120, stroke = 16, now = null, brk 
   }
   const svg = `<svg class="dial" width="${size}" height="${size}" viewBox="-14 -14 268 268" role="img" aria-label="${esc(label)}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2BD08F"></stop><stop offset="1" stop-color="#0E9A63"></stop></linearGradient></defs><circle class="track" cx="120" cy="120" r="100" fill="none" stroke-width="${stroke}"></circle>${tk}${sc}${arcs}${nw}</svg>`;
   return raw(`<span class="dialbox" style="width:${size}px;height:${size}px">${svg}${center ? `<span class="dial-c">${String(center)}</span>` : ''}</span>`);
+}
+
+// ---------- time fields ----------
+// Browsers' own time boxes behave differently everywhere: Safari draws an empty one with made-up digits
+// (it looks set when it isn't) and throws a half-typed time away (so a save sends "blank"). This field is
+// plain text instead: type a time the way you'd say it ("6:30 pm", "18:30", "6pm") or pick one from the
+// list. A hidden input next to it carries the real value as "18:30", so forms read it as before.
+export function parseTime(text) {
+  const t = String(text || '').trim().toLowerCase().replace(/\s+/g, '').replace(/\./g, '');
+  if (!t) return '';
+  if (t === 'noon' || t === 'midday') return '12:00';
+  if (t === 'midnight') return '00:00';
+  const m = t.match(/^(\d{1,2})(?::?(\d{2}))?(am|pm|a|p)?$/);
+  if (!m) return null;
+  let h = Number(m[1]); const min = m[2] ? Number(m[2]) : 0, ap = m[3] ? m[3][0] : null;
+  if (min > 59) return null;
+  if (ap) { if (h < 1 || h > 12) return null; h = (h % 12) + (ap === 'p' ? 12 : 0); } else if (h > 23) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+const timeWords = (v) => { if (!v) return ''; const [h, m] = v.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+export function timeInput({ id, name, value = '', placeholder = '', label, required = false }) {
+  if (!document.getElementById('tf-times')) {
+    const dl = document.createElement('datalist'); dl.id = 'tf-times';
+    for (let i = 0; i < 48; i++) { const o = document.createElement('option'); o.value = timeWords(`${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`); dl.append(o); }
+    document.body.append(dl);
+  }
+  return html`<input type="hidden" name="${name}" value="${value || ''}"><input ${id ? raw(`id="${id}"`) : ''} class="tfield" type="text" inputmode="text" autocomplete="off" list="tf-times" data-for="${name}" value="${timeWords(value)}" placeholder="${placeholder}" ${label ? raw(`aria-label="${label.replace(/"/g, '&quot;')}"`) : ''} ${required ? raw('required') : ''}>`;
+}
+// keep the hidden value in step while typing; tidy the words when leaving the box
+function syncTime(el, tidy) {
+  const hidden = el.previousElementSibling && el.previousElementSibling.name === el.dataset.for ? el.previousElementSibling : null;
+  const v = parseTime(el.value);
+  el.setCustomValidity(v === null ? 'Type a time like 6:30 PM or 18:30' : '');
+  if (v !== null && el.getAttribute('aria-invalid')) { el.removeAttribute('aria-invalid'); fieldMsg(el, ''); }
+  if (hidden && v !== null) hidden.value = v;
+  if (tidy && v) el.value = timeWords(v);
+  if (hidden) hidden.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('input', (e) => { if (e.target.classList && e.target.classList.contains('tfield')) syncTime(e.target, false); });
+document.addEventListener('focusout', (e) => { if (e.target.classList && e.target.classList.contains('tfield')) syncTime(e.target, true); });
+
+// a time field that isn't a time, or a required one left empty: the first such field and what to say
+export function timeProblem(form) {
+  for (const el of form.querySelectorAll('.tfield')) {
+    const v = parseTime(el.value);
+    el.removeAttribute('aria-invalid');
+    if (v === null || (v === '' && el.required)) {
+      el.setAttribute('aria-invalid', 'true');
+      fieldMsg(el, v === null ? 'Type a time like 6:30 PM or 18:30' : 'Needed');
+      const name = (el.id && form.querySelector(`label[for="${el.id}"]`)) ? form.querySelector(`label[for="${el.id}"]`).textContent.trim() : el.getAttribute('aria-label') || 'A time';
+      return { el, message: v === null ? `${name}: “${el.value.trim()}” isn’t a time. Type it like 6:30 PM or 18:30.` : `${name} is needed.` };
+    }
+  }
+  return null;
+}
+
+// a short message right under a field (or none)
+function fieldMsg(el, text) {
+  let m = el.nextElementSibling && el.nextElementSibling.classList.contains('tf-msg') ? el.nextElementSibling : null;
+  if (!text) { if (m) m.remove(); return; }
+  if (!m) { m = document.createElement('p'); m.className = 'tf-msg'; m.setAttribute('role', 'alert'); el.after(m); }
+  m.textContent = text;
 }

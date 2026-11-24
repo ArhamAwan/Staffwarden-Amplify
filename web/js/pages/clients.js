@@ -3,7 +3,7 @@
 // update and milestones).
 import { html, raw, esc, icon, plural, relTime, dayShort, initials, avColor, ICON, copyText } from '../util.js';
 import { get, post, patch, put, del, fileBase64, fileUrl, liveFresh } from '../api.js';
-import { S, actions, empty, toast, errMsg, openModal, confirmBox, qAttr, findPeople, findBox, longList } from '../ui.js';
+import { S, actions, empty, toast, errMsg, openModal, confirmBox, qAttr, findPeople, findBox, longList, timeInput } from '../ui.js';
 import { isMgr, zoneOptions, readZone } from '../parts.js';
 import { mountChat } from '../chat.js';
 import { loadAssets, assetsPanel, assetsAfter } from './assets.js';
@@ -335,7 +335,7 @@ export function clientTab(p, d) {
   const schedCard = pj.manage && sched ? html`<form class="cu-sched" data-submit="client-sched" data-pid="${p.id}"><div class="field-stack">
       <label class="check"><input type="checkbox" name="on" value="1" ${sched.on ? raw('checked') : ''}><span><b>Send it every week</b><br><span class="hint">Staffwarden fills in what got done, what is next and what is waiting on ${cs}. The writer gets a reminder the day before.</span></span></label>
       <div class="grid2 mt"><div class="field"><label class="f" for="cs-d">Day</label><select id="cs-d" name="dow">${DOW.map((n, i) => html`<option value="${i}" ${sched.dow === i ? raw('selected') : ''}>${n}</option>`)}</select></div>
-        <div class="field"><label class="f" for="cs-t">At (${zoneWord})</label><input id="cs-t" name="time" type="time" value="${sched.time}"></div></div>
+        <div class="field"><label class="f" for="cs-t">At (${zoneWord})</label>${timeInput({ id: 'cs-t', name: 'time', value: sched.time, placeholder: '9:00 AM' })}</div></div>
       <div class="field"><label class="f" for="cs-i">A line from you for this week <span class="muted">(optional)</span></label><textarea id="cs-i" name="intro" rows="2" maxlength="3000" placeholder="Used once, then cleared">${sched.intro || ''}</textarea></div>
       <div class="cu-a"><button class="btn sm primary" type="submit">Save the schedule</button>${sched.on && sched.next_at ? html`<span class="muted small">Next one ${when(sched.next_at, c, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} their time</span>` : ''}</div></div>
     <div class="cu-prev"><span>What ${cs} will see${sched.on && sched.next_at ? ` on ${when(sched.next_at, c, { weekday: 'long' })}` : ''}</span><div><h4>This week on ${pj.project.name}</h4><p>${sched.intro || 'Here is where things stand this week, and what comes next.'}</p>
@@ -573,7 +573,7 @@ function meetForm(m, c) {
   const day = m ? loc(m.starts_at, { year: 'numeric', month: '2-digit', day: '2-digit' }) : '';
   const time = m ? loc(m.starts_at, { hour: '2-digit', minute: '2-digit', hour12: false }) : '15:00';
   return html`<div class="field"><label class="f" for="mt-t">What’s the call?</label><input id="mt-t" name="title" maxlength="120" required value="${m ? m.title : 'Weekly check-in'}"></div>
-    <div class="grid2"><div class="field"><label class="f" for="mt-d">Day</label><input id="mt-d" name="day" type="date" required value="${day}"></div><div class="field"><label class="f" for="mt-h">Time, in ${z} time</label><input id="mt-h" name="time" type="time" required value="${time}"></div></div>
+    <div class="grid2"><div class="field"><label class="f" for="mt-d">Day</label><input id="mt-d" name="day" type="date" required value="${day}"></div><div class="field"><label class="f" for="mt-h">Time, in ${z} time</label>${timeInput({ id: 'mt-h', name: 'time', value: time, required: true, placeholder: '10:00 AM' })}</div></div>
     <div class="grid2"><div class="field"><label class="f" for="mt-m">How long</label><select id="mt-m" name="minutes">${[15, 30, 45, 60, 90].map((n) => html`<option value="${n}" ${(m ? m.minutes : 30) === n ? raw('selected') : ''}>${n} minutes</option>`)}</select></div>
       <div class="field"><label class="f" for="mt-l">Call link <span class="muted">(optional)</span></label><input id="mt-l" name="link" type="url" maxlength="500" placeholder="https://meet.google.com/…" value="${(m && m.link) || ''}"></div></div>
     ${m ? '' : html`<div class="field"><label class="f" for="mt-a">Agenda <span class="muted">(one per line, optional)</span></label><textarea id="mt-a" name="agenda" rows="3" maxlength="2000" placeholder="They can add to it from their overview"></textarea></div>`}`;

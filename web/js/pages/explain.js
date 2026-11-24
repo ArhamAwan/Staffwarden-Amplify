@@ -6,7 +6,7 @@
 //    and what changed since they last agreed to the tracking policy.
 import { html, raw, esc, dur, tod, fmtMin, relTime, dayShort, plural, initials, avColor, rel, icon, nowMs, zoneShort, todayIn } from '../util.js';
 import { get, post, put, del } from '../api.js';
-import { S, actions, tag, empty, openModal, confirmBox, toast, errMsg, findPeople, findBox, longList, noMatch } from '../ui.js';
+import { S, actions, tag, empty, openModal, confirmBox, toast, errMsg, findPeople, findBox, longList, noMatch, timeInput } from '../ui.js';
 
 // ---------------- a person's day ----------------
 const KIND_WORDS = { late: 'Late start', idle: 'Idle', shot: 'Screenshot', day: 'This day' };
@@ -92,8 +92,8 @@ actions['ex-ask'] = async (el) => {
   try { projects = (await get('/api/projects')).filter((p) => !p.archived); } catch { /* optional */ }
   openModal({
     title: 'Ask to add time', sub: `${dayShort(day)}. A manager approves it, and you are told either way.`, submit: 'Send request',
-    body: html`<div class="grid2"><div class="field"><label class="f" for="ra-s">From</label><input id="ra-s" type="time" name="start" required></div>
-        <div class="field"><label class="f" for="ra-e">To</label><input id="ra-e" type="time" name="end" required></div></div>
+    body: html`<div class="grid2"><div class="field"><label class="f" for="ra-s">From</label>${timeInput({ id: 'ra-s', name: 'start', required: true, placeholder: '9:00 AM' })}</div>
+        <div class="field"><label class="f" for="ra-e">To</label>${timeInput({ id: 'ra-e', name: 'end', required: true, placeholder: '5:00 PM' })}</div></div>
       ${projects.length ? html`<div class="field"><label class="f" for="ra-p">Project (optional)</label><select id="ra-p" name="project_id"><option value="">No project</option>${projects.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select></div>` : ''}
       <div class="field"><label class="f" for="ra-r">What were you working on?</label><textarea id="ra-r" name="reason" rows="3" maxlength="500" required></textarea><p class="hint">For example: "Forgot to start the timer after the team call."</p></div>`,
     onSubmit: async (fd) => {
