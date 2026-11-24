@@ -90,7 +90,7 @@ const { chromium } = require('playwright');
       await p.screenshot({ path: `${out}/v5-${name}-${w}.png`, fullPage: true });
       const side = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (side > 0) v5.push(`${name} sideways ${side}px`);
-      for (const sc of ['.v5-need', '.v5-num', '.v5-wcard', '.v5-trow', '.v5-review', '.v5-preset', '.hero-team']) for (const x of await overflow(p, sc)) v5.push(`${name}: ${x}`);
+      for (const sc of ['.dash-clean > .kpi', '.v5-need', '.v5-num', '.v5-wcard', '.v5-trow', '.v5-review', '.v5-preset', '.hero-team']) for (const x of await overflow(p, sc)) v5.push(`${name}: ${x}`);
     }
     if (pageOver > 0 || cards.length || dlg.length || priv.length || person.length || errs.length || v5.length) problems++;
     console.log(`${w}: redesigned pages ${v5.length ? v5.join(' ; ') : 'ok'}`);

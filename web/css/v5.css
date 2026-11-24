@@ -213,3 +213,33 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
   .v5-dayhero .hero-stats > div:last-child { grid-column: 1 / -1; }
   .v5-wtop .v5-wpill { order: 3; }
 }
+
+/* ---------- the dashboard, cleaner: fewer, fuller tiles in the same bento ---------- */
+.kpis.bento.dash-bento.dash-clean { grid-template-areas: "wk wk wk wk at at ac ac sh sh sh sh" "wp wp wp wp at at bi bi sh sh sh sh" "tk tk tk tk tc tc tc tc tc tc tc tc"; }
+.kpis.bento.dash-bento.dash-clean > .kpi.bt-bi { grid-area: bi !important; }
+@media (max-width: 1100px) { .kpis.bento.dash-bento.dash-clean { grid-template-areas: "wk wk at ac" "wp wp at bi" "sh sh sh sh" "tk tk tc tc"; } }
+@media (max-width: 640px) { .kpis.bento.dash-bento.dash-clean { grid-template-areas: "wk wk" "at ac" "at bi" "wp wp" "sh sh" "tk tk" "tc tc"; } }
+.dash-clean .bt-pair { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 4px; }
+.dash-clean .bt-pair span { display: flex; flex-direction: column; }
+.dash-clean .bt-pair b { font-size: 22px; font-weight: 650; color: var(--ink); line-height: 1.1; }
+.dash-clean .bt-pair small { font-size: 12.5px; color: var(--muted); }
+.dash-clean .bt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.dash-clean .bt-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12.5px; font-weight: 600; background: rgba(255,255,255,.08); color: var(--ink-2); }
+.dash-clean .bt-chip.late { background: var(--bad-wash); color: var(--bad); }
+.dash-clean .bt-chip.ok { background: var(--work-wash); color: var(--work-ink); }
+.dash-clean > .bt-tk.bad { background: linear-gradient(155deg, rgba(224,70,50,.16), rgba(224,70,50,.03)) !important; }
+.dash-clean .bt-noshot.slim { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0 !important; background: rgba(255,255,255,.025); border-radius: 12px; padding: 14px; color: var(--muted); font-size: 13.5px; text-align: left; }
+.dash-clean .bt-noshot.slim .ic { width: 18px; height: 18px; opacity: .7; flex: none; }
+/* polish: steadier rhythm and calmer numbers */
+.dash-clean > .kpi { padding: 18px 20px !important; }
+.dash-clean > .kpi .v { letter-spacing: -.01em; }
+.dash-clean > .kpi .l { font-size: 13.5px !important; }
+.dash-trend .bars { height: 150px !important; min-height: 0 !important; }
+.hero-team .ht-g { min-height: 72px; }
+.roster td .small.muted { line-height: 1.35; }
+.dash-clean .bt-tk .bt-chips { justify-content: flex-start; width: 100%; }
+.dash-clean .bt-tk .bt-chip { flex: none; }
+.cols.dash-daycols { align-items: start !important; }
+.cols.dash-daycols > .panel { height: auto !important; }
+.cols.dash-daycols > .panel > .body { flex: none !important; }
+.dash-clean .bt-chips .bt-chip { margin: 0 !important; position: static !important; }
