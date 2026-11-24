@@ -90,7 +90,7 @@ export default {
     ]);
     // work waiting for me to approve, right at the top
     const review = sum.to_review ? (await get('/api/tasks?assignee=all&status=in_review').catch(() => [])).filter((t) => t.review_mine) : [];
-    cache = { tasks, projects, people: mgr ? S.people : [] };
+    cache = { tasks, projects, people: mgr ? (S.staff || S.people) : [] };
     return { tasks, projects, assignee, day, review };
   },
   render({ tasks, projects, assignee, day, review }, q) {
@@ -247,7 +247,7 @@ function sendBack(t) {
 export function assigneeOptions(projectId, projects, selected) {
   const p = projects.find((x) => x.id === Number(projectId));
   let list = [];
-  if (isMgr()) list = (S.people || []).filter((x) => x.id !== S.me.id);
+  if (isMgr()) list = (S.staff || S.people || []).filter((x) => x.id !== S.me.id);
   else if (p && p.my_role === 'lead') list = p.members.filter((m) => m.id !== S.me.id);
   const opts = [`<option value="${S.me.id}" ${selected === S.me.id ? 'selected' : ''}>Me</option>`,
     ...list.map((x) => `<option value="${x.id}" ${selected === x.id ? 'selected' : ''}>${esc(x.name)}${p && isMgr() && !p.members.some((m) => m.id === x.id) && p.access !== 'everyone' ? ' (will join the project)' : ''}</option>`)];

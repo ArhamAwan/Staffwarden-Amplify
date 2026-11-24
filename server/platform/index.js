@@ -12,7 +12,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createApp } = require('../app');
 const { hashPassword, verifyPassword, newToken, tokenHash, passwordProblem } = require('../auth');
-const { HttpError, need, str } = require('../lib/http');
+const { HttpError, need, str, readLimited, closeAfter } = require('../lib/http');
 const { openStore } = require('./store');
 const { createMailer, money, shortDay } = require('./mail');
 const { createStripe } = require('./stripe');
@@ -230,7 +230,7 @@ function createPlatform(opts) {
   // secret, otherwise what Caddy passes on (Caddy sets X-Forwarded-For itself, see deploy/service.sh)
   const PROXY_SECRET = String(opts.proxySecret || (opts.appOpts && opts.appOpts.proxySecret) || '');
   function ipOf(req) {
-    const direct = req.socket.remoteAddress || '';
+    const direct = (req.socket && req.socket.remoteAddress) || '';
     const local = direct === '127.0.0.1' || direct === '::1' || direct === '::ffff:127.0.0.1';
     if (local && PROXY_SECRET.length >= 24) {
       const got = Buffer.from(String(req.headers['x-workhelm-proxy'] || '')), want = Buffer.from(PROXY_SECRET);
@@ -1141,6 +1141,7 @@ function createPlatform(opts) {
     const app = tenantApp(r.slug); need(app, 404, 'No such company');
     demo.purge(app);
     const s = demo.seed(app, { now: now() });
+    if (app.ctx && app.ctx.calc) app.ctx.calc.bump(null);
     setRow(r.slug, { seats: countSeats(r.slug) });
     app.ctx.emitAll('users');
     event(r.slug, 'demo.refreshed', `by ${who}`);
@@ -1212,9 +1213,7 @@ function createPlatform(opts) {
   }
 
   async function readBody(req, max = 1024 * 1024) {
-    const chunks = []; let n = 0;
-    for await (const c of req) { n += c.length; if (n > max) throw new HttpError(413, 'Too large'); chunks.push(c); }
-    return Buffer.concat(chunks).toString('utf8');
+    return (await readLimited(req, max, () => new HttpError(413, 'Too large'))).toString('utf8');
   }
   async function runApi(req, res, url) {
     const send = (status, payload) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC }); res.end(JSON.stringify(payload)); };
@@ -1228,10 +1227,13 @@ function createPlatform(opts) {
       if (!r.raw && rawBody) { try { body = JSON.parse(rawBody); } catch { throw new HttpError(400, 'Invalid JSON'); } }
       send(200, await r.handler({ req, body, rawBody, params, query: url.searchParams }));
     } catch (e) {
-      if (e instanceof HttpError) return send(e.status, { error: e.message });
-      if (e && e.status && e.message) return send(e.status, { error: e.message });
-      log.error(e);
-      send(500, { error: 'Something went wrong on our side. Try again in a minute.' });
+      try {
+        if (res.headersSent) { res.end(); return; }
+        if (e instanceof HttpError) { if (e.status === 413) closeAfter(res); return send(e.status, { error: e.message }); }
+        if (e && e.status && e.message) return send(e.status, { error: e.message });
+        log.error(e);
+        send(500, { error: 'Something went wrong on our side. Try again in a minute.' });
+      } catch (e2) { log.error(e2); try { res.destroy(); } catch { /* already gone */ } }
     }
   }
 
@@ -1286,7 +1288,7 @@ function createPlatform(opts) {
     return serveWeb(req, res, url.pathname, APEX_PAGES);
   }
 
-  const server = http.createServer(handle);
+  const server = http.createServer((req, res) => Promise.resolve().then(() => handle(req, res)).catch((e) => { log.error(e); try { if (!res.headersSent) res.writeHead(500); res.end(); } catch { /* already gone */ } }));
   const closeServer = server.close.bind(server);
   server.close = (cb) => { clearInterval(sweeper); for (const a of tenants.values()) a.stop(); return closeServer(cb); };
 

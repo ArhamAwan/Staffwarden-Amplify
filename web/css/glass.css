@@ -1003,6 +1003,9 @@ html.ng-on body { overflow: hidden; }
 .ng-a { margin-top: 22px; }
 .ng-go { width: 100%; height: 50px; border: 0; border-radius: 14px; font: 650 15.5px/1 inherit; color: #fff; cursor: pointer; background: linear-gradient(180deg, rgb(var(--v-8470ee, 132 112 238)), rgb(var(--v-5d47cc, 93 71 204))); box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 16px 34px -14px rgb(var(--v-6b55d6, 107 85 214) / 1); }
 .ng-go:hover:not(:disabled) { filter: brightness(1.08); } .ng-go:disabled { opacity: .75; cursor: default; }
+.ng-skip { display: block; width: 100%; height: 44px; margin-top: 8px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: 600 14.5px/1 inherit; cursor: pointer; }
+.ng-skip:hover { color: var(--ink); background: rgba(255,255,255,.05); }
+.ng-skip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .ng-small { margin-top: 12px !important; font-size: 12.5px !important; color: var(--muted) !important; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .ngate, .ng-card, .ng-bell { animation: none !important; } }
 

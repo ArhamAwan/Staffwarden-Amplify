@@ -253,7 +253,7 @@ test('capture failure (e.g. screen permission revoked) never breaks tracking or 
   assert.equal(d.break_secs, 60);
 });
 
-test('a session closed by the server during a long outage is reopened, and the app says so', async () => {
+test('a session closed by the server during a long outage carries on: the time worked offline is kept', async () => {
   online = true; clock = T0 + 11 * 3600000;
   const s = await setup('nina@t.com');
   s.tracker.pingEveryMs = 1e12;                    // no heartbeats: the machine is cut off
@@ -268,8 +268,11 @@ test('a session closed by the server during a long outage is reopened, and the a
   await s.tracker.tick();
   await s.tracker.sync();
   await s.tracker.heartbeat();
-  assert.ok(s.events.some((e) => e.type === 'reconnected'));
-  assert.equal((await raw('GET', '/api/timer/current', s.token)).running, true, 'a fresh session is open');
+  // the server opened the same session again when the app came back, so no new one was needed
+  assert.ok(!s.events.some((e) => e.type === 'reconnected'));
+  const cur = await raw('GET', '/api/timer/current', s.token);
+  assert.equal(cur.running, true);
+  assert.equal(cur.entry.id, s.tracker.entryId, 'the same session');
   await s.tracker.stop();
 });
 

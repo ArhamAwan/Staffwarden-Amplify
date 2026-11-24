@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openDb } = require('./db');
 const { hashPassword, verifyPassword, newToken, tokenHash, verifyNobody, passwordProblem } = require('./auth');
-const { HttpError, need } = require('./lib/http');
+const { HttpError, need, readLimited, closeAfter } = require('./lib/http');
 const T = require('./lib/time');
 const { createCalc } = require('./services/calc');
 const { createChanges } = require('./services/changes');
@@ -419,6 +419,7 @@ function createApp(opts = {}) {
     const cutoff = new Date(clockNow() - days * 86400000).toISOString();
     const rows = db.prepare('SELECT id, file, thumb FROM screenshots WHERE taken_at < ? AND deleted = 0').all(cutoff);
     removeShots(rows);
+    if (rows.length && ctx.calc) ctx.calc.bump(null);
     return rows.length;
   }
 
@@ -433,6 +434,7 @@ function createApp(opts = {}) {
       db.prepare('UPDATE pauses SET ended_at = ? WHERE entry_id = ? AND ended_at IS NULL').run(end, r.id);
       db.prepare('UPDATE idle_periods SET ended_at = ? WHERE entry_id = ? AND ended_at IS NULL').run(end, r.id);
       db.prepare("UPDATE time_entries SET ended_at = ?, stop_reason = 'lost' WHERE id = ?").run(end, r.id);
+      if (ctx.calc) ctx.calc.bump(r.user_id);
       audit(null, 'timer.lost', r.user_id, `Closed at ${end}: no sign of life for ${cfg.staleMin} minutes`);
       emit('timer', r.user_id);
     }
@@ -517,13 +519,13 @@ function createApp(opts = {}) {
     return got.length === want.length && require('node:crypto').timingSafeEqual(got, want);
   };
   function clientIp(req) {
-    const direct = req.socket.remoteAddress || '';
+    const direct = (req.socket && req.socket.remoteAddress) || '';
     const local = direct === '127.0.0.1' || direct === '::1' || direct === '::ffff:127.0.0.1';
     if (local && viaProxy(req)) { const ip = String(req.headers['x-workhelm-client-ip'] || '').trim(); if (/^[0-9a-f.:]{3,45}$/i.test(ip)) return ip; }
     const fwd = local ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
     return fwd || direct;
   }
-  const viaHttps = (req) => !!req && (req.socket.encrypted || (clientIp(req) !== req.socket.remoteAddress && (req.headers['x-forwarded-proto'] === 'https' || viaProxy(req))));
+  const viaHttps = (req) => !!req && !!req.socket && (req.socket.encrypted || (clientIp(req) !== req.socket.remoteAddress && (req.headers['x-forwarded-proto'] === 'https' || viaProxy(req))));
 
   const ctx = {
     isRealOwner,
@@ -545,23 +547,12 @@ function createApp(opts = {}) {
   // ---------- server ----------
   // a file sent as it is (not as JSON), for uploads bigger than a JSON body allows
   async function readRaw(req, limit) {
-    const tooBig = new HttpError(413, `Files can be at most ${Math.round(limit / 1048576)} MB`);
-    if (Number(req.headers['content-length']) > limit) { req.resume(); throw tooBig; }
-    const chunks = []; let size = 0;
-    // past the limit the rest is read and dropped, so the browser gets the answer instead of a cut connection
-    for await (const c of req) { size += c.length; if (size <= limit) chunks.push(c); }
-    if (size > limit) throw tooBig;
-    return Buffer.concat(chunks);
+    return readLimited(req, limit, () => new HttpError(413, `Files can be at most ${Math.round(limit / 1048576)} MB`, { too_big: true }));
   }
   async function readBody(req) {
-    const chunks = []; let size = 0;
-    for await (const c of req) {
-      size += c.length;
-      if (size > MAX_BODY) throw new HttpError(413, 'Request too large');
-      chunks.push(c);
-    }
-    if (!size) return {};
-    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    const buf = await readLimited(req, MAX_BODY, () => new HttpError(413, 'Request too large', { too_big: true }));
+    if (!buf.length) return {};
+    try { return JSON.parse(buf.toString('utf8')); }
     catch { throw new HttpError(400, 'Invalid JSON'); }
   }
 
@@ -673,6 +664,7 @@ function createApp(opts = {}) {
       if (opts.tenant && opts.tenant.gate) { const why = opts.tenant.gate(url.pathname, req.method, user); if (why && why.soft !== undefined) return send(200, why.soft); if (why) throw new HttpError(why.status || 403, why.message, why.extra); }
       const body = r.raw ? await readRaw(req, r.raw) : ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : {};
       const out = await r.handler({ req, user, body, params, query: url.searchParams });
+      if (user && req.method !== 'GET' && req.method !== 'HEAD') keptDaysChanged(user, req.method, url.pathname);
       if (out && out.sse) {
         // marked as already encoded, so a proxy in front (Caddy's "encode gzip") passes every event through
         // at once instead of holding small events back until it has enough to compress
@@ -694,13 +686,29 @@ function createApp(opts = {}) {
       if (out && out.raw) return send(200, out.raw, { 'Content-Type': out.type, 'Cache-Control': 'private, max-age=300', ...(out.headers || {}) });
       send(200, out);
     } catch (e) {
-      if (e instanceof HttpError) return send(e.status, { error: e.message, ...(e.extra || {}) });
-      console.error(e);
-      if (ctx.recordError) ctx.recordError(e, null);
-      send(500, { error: 'Internal error' });
+      try {
+        if (res.headersSent) { res.end(); return; }
+        if (e instanceof HttpError) { if (e.status === 413) closeAfter(res); return send(e.status, { error: e.message, ...(e.extra || {}) }); }
+        console.error(e);
+        if (ctx.recordError) ctx.recordError(e, null);
+        send(500, { error: 'Internal error' });
+      } catch (e2) { console.error('answer failed', e2); try { res.destroy(); } catch { /* already gone */ } }
     }
   }
-  const server = http.createServer(handle);
+  // A change made through the API: the numbers kept for finished days may be out of date. A person changing
+  // their own things only affects their own days; a manager, HR or the owner can affect anyone's. Requests
+  // that never touch time (chat, tasks, notes, the portal...) change nothing kept. The desktop app's
+  // heartbeat, activity and screenshots say themselves which day they touched (routes/capture.js).
+  const KEEPS_DAYS = /^\/api\/(chat|team|notifications|push|errors|notebook|portal|tasks|projects|checkins|announcements|boost|leaderboard|payroll|hr|expenses|advances|clients|client-people|client-inbox|assets|plan|me\/(theme|fun|notify|boost|details|password|devices)|theme-default|idle\/flags|notes)(\/|$)/;
+  const TELEMETRY = new Set(['POST /api/timer/ping', 'POST /api/activity', 'POST /api/screenshots']);
+  function keptDaysChanged(user, method, pathname) {
+    if (!ctx.calc || TELEMETRY.has(`${method} ${pathname}`) || KEEPS_DAYS.test(pathname)) return;
+    const own = user.kind !== 'client' && user.role === 'employee' && !user.hr && !user.preview;
+    ctx.calc.bump(own ? user.id : null);
+  }
+  // One bad request must never take the server down: anything that escapes handle() is logged, not thrown.
+  const safeHandle = (req, res) => Promise.resolve().then(() => handle(req, res)).catch((e) => { console.error('request failed', e); try { if (!res.headersSent) res.writeHead(500); res.end(); } catch { /* already gone */ } });
+  const server = http.createServer(safeHandle);
 
   // stops this company's timers and live connections (the server closing, or the company being unloaded)
   function stop() {

@@ -45,6 +45,7 @@ module.exports = (ctx) => {
     };
   });
 
+  const attnCache = new Map();
   route('GET', '/api/dashboard/team', ({ user, query }) => {
     needManager(user);
     let list = visibleUsers(user, { tracking: true });
@@ -53,15 +54,33 @@ module.exports = (ctx) => {
     const day = dayParam(query, companyToday());
     const d = calc.teamDashboard(list, day, user);
     // the latest few screenshots of the day, for the little preview on the dashboard
-    const latest = db.prepare('SELECT id, user_id, taken_at, privacy FROM screenshots WHERE user_id = ? AND deleted = 0 AND taken_at >= ? AND taken_at < ? ORDER BY taken_at DESC LIMIT 4');
+    // one query for everyone (each person's own day window is applied after), not one per person
     const names = new Map(list.map((u) => [u.id, u.name]));
+    const win = new Map(list.map((u) => [u.id, T.dayWindow(day, calc.dayTz(u, day)).map((x) => T.iso(x))]));
     const shots = [];
-    for (const u of list) { const [ws, we] = T.dayWindow(day, calc.dayTz(u, day)); shots.push(...latest.all(u.id, T.iso(ws), T.iso(we))); }
+    if (list.length) {
+      const lo = [...win.values()].reduce((a, w) => (w[0] < a ? w[0] : a), '9999'), hi = [...win.values()].reduce((a, w) => (w[1] > a ? w[1] : a), '');
+      for (let i = 0; i < list.length; i += 900) {
+        const ids = list.slice(i, i + 900).map((u) => u.id);
+        const rows = db.prepare(`SELECT id, user_id, taken_at, privacy FROM screenshots WHERE deleted = 0 AND taken_at >= ? AND taken_at < ? AND user_id IN (${ids.map(() => '?').join(',')}) ORDER BY taken_at DESC LIMIT 400`).all(lo, hi, ...ids);
+        const per = new Map();
+        for (const r of rows) { const w = win.get(r.user_id); if (r.taken_at < w[0] || r.taken_at >= w[1]) continue; const n = per.get(r.user_id) || 0; if (n >= 4) continue; per.set(r.user_id, n + 1); shots.push(r); }
+      }
+    }
     // the newest one from each person first, so the preview shows more than one face
     shots.sort((a, b) => (a.taken_at < b.taken_at ? 1 : -1));
     const seen = new Set(), first = shots.filter((s) => !seen.has(s.user_id) && seen.add(s.user_id));
     // the owner's dashboard shows who needs attention right now (in place of the boost card)
-    if (user.role === 'owner' && ctx.attentionNow) { try { const ids = new Set(list.map((u) => u.id)); d.attention = ctx.attentionNow(user, day).filter((a) => ids.has(a.id)); } catch (e) { console.error('attention', e); d.attention = null; } }
+    // (worked out from everyone's full day, so it is reused for 20 seconds rather than redone on every refresh)
+    if (user.role === 'owner' && ctx.attentionNow) {
+      try {
+        const ids = new Set(list.map((u) => u.id)), key = `${user.id}|${day}`, hit = attnCache.get(key);
+        const all = hit && clockNow() - hit.at < 20000 ? hit.list : ctx.attentionNow(user, day);
+        if (!hit || hit.list !== all) attnCache.set(key, { at: clockNow(), list: all });
+        if (attnCache.size > 50) attnCache.delete(attnCache.keys().next().value);
+        d.attention = all.filter((a) => ids.has(a.id));
+      } catch (e) { console.error('attention', e); d.attention = null; }
+    }
     d.recent_shots = [...first, ...shots.filter((s) => !first.includes(s))].slice(0, 4).sort((a, b) => (a.taken_at < b.taken_at ? 1 : -1)).map((s) => ({ id: s.id, user_id: s.user_id, user_name: names.get(s.user_id), taken_at: s.taken_at, privacy: s.privacy || null }));
     return d;
   });

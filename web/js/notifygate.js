@@ -7,6 +7,12 @@ import { esc, owl } from './util.js';
 import { pushState, enablePush } from './push.js';
 
 let gate = null, watching = false;
+// "Not now": the person can carry on without notifications; the screen asks again after a week
+const SKIP_MS = 7 * 24 * 3600000;
+const skipKey = () => `sw-ng-skip-${(S.me && S.me.id) || ''}`;
+const skipped = () => { try { const t = Number(localStorage.getItem(skipKey())); return !!t && Date.now() - t < SKIP_MS; } catch { return false; } };
+const skipNow = () => { try { localStorage.setItem(skipKey(), String(Date.now())); } catch { /* private mode: closes for now */ } };
+const NOT_NOW = `<button type="button" class="ng-skip" data-ng="skip">Not now</button>`;
 
 const isDesktopApp = () => /Electron|Staffwarden/i.test(navigator.userAgent);
 const browserName = () => { const u = navigator.userAgent; return /edg\//i.test(u) ? 'edge' : /firefox|fxios/i.test(u) ? 'firefox' : /chrome|crios|chromium/i.test(u) ? 'chrome' : /safari/i.test(u) ? 'safari' : 'other'; };
@@ -41,9 +47,10 @@ function body(state) {
   const list = `<ul class="ng-why">${WHY().map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
   if (state === 'blocked') {
     const steps = STEPS[browserName()];
-    return `<h2>Notifications are blocked</h2><p>This browser was told not to show Staffwarden’s notifications. Switch them back on to carry on:</p>
+    return `<h2>Notifications are blocked</h2><p>This browser was told not to show Staffwarden’s notifications. Switch them back on so Staffwarden can reach you:</p>
       <ol class="ng-steps">${steps.map((s) => `<li><span>${s}</span></li>`).join('')}</ol>
-      <div class="ng-a"><button type="button" class="ng-go" data-ng="check">Check again</button></div>`;
+      <div class="ng-a"><button type="button" class="ng-go" data-ng="check">Check again</button>${NOT_NOW}</div>
+      <p class="ng-small">Without them you can still use Staffwarden, but you won’t hear about things that need you until you look. We ask again in a week.</p>`;
   }
   if (state === 'ios') {
     return `<h2>Add Staffwarden to your home screen</h2><p>On an iPhone, notifications only work from the home-screen app. Tap <b>Share</b>, then <b>Add to Home Screen</b>, open it from there and turn them on.</p>
@@ -54,7 +61,7 @@ function body(state) {
       <div class="ng-a"><button type="button" class="ng-go" data-ng="later">Continue</button></div>`;
   }
   return `<h2>${first ? `${first}, turn` : 'Turn'} on notifications</h2><p>Staffwarden needs to reach you when something needs you, even when this tab is in the background:</p>${list}
-    <div class="ng-a"><button type="button" class="ng-go" data-ng="on">Turn on notifications</button></div>
+    <div class="ng-a"><button type="button" class="ng-go" data-ng="on">Turn on notifications</button>${NOT_NOW}</div>
     <p class="ng-small">Your browser will ask. Choose <b>Allow</b>. You choose which things notify you in your Profile.</p>`;
 }
 
@@ -82,6 +89,7 @@ function close() {
 async function onClick(e) {
   const b = e.target.closest('[data-ng]'); if (!b) return;
   const what = b.dataset.ng;
+  if (what === 'skip') { skipNow(); close(); toast('Carry on without notifications. Turn them on any time in your Profile.'); return; }
   if (what === 'later') { try { sessionStorage.setItem('sw-ng-later', '1'); } catch { /* private */ } close(); return; }
   b.disabled = true; const label = b.textContent; b.textContent = what === 'on' ? 'Waiting for your browser…' : 'Checking…';
   try {
@@ -104,6 +112,7 @@ async function checkNow(saySo) {
     close(); return;
   }
   if ((st === 'ios' || st === 'cant') && sessionStorage.getItem('sw-ng-later')) { close(); return; }
+  if ((st === 'ask' || st === 'blocked') && skipped()) { close(); return; }
   paint(st);
 }
 

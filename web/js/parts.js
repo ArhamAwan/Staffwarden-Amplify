@@ -35,7 +35,9 @@ export function invalidatePeople() { peopleAt = 0; }
 export async function loadPeople() {
   if (!isMgr()) return [];
   const fetchIt = () => (peopleLoading = peopleLoading || get('/api/users').then((list) => {
-    S.people = list.filter((u) => u.active && u.tracks_time); peopleAt = Date.now(); return S.people;
+    S.people = list.filter((u) => u.active && u.tracks_time);
+    // everyone who can be given work, including managers who don't track their own time
+    S.staff = list.filter((u) => u.active); peopleAt = Date.now(); return S.people;
   }).finally(() => { peopleLoading = null; }));
   if (peopleAt && Array.isArray(S.people)) {
     if (Date.now() - peopleAt > 60000) fetchIt().catch(() => {});

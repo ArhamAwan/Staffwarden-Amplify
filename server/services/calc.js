@@ -88,7 +88,23 @@ function createCalc(ctx) {
   }
 
   // ---------- one person, one day ----------
+  // Days that are over don't change unless someone changes them, so their numbers are kept and reused
+  // (the team dashboard looks at two weeks for everyone; recomputing them all on every view held the whole
+  // server up for over a second with 1,000 people). Any change bumps a generation: the person's own when
+  // they change their own day, everyone's when a manager, HR, the owner or the server changes anything.
+  const dayCache = new Map();
+  const gens = new Map(); let gen = 0;
+  const genOf = (id) => `${gen}.${gens.get(id) || 0}`;
+  function bump(userId) {
+    if (userId == null) { gen++; dayCache.clear(); return; }
+    gens.set(userId, (gens.get(userId) || 0) + 1);
+  }
+  // a change dated `ms` for this person: only a day that is already over needs its kept numbers dropped
+  function touchedAt(u, ms) { if (Number.isFinite(ms) && T.localDay(ms, dayTz(u)) < todayOf(u)) bump(u.id); }
+
   function computeDay(u, day, { detail = false } = {}) {
+    const ck = detail ? null : `${u.id}|${day}`;
+    if (ck) { const c = dayCache.get(ck); if (c && c.g === genOf(u.id)) return c.m; }
     const tz = dayTz(u, day);
     const [ws, we] = T.dayWindow(day, tz);
     const wsI = T.iso(ws), weI = T.iso(we);
@@ -191,6 +207,11 @@ function createCalc(ctx) {
       out.activity = db.prepare(`SELECT slot_start, tracked_secs, active_secs FROM activity_slots
         WHERE user_id = ? AND slot_start >= ? AND slot_start < ? ORDER BY slot_start`).all(u.id, wsI, weI)
         .map((r) => ({ slot_start: r.slot_start, tracked_secs: r.tracked_secs, active_secs: r.active_secs, pct: r.tracked_secs ? Math.round((100 * r.active_secs) / r.tracked_secs) : null }));
+    }
+    // only a finished day with nothing still open is kept (today and a still-running session are always fresh)
+    if (ck && !running && day < todayOf(u) && !entries.some((e) => !e.ended_at)) {
+      if (dayCache.size > 200000) dayCache.clear();
+      dayCache.set(ck, { g: genOf(u.id), m: out });
     }
     return out;
   }
@@ -336,7 +357,9 @@ function createCalc(ctx) {
       const m = range.get(u, day);
       const lv = live.get(u.id);
       let week = 0, weekExpected = 0;
+      const todayU = todayOf(u);
       for (let d = mon; d <= T.addDays(mon, 6); d = T.addDays(d, 1)) {
+        if (d > todayU) continue;   // nothing can be tracked on a day that hasn't come yet
         const wm = range.get(u, d);
         week += wm.worked_secs;
         if (d <= day) weekExpected += wm.att.expected_secs;
@@ -561,7 +584,7 @@ function createCalc(ctx) {
     })).sort((a, b) => (group === 'day' ? a.key.localeCompare(b.key) : b.worked_secs - a.worked_secs));
   }
 
-  return { userTz, zoneOf, tzOn, companyTz, companyDayTz, companyToday, dayTz, dayStart, relMin, breakOf, dayHours, hoursOn, shiftLenMin, shiftStartMin, shiftEndMin, workDaySet, weeklyTargetMin, dailyTargetMin, todayOf, computeDay, attendanceFor, loadCalendar, liveStates, makeRange, teamDashboard, myDashboard, grid, report, approvedLeaveDays, leaveWorkDays, sandwichDays, paidLeaveUsed, taskMetrics };
+  return { bump, touchedAt, userTz, zoneOf, tzOn, companyTz, companyDayTz, companyToday, dayTz, dayStart, relMin, breakOf, dayHours, hoursOn, shiftLenMin, shiftStartMin, shiftEndMin, workDaySet, weeklyTargetMin, dailyTargetMin, todayOf, computeDay, attendanceFor, loadCalendar, liveStates, makeRange, teamDashboard, myDashboard, grid, report, approvedLeaveDays, leaveWorkDays, sandwichDays, paidLeaveUsed, taskMetrics };
 }
 
 module.exports = { createCalc };

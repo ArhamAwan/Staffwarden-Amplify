@@ -73,6 +73,26 @@ module.exports = (ctx) => {
     return n;
   }
 
+  // A session the server closed as "lost" (no sign of life for a while, e.g. the internet was down) is
+  // opened again when the same desktop app comes back to it within 12 hours: the app kept tracking offline
+  // and its queued pauses, idle stretches and stop (each with the moment it really happened) then land on
+  // the session as normal. Without this, everything worked during the outage was lost.
+  const REVIVE_MS = 12 * 3600000;
+  function reviveLost(user) {
+    if (openEntry(user.id)) return false;
+    const last = db.prepare('SELECT * FROM time_entries WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT 1').get(user.id);
+    if (!last || last.stop_reason !== 'lost' || !last.ended_at || clockNow() - Date.parse(last.ended_at) > REVIVE_MS) return false;
+    db.prepare('UPDATE time_entries SET ended_at = NULL, stop_reason = NULL WHERE id = ?').run(last.id);
+    // what the sweep force-closed at the same moment was still open: open it again too
+    db.prepare('UPDATE pauses SET ended_at = NULL WHERE entry_id = ? AND ended_at = ?').run(last.id, last.ended_at);
+    db.prepare('UPDATE idle_periods SET ended_at = NULL WHERE entry_id = ? AND ended_at = ?').run(last.id, last.ended_at);
+    audit(null, 'timer.revived', user.id, `Session from ${last.started_at} carried on: the desktop app came back after the server closed it at ${last.ended_at}`);
+    if (ctx.calc && ctx.calc.bump) ctx.calc.bump(user.id);
+    emit('timer', user.id);
+    return true;
+  }
+  ctx.reviveLost = reviveLost;
+
   const shape = (u) => {
     const e = openEntry(u.id);
     const p = e ? openPause(e.id) : null;
@@ -132,6 +152,7 @@ module.exports = (ctx) => {
   });
 
   route('POST', '/api/timer/pause', ({ user, body }) => {
+    reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
     const reason = body.reason == null ? 'break' : body.reason;
@@ -148,6 +169,7 @@ module.exports = (ctx) => {
   });
 
   route('POST', '/api/timer/resume', ({ user, body }) => {
+    reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
     const p = openPause(e.id);
@@ -162,6 +184,7 @@ module.exports = (ctx) => {
   // Idle while the timer keeps running: no keyboard or mouse for the idle limit. The time still counts as
   // worked, but it is shown as idle and no screenshots may exist inside it.
   route('POST', '/api/timer/idle', ({ user, body }) => {
+    reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
     need(['start', 'end'].includes(body.state), 400, 'state must be start or end');
@@ -183,6 +206,7 @@ module.exports = (ctx) => {
   });
 
   route('POST', '/api/timer/stop', ({ user, body }) => {
+    reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
     const p = openPause(e.id);
@@ -208,6 +232,7 @@ module.exports = (ctx) => {
 
   // Lightweight "still here" signal from the desktop app, also used to detect a timer that was closed elsewhere.
   route('POST', '/api/timer/ping', ({ user }) => {
+    reviveLost(user);
     const s = shape(user);
     if (s.active) touch(user.id);
     return s;

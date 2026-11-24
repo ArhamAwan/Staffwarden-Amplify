@@ -13,7 +13,9 @@ module.exports = (ctx) => {
   // --- activity: counts only (seconds of input), never key contents ---
   route('POST', '/api/activity', ({ user, body }) => {
     needConsent(user);
+    if (ctx.reviveLost) ctx.reviveLost(user);
     const slot = isoDate(body.slot_start, 'slot_start');
+    calc.touchedAt(user, Date.parse(slot));
     const tracked = int(body.tracked_secs, 'tracked_secs', 0, 3600);
     const active = int(body.active_secs, 'active_secs', 0, 3600);
     need(active <= tracked, 400, 'active_secs cannot exceed tracked_secs');
@@ -34,8 +36,10 @@ module.exports = (ctx) => {
   // --- screenshots ---
   route('POST', '/api/screenshots', ({ user, body }) => {
     needConsent(user);
+    if (ctx.reviveLost) ctx.reviveLost(user);
     const slot = isoDate(body.slot_start, 'slot_start');
     const takenAt = isoDate(body.taken_at, 'taken_at');
+    calc.touchedAt(user, Date.parse(takenAt));
     need(Date.parse(takenAt) <= clockNow() + 120000, 400, 'taken_at is in the future');
     const b64 = str(body.image_base64, 'image_base64', MAX_BODY);
     const buf = Buffer.from(b64, 'base64');
