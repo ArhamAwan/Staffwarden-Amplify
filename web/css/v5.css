@@ -243,3 +243,58 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
 .cols.dash-daycols > .panel { height: auto !important; }
 .cols.dash-daycols > .panel > .body { flex: none !important; }
 .dash-clean .bt-chips .bt-chip { margin: 0 !important; position: static !important; }
+
+/* ---------- Team activity, alive: trends, the hour strip, rings, a peek on hover, gentle motion ---------- */
+.v5-since { color: var(--faint); }
+.v5-usual { font-size: 13px; color: var(--faint); }
+.v5-trh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.v5-badge { flex: none; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,.08); color: var(--ink-2); white-space: nowrap; }
+.v5-badge.up { background: var(--work-wash); color: var(--work-ink); }
+.v5-badge.down { background: var(--brk-wash); color: var(--brk-ink); }
+.v5-spark { display: flex; align-items: flex-end; gap: 3px; height: 32px; }
+.v5-spark i { flex: 1; min-width: 4px; border-radius: 3px; background: rgba(255,255,255,.14); transform-origin: bottom; }
+.v5-spark i.now { background: var(--work); }
+.v5-shiftw { flex: 1 1 380px; min-width: 260px; max-width: 720px; display: flex; flex-direction: column; gap: 6px; }
+.v5-shiftw .shl { flex: none; min-width: 0; max-width: none; }
+.v5-heat { display: flex; align-items: flex-end; gap: 3px; height: 30px; }
+.v5-heat i { flex: 1; border-radius: 4px 4px 2px 2px; background: var(--work); transform-origin: bottom; }
+.v5-heat i.later { background: rgba(255,255,255,.12); }
+.v5-ring { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; --c: var(--work);
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), rgba(255,255,255,.1) 0); vertical-align: middle; }
+.v5-ring.t-warn { --c: var(--brk); } .v5-ring.t-bad { --c: var(--late); }
+.v5-ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--page); }
+.v5-ring b { position: relative; font-size: 11px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.roster td.nm { position: relative; }
+.v5-peek { position: absolute; left: 56px; top: calc(100% - 4px); z-index: 30; display: flex; gap: 12px; align-items: center; width: 320px; padding: 10px; box-sizing: border-box;
+  border-radius: 14px; background: var(--helm-2, #1E1810); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 18px 40px rgba(0,0,0,.5);
+  opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .16s ease, transform .16s ease; }
+.v5-peek img, .v5-peek .v5-peek-none { width: 104px; height: 64px; flex: none; border-radius: 8px; object-fit: cover; background: rgba(255,255,255,.05); display: grid; place-items: center; color: var(--faint); }
+.v5-peek > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; white-space: normal; }
+.v5-peek b { font-size: 13.5px; color: var(--ink); }
+.v5-peek small { font-size: 12.5px; color: var(--muted); }
+@media (hover: hover) and (min-width: 900px) { .roster tr.link:hover td.nm .v5-peek, .roster tr.link:focus-visible td.nm .v5-peek { opacity: 1; transform: none; transition-delay: .25s; } }
+.v5-roster, .v5-roster .tbl-wrap { overflow: visible; }
+.v5-roster tbody.lane:last-child tr:last-child .v5-peek { top: auto; bottom: calc(100% - 4px); }
+.avatar.v5-live { animation: v5pulse 2.2s ease-out infinite; }
+@keyframes v5pulse { 0% { box-shadow: 0 0 0 0 rgba(46,170,120,.5); } 70%, 100% { box-shadow: 0 0 0 9px rgba(46,170,120,0); } }
+@keyframes v5rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes v5growY { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes v5growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes v5ringIn { from { --p: 0; } }
+.v5-arrive .v5-sec, .v5-arrive .hero-team { animation: v5rise .5s cubic-bezier(.2,.7,.2,1) both; }
+.v5-arrive .v5-sec:nth-of-type(2) { animation-delay: .06s; } .v5-arrive .v5-sec:nth-of-type(3) { animation-delay: .12s; } .v5-arrive .v5-sec:nth-of-type(4) { animation-delay: .18s; }
+.v5-arrive .v5-spark i, .v5-arrive .v5-heat i, .v5-arrive .bt-bars i { animation: v5growY .7s cubic-bezier(.2,.7,.2,1) both; }
+.v5-arrive .meter i, .v5-arrive .shl-done, .v5-arrive .roster .rib, .v5-arrive .v5-roster .meter i { transform-origin: left; animation: v5growX .9s cubic-bezier(.2,.7,.2,1) .15s both; }
+@property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+.v5-arrive .v5-ring { animation: v5ringIn .9s cubic-bezier(.2,.7,.2,1) .2s both; }
+.v5-need { transition: background .15s; }
+.v5-need:hover { background: rgba(255,255,255,.03); }
+.v5-need.out { animation: v5leave .35s ease forwards; }
+@keyframes v5leave { to { opacity: 0; transform: translateX(24px); } }
+.v5-nums .v5-num { transition: transform .18s ease, border-color .18s ease; }
+.v5-nums .v5-num:hover { transform: translateY(-2px); border-color: rgba(255,255,255,.18); }
+@media (prefers-reduced-motion: reduce) { .v5-arrive *, .avatar.v5-live, .v5-need.out, .v5-peek, .v5-nums .v5-num { animation: none !important; transition: none !important; } }
+.v5-spark i.none { background: rgba(255,255,255,.05); }
+.v5-arrive .hero-day, .v5-arrive .v5-two, .v5-arrive .stories { animation: v5rise .5s cubic-bezier(.2,.7,.2,1) both; }
+.v5-arrive .v5-two { animation-delay: .08s; } .v5-arrive .v5-two + .v5-two { animation-delay: .14s; } .v5-arrive .stories { animation-delay: .2s; }
+.v5-arrive .bars .bar i, .v5-arrive .bars i { transform-origin: bottom; animation: v5growY .7s cubic-bezier(.2,.7,.2,1) .2s both; }
