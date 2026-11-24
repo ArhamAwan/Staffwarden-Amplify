@@ -45,38 +45,6 @@ module.exports = (ctx) => {
     };
   });
 
-  // Past shifts on the same weekday: hours worked by each quarter hour (on the company's day), activity,
-  // punctuality and attendance. Past days don't change, so they are kept for a while.
-  const histCache = new Map();
-  function pastShifts(list, day, user) {
-    const key = `${user.id}|${list.map((u) => u.id).join(',')}|${day}`;
-    const hit = histCache.get(key);
-    if (hit && clockNow() - hit.at < 20 * 60000) return hit.val;
-    const ds = T.dayStartMin(cfg.shiftStart, cfg.shiftEnd);
-    const val = [];
-    for (let w = 1; w <= 6; w++) {
-      const pd = T.addDays(day, -7 * w);
-      const p = calc.teamDashboard(list, pd, user);
-      if (!p.members.some((m) => m.worked_secs > 0)) continue;   // a holiday or a day nobody worked says nothing about usual
-      // minutes worked in each quarter hour of the company's day, then added up: cum[i] is the total by i quarter hours in
-      const q = new Array(96).fill(0);
-      for (const m of p.members) {
-        const off = (m.day_start_min || 0) - ds;
-        for (const [s0, e0, t] of m.segs || []) {
-          if (t !== 'w') continue;
-          const s1 = Math.max(0, s0 + off), e1 = Math.min(1440, e0 + off);
-          for (let i = Math.floor(s1 / 15); i < 96 && i * 15 < e1; i++) q[i] += Math.max(0, Math.min(i * 15 + 15, e1) - Math.max(i * 15, s1));
-        }
-      }
-      const cum = [0];
-      for (let i = 0; i < 96; i++) cum.push(cum[i] + q[i]);
-      val.push({ day: pd, worked_by: cum.map((x) => Math.round(x)), worked_secs: p.kpis.worked_secs, activity_pct: p.kpis.activity_pct, punctuality_rate: p.kpis.punctuality_rate, attendance_rate: p.kpis.attendance_rate });
-    }
-    histCache.set(key, { at: clockNow(), val });
-    if (histCache.size > 300) histCache.delete(histCache.keys().next().value);
-    return val;
-  }
-
   route('GET', '/api/dashboard/team', ({ user, query }) => {
     needManager(user);
     let list = visibleUsers(user, { tracking: true });
@@ -94,11 +62,6 @@ module.exports = (ctx) => {
     const seen = new Set(), first = shots.filter((s) => !seen.has(s.user_id) && seen.add(s.user_id));
     // the owner's dashboard shows who needs attention right now (in place of the boost card)
     if (user.role === 'owner' && ctx.attentionNow) { try { const ids = new Set(list.map((u) => u.id)); d.attention = ctx.attentionNow(user, day).filter((a) => ids.has(a.id)); } catch (e) { console.error('attention', e); d.attention = null; } }
-    // each person's latest screenshot, for the peek on hover (never a fully private one's picture)
-    const lastShot = db.prepare('SELECT id, privacy FROM screenshots WHERE user_id = ? AND deleted = 0 AND taken_at >= ? AND taken_at < ? ORDER BY taken_at DESC LIMIT 1');
-    for (const m of d.members || []) { const u = list.find((x) => x.id === m.user_id); if (!u || !m.last_shot_at) continue; const [ws, we] = T.dayWindow(day, calc.dayTz(u, day)); const r = lastShot.get(u.id, T.iso(ws), T.iso(we)); if (r) { m.last_shot_id = r.id; m.last_shot_privacy = r.privacy || null; } }
-    // the same weekday over the last six weeks, so today's numbers can say whether they are usual
-    d.history = pastShifts(list, day, user);
     d.recent_shots = [...first, ...shots.filter((s) => !first.includes(s))].slice(0, 4).sort((a, b) => (a.taken_at < b.taken_at ? 1 : -1)).map((s) => ({ id: s.id, user_id: s.user_id, user_name: names.get(s.user_id), taken_at: s.taken_at, privacy: s.privacy || null }));
     return d;
   });
