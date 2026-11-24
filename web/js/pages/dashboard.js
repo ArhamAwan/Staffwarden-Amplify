@@ -1,24 +1,50 @@
-import { rel, relRange, nowMs, html, raw, dur, hoursText, pctText, dayLong, dayShort, plural, tod, minOfDayIn, todayIn, relTime, addDays, mondayOf, tzLabel, tzShort, reasonLabel, fmtMin, hhmmText, ATT } from '../util.js';
+import { rel, relRange, nowMs, html, raw, dur, hoursText, pctText, dayLong, dayShort, plural, tod, minOfDayIn, todayIn, relTime, reasonLabel, fmtMin, tzShort, initials, avColor, icon } from '../util.js';
 import { get, qs } from '../api.js';
-import { S, actions, ring, kpis, tag, attTag, liveTag, stateTags, person, ribbon, ribbonAxis, ribbonLegend, windowFor, bars, meter, toneFor, empty, setShots, shotTile, dial, findPeople, findBox, noMatch, qAttr, LIST_PAGE } from '../ui.js';
-import { initials, avColor, icon } from '../util.js';
+import { S, actions, ribbon, windowFor, empty, setShots, shotTile, findPeople, findBox, noMatch, qAttr, LIST_PAGE, hydrateImages, tickClocks } from '../ui.js';
+import { morph } from '../morph.js';
 import { hrPanel } from './hr.js';
-import { isMgr, companyToday, dayNav, teamSelect, breaksPanel, dayRibbonBlock, zoneBadge } from '../parts.js';
-import { dueChip, openTask } from './tasks.js';
+import { companyToday, dayNav, teamSelect, zoneBadge } from '../parts.js';
+import { dueChip, taskRow } from './tasks.js';
 import { teamNow } from './explain.js';
 import { godBand, godPanels, nudgeBoard } from './fun.js';
 import { funWatch, godIntro } from '../v4.js';
 
+// ================= the shared clock =================
+// Both dashboards draw everything on one time axis: the shift, from its start to its end. A chart,
+// a person's day and the "now" line all sit on the same left-to-right scale, so they line up.
+const clockOf = (ds) => (m) => fmtMin((((m + ds) % 1440) + 1440) % 1440);
+const short = (s) => s.replace(':00', '');
+const first = (name) => String(name || '').split(' ')[0];
+const pct = (lo, span) => (m) => `${((100 * (Math.max(lo, Math.min(lo + span, m)) - lo)) / span).toFixed(3)}%`;
+// the axis: the planned shift, stretched to take in any work outside it, on clock half hours
+function axisWin(segsList, shift, ds) {
+  if (!shift) return windowFor(segsList);
+  let lo = shift[0], hi = shift[1];
+  for (const segs of segsList) for (const [s, e] of segs) { lo = Math.min(lo, s); hi = Math.max(hi, e); }
+  lo = Math.floor((lo + ds) / 30) * 30 - ds; hi = Math.ceil((hi + ds) / 30) * 30 - ds;
+  return [lo, Math.max(hi, lo + 240)];
+}
+// hour labels under an axis: the two ends always, whole hours between, none crowding the ends or the now tag
+function axisTicks([lo, hi], ds, nowRel) {
+  const span = hi - lo, P = pct(lo, span), clock = clockOf(ds), step = span > 420 ? 120 : 60, out = [];
+  const far = (m) => (nowRel == null || Math.abs(m - nowRel) / span > 0.07);
+  out.push({ l: '0%', tx: 'none', label: short(clock(lo)), show: far(lo) });
+  for (let t = Math.ceil((lo + ds) / step) * step - ds; t < hi; t += step) {
+    if ((t - lo) / span < 0.12 || (hi - t) / span < 0.18) continue;
+    out.push({ l: P(t), tx: 'translateX(-50%)', label: short(clock(t)), show: far(t), cls: `mid${out.length % 2 ? '' : ' odd'}` });
+  }
+  out.push({ l: '100%', tx: 'translateX(-100%)', label: short(clock(hi)), show: far(hi) });
+  return out.filter((t) => t.show).map((t) => html`<span class="${t.cls || ''}" style="left:${t.l};transform:${t.tx}">${t.label}</span>`);
+}
+const nowTag = (left) => html`<span class="sh-nowtag" style="left:${left}">Now</span>`;
+
 // ================= manager / owner =================
-// Everyone sorts into one of these groups. Today they follow the live timer first, then attendance;
-// on other days only attendance counts. `full` groups get a timeline row, the rest a compact name chip.
-const GROUPS_TODAY = [
-  ['working', 'Working now', true], ['break', 'On a break', true], ['idle', 'Idle', true], ['no_signal', 'No signal', true],
-  ['not_started', 'Not started', false], ['upcoming', 'Shift starts later', false], ['done', 'Signed off', true],
-  ['absent', 'Absent', false], ['leave', 'On leave', false], ['off', 'Not working today', false],
-];
-const GROUPS_PAST = [['done', 'Worked', true], ['absent', 'Absent', false], ['leave', 'On leave', false], ['off', 'Not working that day', false]];
-const DOT = { working: 'working', break: 'break', idle: 'idle', no_signal: 'no_signal', not_started: 'late', upcoming: 'offline', done: 'offline', absent: 'late', leave: 'leave', off: 'offline' };
+// how each person stands, in the order the list shows them
+const ORDER = ['not_started', 'no_signal', 'idle', 'break', 'working', 'upcoming', 'done', 'absent', 'leave', 'off'];
+const LABEL = { working: 'Working', break: 'On a break', idle: 'Idle', no_signal: 'No signal', not_started: 'Not started', upcoming: 'Starts later', done: 'Signed off', absent: 'Absent', leave: 'On leave', off: 'Day off', away: 'Not tracking' };
+const RING = { working: 'var(--work)', break: 'var(--brk)', idle: 'var(--idle)', no_signal: 'var(--bad)', not_started: 'var(--late)', absent: 'var(--late)', away: 'var(--faint)', upcoming: 'var(--line)', done: 'var(--line)', leave: 'var(--leave)', off: 'var(--line)' };
+const FILTERS = [['all', 'Everyone'], ['working', 'Working'], ['break', 'On a break'], ['idle', 'Idle'], ['not_started', 'Not started']];
+const inFilter = (f, g) => f === 'all' || g === f || (f === 'idle' && (g === 'no_signal' || g === 'away')) || (f === 'not_started' && g === 'absent');
 function groupOf(m, isToday) {
   if (isToday && ['working', 'break', 'idle', 'no_signal'].includes(m.state)) return m.state;
   const a = m.attendance;
@@ -29,122 +55,292 @@ function groupOf(m, isToday) {
   if (a === 'leave' || a === 'holiday') return 'leave';
   return m.worked_secs > 0 ? 'done' : 'off';
 }
-const avatarOf = (m, cls = '') => html`<span class="avatar ${cls}" style="background:${avColor(m.user_id)}">${initials(m.name)}</span>`;
-// what the person is doing, in words
-function nowLine(m, g, isToday) {
-  const on = [m.project, m.task].filter(Boolean).join(' › ');
-  if (g === 'working') return html`<span class="num" data-since="${m.since}"></span>${on ? html` · <span class="on">${on}</span>` : ' · no project chosen'}`;
-  if (g === 'break') return html`${reasonLabel(m.reason)} · <span class="num" data-since="${m.since}"></span>`;
-  if (g === 'idle') return html`No keyboard or mouse for <span class="num" data-since="${m.since}"></span>`;
-  if (g === 'no_signal') return html`Nothing heard since ${tod(m.since, m.tz_offset_min ?? 0)}`;
-  if (g === 'done') return m.first_start ? html`Started ${tod(m.first_start, m.tz_offset_min ?? 0)}${m.late_by_min > 0 ? html` · <span class="late-t">${m.late_by_min} min late</span>` : ''}` : 'Worked';
-  return '';
+const avatarOf = (m, ring) => html`<span class="avatar sh-av" style="background:${avColor(m.user_id)};--ring:${ring}">${initials(m.name)}</span>`;
+const segAt = (segs, x) => { for (const [s, e, t] of segs) if (x >= s && x < e) return t; return null; };
+
+// what stays between refreshes: the moment picked on the chart, the filter, the open person, hidden cards
+const ui = { key: '', at: null, filter: 'all', sel: null, hidden: new Set() };
+let here = null;   // { root, data, q } of the manager page on screen, so a click can redraw it at once
+function redraw(focus) {
+  if (!here || !here.root.isConnected) return;
+  morph(here.root, teamPage.render(here.data, here.q).toString());
+  hydrateImages(here.root); tickClocks(here.root);
+  if (focus) { const el = here.root.querySelector(focus); if (el) el.focus({ preventScroll: true }); }
 }
-function shiftBar(win, nowRel, brk, ds) {
-  const [lo, hi] = win, span = Math.max(1, hi - lo), pos = (x) => Math.max(0, Math.min(100, ((x - lo) / span) * 100));
-  const step = span > 600 ? 120 : 60, ticks = [];
-  for (let t = Math.ceil((lo + ds) / step) * step - ds, i = 0; t <= hi; t += step, i++) { const x = pos(t); ticks.push(html`<span class="${x < 3 ? 'first' : x > 97 ? 'last' : ''}${i % 2 ? ' odd' : ''}" style="left:${x}%">${fmtMin((t + ds) % 1440).replace(':00', '')}</span>`); }
-  const inShift = nowRel != null && nowRel >= lo && nowRel <= hi;
-  return html`<div class="shl" role="img" aria-label="The shift, ${fmtMin((lo + ds) % 1440)} to ${fmtMin((hi + ds) % 1440)}">
-    <div class="shl-t">${nowRel != null ? html`<i class="shl-done" style="width:${nowRel >= hi ? 100 : pos(nowRel)}%"></i>` : ''}${brk ? html`<i class="shl-brk" style="left:${pos(brk[0])}%;width:${pos(brk[1]) - pos(brk[0])}%" title="Scheduled break"></i>` : ''}${inShift ? html`<b class="shl-now" style="left:${pos(nowRel)}%"></b>` : ''}</div>
-    <div class="shl-x">${ticks}</div></div>`;
+
+function model(d) {
+  const k = d.kpis, isToday = d.day === companyToday();
+  const ds = S.settings.day_start_min || 0, clock = clockOf(ds);
+  const off = (m) => (m.day_start_min || 0) - ds;
+  const P = d.members.map((m) => {
+    const o = off(m), segs = o ? m.segs.map(([s, e, t]) => [s + o, e + o, t]) : m.segs;
+    const r = ['leave', 'holiday', 'off'].includes(m.attendance) || (!isToday && m.attendance === 'upcoming') ? null : relRange(m.shift_start, m.shift_end, m.day_start_min || 0);
+    return { m, segs, plan: r ? [r[0] + o, r[1] + o] : null, g: groupOf(m, isToday) };
+  });
+  const shiftWin = relRange(S.settings.shift_start, S.settings.shift_end, ds);
+  const win = axisWin(P.map((p) => p.segs), shiftWin, ds);
+  const [lo, hi] = win, span = hi - lo, X = pct(lo, span);
+  const nowRel = isToday ? rel(minOfDayIn(S.settings.tz_offset_min || 0), ds) : null;
+  const nowIn = nowRel != null && nowRel >= lo && nowRel <= hi;
+  const end = !isToday ? hi : nowRel < lo ? lo : Math.min(hi, nowRel);   // the part of the axis that has happened
+  // ten minutes a step: how many people were working, on a break, idle, and planned to be in
+  const slots = [];
+  for (let a = lo; a < hi; a += 10) {
+    const mid = Math.min(a + 5, hi - 0.01), s = { a, w: 0, b: 0, id: 0, pl: 0, miss: 0, past: a < end };
+    for (const p of P) {
+      const t = segAt(p.segs, mid), planned = p.plan && mid >= p.plan[0] && mid < p.plan[1];
+      if (t === 'w') s.w++; else if (t === 'b') s.b++; else if (t === 'i' || t === 'o') s.id++;
+      if (planned) { s.pl++; if (!t) s.miss++; }
+    }
+    slots.push(s);
+  }
+  const longBreak = (() => { const sb = relRange(S.settings.break_start, S.settings.break_end); return Math.max(45, sb ? sb[1] - sb[0] + 15 : 0); })();
+  return { k, isToday, ds, clock, P, win, lo, hi, span, X, nowRel, nowIn, end, slots, longBreak };
+}
+
+// the chart: planned people as a pale area, with breaks and work drawn over it; a gap shows who is missing
+function staffChart(M) {
+  const { slots, X, end, hi } = M;
+  const past = slots.filter((s) => s.past), anyPlan = slots.some((s) => s.pl);
+  const top = Math.max(1, ...slots.map((s) => Math.max(s.pl, s.past ? s.w + s.b + s.id : 0)));
+  const ymax = top + Math.max(1, Math.round(top * 0.12)), Y = (v) => `${(100 - (100 * v) / ymax).toFixed(2)}%`;
+  const clip = (list, val, upto) => {
+    if (!list.length) return 'none';
+    const pts = [`${X(list[0].a)} 100%`];
+    for (const s of list) { const y = Y(val(s)); pts.push(`${X(s.a)} ${y}`, `${X(Math.min(s.a + 10, upto))} ${y}`); }
+    pts.push(`${X(upto)} 100%`);
+    return `polygon(${pts.join(', ')})`;
+  };
+  const grid = [...new Set([top, Math.round((top * 2) / 3), Math.round(top / 3)])].filter((v) => v > 0);
+  const atS = ui.at != null ? slots[ui.at] : null;
+  const leftWords = M.isToday && M.nowRel != null && M.nowRel < hi ? (M.nowRel < M.lo ? `Starts in ${dur((M.lo - M.nowRel) * 60)}` : `${dur((hi - M.nowRel) * 60)} to go`) : '';
+  return html`<div class="sh-plot" data-k="plot">
+    ${grid.map((v, i) => html`<span class="sh-gl" style="top:${Y(v)}" aria-hidden="true"><em>${i ? v : `${v} ${v === 1 ? 'person' : 'people'}`}</em></span>`)}
+    ${anyPlan ? html`<i class="sh-a plan" style="clip-path:${clip(slots, (s) => s.pl, hi)}" aria-hidden="true"></i>` : ''}
+    ${past.length ? html`<i class="sh-a idle" style="clip-path:${clip(past, (s) => s.w + s.b + s.id, end)}" aria-hidden="true"></i><i class="sh-a brk" style="clip-path:${clip(past, (s) => s.w + s.b, end)}" aria-hidden="true"></i><i class="sh-a work" style="clip-path:${clip(past, (s) => s.w, end)}" aria-hidden="true"></i>` : ''}
+    ${leftWords ? html`<span class="sh-togo" style="left:${X(Math.max(M.lo, M.nowRel ?? M.lo))}">${leftWords}</span>` : ''}
+    <div class="sh-slots">${slots.map((s, i) => html`<button type="button" class="sh-slot${ui.at === i ? ' on' : ''}" data-act="sh-at" data-i="${i}" ${s.past ? '' : 'disabled'} aria-label="${M.clock(s.a)}: ${s.past ? `${s.w} working, ${s.b} on a break${s.id ? `, ${s.id} idle` : ''}` : ''}${s.pl ? `${s.past ? ', ' : ''}${s.pl} planned` : ''}" aria-pressed="${ui.at === i}"></button>`)}</div>
+    ${M.nowIn ? html`<b class="sh-now" style="left:${X(M.nowRel)}" aria-hidden="true"></b>` : ''}
+    ${atS ? html`<b class="sh-scrub" style="left:${X(atS.a + 5)}" aria-hidden="true"></b>` : ''}
+  </div>`;
+}
+
+// what went differently tonight, as numbered markers along the axis and a list underneath
+function eventsOf(M) {
+  const ev = [];
+  for (const p of M.P) {
+    const m = p.m, f = first(m.name);
+    if (M.isToday && m.attendance === 'not_started' && p.plan && M.nowRel >= p.plan[0]) ev.push({ at: p.plan[0], c: 'late', who: m.user_id, short: `${f} hasn’t started`, label: `${m.name} was due at ${M.clock(p.plan[0])} and hasn’t started` });
+    if (m.attendance === 'absent' && p.plan) ev.push({ at: p.plan[0], c: 'late', who: m.user_id, short: `${f} was absent`, label: `${m.name} was due at ${M.clock(p.plan[0])} and didn’t work` });
+    if (m.late_by_min > 0 && p.segs.length) ev.push({ at: p.segs[0][0], c: 'brk', who: m.user_id, short: `${f} started ${dur(m.late_by_min * 60)} late`, label: `${m.name} started at ${M.clock(p.segs[0][0])}, ${dur(m.late_by_min * 60)} late` });
+    for (const [s, e, t] of p.segs) {
+      const len = Math.round(e - s);
+      if (t === 'i' && len >= 15) ev.push({ at: s, c: 'idle', who: m.user_id, short: `${f} idle for ${dur(len * 60)}`, label: `${m.name} was idle from ${M.clock(s)} for ${dur(len * 60)}` });
+      if (t === 'b' && len >= M.longBreak) ev.push({ at: s, c: 'brk', who: m.user_id, short: `${f}’s break ran ${dur(len * 60)}`, label: `${m.name}’s break from ${M.clock(s)} lasted ${dur(len * 60)}` });
+    }
+  }
+  // several people missing make one marker, not a row of them
+  const miss = ev.filter((e) => e.c === 'late' && /hasn’t started|was absent/.test(e.short));
+  if (miss.length > 1) {
+    const at = Math.min(...miss.map((e) => e.at)), names = miss.map((e) => first(M.P.find((p) => p.m.user_id === e.who).m.name));
+    ev.splice(0, ev.length, ...ev.filter((e) => !miss.includes(e)), { at, c: 'late', who: miss[0].who, short: `${plural(miss.length, 'person', 'people')} ${M.isToday ? 'didn’t start' : 'absent'}`, label: `${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''} ${M.isToday ? 'didn’t start' : 'were absent'}`, filter: 'not_started' });
+  }
+  const list = ev.filter((e) => e.at >= M.lo && e.at <= M.hi).sort((a, b) => a.at - b.at).slice(-8);
+  // a marker never sits on the one before it: each starts at least a marker's width further right
+  list.forEach((e, i) => { e.n = i + 1; e.left = i ? `max(calc(${list[i - 1].left} + 24px), ${M.X(e.at)})` : `max(11px, ${M.X(e.at)})`; });
+  return list;
+}
+
+// the box beside the chart: the moment being looked at, in numbers
+function readout(M) {
+  const s = ui.at != null ? M.slots[ui.at] : null;
+  if (s) {
+    return html`<div class="sh-read at" aria-live="polite"><span class="sh-rw">At ${M.clock(s.a)}</span><b>${s.w} working</b>
+      <ul><li><i class="sw s-break"></i>On a break<b>${s.b}</b></li><li><i class="sw s-idle"></i>Idle<b>${s.id}</b></li>${s.pl ? html`<li><i class="sw s-late"></i>Planned, not there<b>${s.miss}</b></li>` : ''}</ul>
+      <button type="button" class="btn sm" data-act="sh-at" data-i="${ui.at}">${M.isToday ? 'Back to now' : 'Clear'}</button></div>`;
+  }
+  const { k } = M, g = (x) => M.P.filter((p) => p.g === x).length;
+  if (M.isToday) {
+    return html`<div class="sh-read" aria-live="polite"><span class="sh-rw live"><i></i>Right now, ${M.clock(M.nowRel)}</span><b>${k.working} working</b>
+      <ul><li><i class="sw s-break"></i>On a break<b>${k.on_break}</b></li><li><i class="sw s-idle"></i>Idle or no signal<b>${k.idle + k.no_signal}</b></li><li><i class="sw s-late"></i>${g('absent') ? 'Absent or not started' : 'Not started'}<b>${g('not_started') + g('absent')}</b></li></ul></div>`;
+  }
+  const peak = M.slots.reduce((b, s) => (s.w > (b ? b.w : -1) ? s : b), null);
+  return html`<div class="sh-read" aria-live="polite"><span class="sh-rw">${peak && peak.w ? `Busiest moment, ${M.clock(peak.a)}` : 'That day'}</span><b>${peak && peak.w ? `${peak.w} working` : 'Nobody worked'}</b>
+    <ul><li><i class="sw s-working"></i>Worked<b>${g('done')}</b></li><li><i class="sw s-late"></i>Absent<b>${g('absent')}</b></li><li><i class="sw s-leave"></i>On leave<b>${g('leave')}</b></li></ul></div>`;
+}
+
+// everything that wants a decision from the manager, oldest first, each with the action right on it
+function needsOf(M, d) {
+  const out = [], { k } = M;
+  if (M.isToday) {
+    for (const p of M.P) {
+      const m = p.m, mins = (iso) => Math.round((nowMs() - Date.parse(iso)) / 60000);
+      const base = { id: m.user_id, who: m.name, msg: m.user_id !== S.me.id };
+      if (m.state === 'no_signal') out.push({ ...base, key: `ns${m.user_id}`, tone: 'bad', kind: 'No signal', when: m.last_seen_at ? relTime(m.last_seen_at) : '', text: 'has a running timer, but the app hasn’t been heard from. It may be closed or offline.', t: m.last_seen_at || m.since });
+      else if (m.attendance === 'not_started' && p.plan && M.nowRel >= p.plan[0]) out.push({ ...base, key: `nst${m.user_id}`, tone: 'late', kind: 'Hasn’t started', when: `due ${M.clock(p.plan[0])}`, text: `was due ${dur((M.nowRel - p.plan[0]) * 60)} ago and hasn’t started the timer.`, t: p.plan[0] });
+      else if (m.state === 'idle') out.push({ ...base, key: `id${m.user_id}`, tone: 'idle', kind: 'Idle', when: `${mins(m.since)} min`, text: `has been idle since ${tod(m.since, m.tz_offset_min ?? 0)} with the timer running.`, t: m.since });
+      else if (m.state === 'break' && mins(m.since) > M.longBreak) out.push({ ...base, key: `lb${m.user_id}`, tone: 'brk', kind: 'Long break', when: `${mins(m.since)} min`, text: `is on a ${reasonLabel(m.reason).toLowerCase()} break, over ${M.longBreak} minutes now.`, t: m.since });
+    }
+  }
+  const seen = new Set(out.map((n) => n.id));
+  const attn = (Array.isArray(d.attention) ? d.attention : []).filter((a) => !seen.has(a.id));
+  // the same reason for three or more people is one card
+  const byLabel = new Map();
+  for (const a of attn) { const l = a.label.split(':')[0]; byLabel.set(l, [...(byLabel.get(l) || []), a]); }
+  for (const [l, list] of byLabel) {
+    if (list.length >= 3) out.push({ key: `atg${l}`, tone: list.some((a) => a.level === 'red') ? 'bad' : 'brk', kind: 'Worth a look', when: '', who: plural(list.length, 'person', 'people'), text: `${l.toLowerCase()}: ${list.slice(0, 4).map((a) => first(a.name)).join(', ')}${list.length > 4 ? ` and ${list.length - 4} more` : ''}.`, href: `#/attendance`, go: 'See attendance' });
+    else for (const a of list) out.push({ key: `at${a.id}`, tone: a.level === 'red' ? 'bad' : 'brk', kind: 'Worth a look', when: '', who: a.name, text: a.label + (a.more ? ` and ${a.more} more` : ''), href: `#/timeline?user=${a.id}&day=${d.day}`, go: 'Open their day', id: a.id });
+  }
+  if (k.pending_timeoff) out.push({ key: 'timeoff', tone: 'info', kind: 'Time off', when: '', who: plural(k.pending_timeoff, 'request'), text: 'waiting for your decision.', href: '#/timeoff', go: 'Review' });
+  if (k.pending_requests) out.push({ key: 'requests', tone: 'info', kind: 'Missing time', when: '', who: plural(k.pending_requests, 'request'), text: 'to add time waiting for your decision.', href: '#/requests', go: 'Review' });
+  return out.filter((n) => !ui.hidden.has(`${d.day}:${n.key}`));
+}
+const needCard = (n, day) => html`<article class="sh-need t-${n.tone}" data-k="n${n.key}">
+  <header><span><i></i>${n.kind}</span>${n.when ? html`<small>${n.when}</small>` : ''}<button type="button" class="sh-hide" data-act="sh-hide" data-k="${day}:${n.key}" aria-label="Hide this" title="Hide this">${icon('x')}</button></header>
+  <p><b>${n.who}</b> ${n.text}</p>
+  <div class="sh-need-a">${n.href ? html`<a class="btn sm primary" href="${n.href}">${n.go}</a>` : n.msg ? html`<button type="button" class="btn sm primary" data-act="ci-reply" data-id="${n.id}">Message ${first(n.who)}</button>` : ''}
+    ${n.id && !n.href ? html`<button type="button" class="btn sm" data-act="sh-person" data-id="${n.id}">See their shift</button>` : ''}</div></article>`;
+
+// one person's shift, opened from their row, a marker or a card
+function drawer(M, d) {
+  const p = M.P.find((x) => x.m.user_id === ui.sel);
+  if (!p) return '';
+  const m = p.m, f = first(m.name), tz = m.tz_offset_min ?? 0;
+  const brk = p.segs.filter((s) => s[2] === 'b').reduce((a, [x, y]) => a + y - x, 0);
+  let story;
+  if (p.g === 'leave') story = `${f} is on leave ${M.isToday ? 'today' : 'that day'}.`;
+  else if (p.g === 'off') story = `${f} wasn’t planned to work ${M.isToday ? 'today' : 'that day'}.`;
+  else if (!p.segs.length) story = p.plan ? `${f} was due at ${M.clock(p.plan[0])} and ${M.isToday ? 'hasn’t started yet' : 'didn’t work'}. Nothing tracked, no screenshots.` : `Nothing tracked ${M.isToday ? 'yet' : ''}.`;
+  else {
+    const now = M.isToday ? { working: `Working${m.task || m.project ? ` on ${m.task || m.project}` : ''} right now.`, break: 'On a break right now.', idle: 'Idle right now, with the timer still running.', no_signal: 'The app hasn’t been heard from for a while.' }[m.state] || 'Signed off for now.' : '';
+    story = `${f} started at ${M.clock(p.segs[0][0])}${m.late_by_min > 0 ? `, ${dur(m.late_by_min * 60)} late` : p.plan ? ', on time' : ''}. ${now}`;
+  }
+  const shot = (d.recent_shots || []).find((s) => s.user_id === m.user_id);
+  return html`<div class="sh-dwrap" data-k="dwrap"><div class="sh-scrim" data-act="sh-close"></div>
+  <aside class="sh-drawer" role="dialog" aria-modal="true" aria-labelledby="sh-dn" tabindex="-1" data-k="drawer">
+    <header>${avatarOf(m, RING[p.g])}<span class="sh-dh"><b id="sh-dn">${m.name}</b><small>${[m.title, m.team].filter(Boolean).join(' · ') || 'No team'}</small></span>
+      <button type="button" class="sh-x" data-act="sh-close" aria-label="Close">${icon('x')}</button></header>
+    <p class="sh-st"><span class="sh-pill g-${p.g}"><i></i>${LABEL[p.g]}</span></p>
+    <p class="sh-story">${story}</p>
+    <div class="sh-drib">${ribbon(p.segs, M.win, { large: true, nowMin: M.nowIn ? M.nowRel : null, shift: p.plan, ds: M.ds })}<div class="sh-ticks">${axisTicks(M.win, M.ds, null)}</div></div>
+    <dl class="sh-facts"><div><dt>Worked</dt><dd>${dur(m.worked_secs)}</dd></div><div><dt>Activity</dt><dd>${pctText(m.activity_pct)}</dd></div>
+      <div><dt>Breaks</dt><dd>${brk ? dur(brk * 60) : 'None'}</dd></div><div><dt>Started</dt><dd>${m.first_start ? tod(m.first_start, tz) : '–'}</dd></div></dl>
+    ${shot ? html`<a class="sh-dshot" href="#/screenshots?user=${m.user_id}&day=${d.day}">${shot.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}Private window</span>` : html`<img data-shot="${shot.id}" alt="Latest screenshot by ${m.name}" decoding="async">`}<small>Latest screenshot, ${relTime(shot.taken_at)}</small></a>` : ''}
+    <footer>${M.isToday && m.user_id !== S.me.id ? html`<button type="button" class="btn primary" data-act="ci-reply" data-id="${m.user_id}">Message ${f}</button>` : ''}<a class="btn" href="#/timeline?user=${m.user_id}&day=${d.day}">Their full day</a></footer>
+  </aside></div>`;
 }
 
 export const teamPage = {
-  title: 'Dashboard',
+  title: 'Team activity',
   async load(q) {
     const [d, teams, idle, boost] = await Promise.all([get(`/api/dashboard/team${qs({ day: q.get('day'), team_id: q.get('team') })}`), get('/api/teams'), S.me.role === 'owner' || (S.me.role === 'manager' && S.settings.idle_tell_lead) ? get('/api/idle/board').catch(() => null) : null,
       S.me.role === 'owner' && !q.get('day') ? get('/api/boost').catch(() => null) : null]);
     S.teams = teams;
     return { ...d, idle, boost };
   },
+  after(root, data, q) { here = { root, data, q }; },
   render(d, q) {
-    const k = d.kpis, today = companyToday(), isToday = d.day === today;
-    // one time axis for everyone, from the company's work day; each person's segments are moved onto it
-    const ds = S.settings.day_start_min || 0;
-    const onAxis = (m) => { const off = (m.day_start_min || 0) - ds; return off ? m.segs.map(([s, e, t]) => [s + off, e + off, t]) : m.segs; };
-    const win = windowFor(d.members.map(onAxis), relRange(S.settings.shift_start, S.settings.shift_end, ds) || undefined);
-    const shiftWin = relRange(S.settings.shift_start, S.settings.shift_end, ds) || win;   // equals win when no shift is set
-    const nowMsg = [];
-    // a break is "long" after 45 minutes, or 15 minutes past the scheduled break if that is longer
-    const sb = relRange(S.settings.break_start, S.settings.break_end);
-    const longBreak = Math.max(45, sb ? sb[1] - sb[0] + 15 : 0);
-    for (const m of d.members) {
-      const mins = m.last_seen_at ? Math.round((nowMs() - Date.parse(m.last_seen_at)) / 60000) : null;
-      if (isToday && m.state === 'no_signal') nowMsg.push({ k: `n${m.user_id}`, tone: 'bad', text: html`<b>${m.name}</b>: timer is running but nothing has been heard for ${mins == null ? 'a while' : mins + ' min'}. The app may be closed or offline.` });
-      else if (isToday && m.attendance === 'not_started') nowMsg.push({ k: `n${m.user_id}`, tone: 'late', text: html`<b>${m.name}</b> hasn't started the timer yet.` });
-      else if (isToday && m.state === 'idle') nowMsg.push({ k: `n${m.user_id}`, tone: 'idle', text: html`<b>${m.name}</b> has been idle since ${tod(m.since, m.tz_offset_min)} with the timer running.` });
-      else if (isToday && m.state === 'break' && nowMs() - Date.parse(m.since) > longBreak * 60000) nowMsg.push({ k: `n${m.user_id}`, tone: 'break', text: html`<b>${m.name}</b> has been on a ${reasonLabel(m.reason).toLowerCase()} break for over ${Math.round((nowMs() - Date.parse(m.since)) / 60000)} min.` });
-      else if (m.late_by_min > 0) nowMsg.push({ k: `n${m.user_id}`, tone: 'late', text: html`<b>${m.name}</b> started ${m.late_by_min} min late.` });
-    }
-    const groups = (isToday ? GROUPS_TODAY : GROUPS_PAST).map(([g, label, full]) => [g, label, full, d.members.filter((m) => groupOf(m, isToday) === g)]);
-    const anyFull = groups.some(([, , full, list]) => full && list.length);
-    // the roster in a big company: find a person, and each lane shows 25 until asked for more
-    const lanes = groups.map(([g, label, full, list]) => [g, label, full, findPeople(list, q)]);
+    const key = `${d.day}|${q.get('team') || ''}`;
+    if (ui.key !== key) { ui.key = key; ui.at = null; ui.sel = null; }
+    const M = model(d), { k, isToday, P, X } = M;
+    if (ui.at != null && !(M.slots[ui.at] && M.slots[ui.at].past)) ui.at = null;
+    const n = P.length, g = (x) => P.filter((p) => p.g === x).length;
+    // the headline, and the sentence under it
+    const inShift = P.filter((p) => p.plan && (!isToday || M.nowRel >= p.plan[0])).length || n;
+    const plannedSoFar = P.reduce((a, p) => a + (p.plan ? Math.max(0, Math.min(p.plan[1], M.end) - p.plan[0]) : 0), 0);
+    const ofPlan = plannedSoFar ? Math.round((100 * k.worked_secs) / 60 / plannedSoFar) : null;
+    let big, say;
+    if (!isToday) { big = `${g('done')} of ${n} worked`; say = `${dur(k.worked_secs)} worked${ofPlan != null ? `, ${ofPlan}% of what was planned` : ''}.`; }
+    else if (!n) { big = 'Nobody here yet'; say = 'Add people on the People page and their day shows here.'; }
+    else if (M.nowRel < M.lo) { big = `Starts at ${short(M.clock(M.lo))}`; say = `In ${dur((M.lo - M.nowRel) * 60)}. ${k.working ? `${plural(k.working, 'person is', 'people are')} already working.` : ''}`; }
+    else if (M.nowRel >= M.hi) { big = k.working ? `${k.working} still working` : `${g('done')} of ${n} worked`; say = `The shift ended at ${short(M.clock(M.hi))}. ${dur(k.worked_secs)} worked${ofPlan != null ? `, ${ofPlan}% of what was planned` : ''}.`; }
+    else { big = `${k.working} of ${inShift} working`; say = `${dur((M.hi - M.nowRel) * 60)} left. ${dur(k.worked_secs)} worked so far${ofPlan != null ? `, ${ofPlan}% of what was planned by now` : ''}.`; }
+    const started = P.filter((p) => p.m.first_start), late = P.filter((p) => p.m.late_by_min > 0), missing = P.filter((p) => p.g === 'not_started' || p.g === 'absent');
+    const lateWords = [...late.map((p) => `${first(p.m.name)} late`), ...missing.map((p) => `${first(p.m.name)} ${isToday ? 'missing' : 'absent'}`)];
+    const tiles = [
+      { l: isToday ? 'Worked so far' : 'Worked', v: dur(k.worked_secs), f: ofPlan != null ? `${ofPlan}% of plan` : `${plural(started.length, 'person', 'people')}`, t: ofPlan == null ? '' : ofPlan >= 90 ? 'good' : ofPlan >= 70 ? 'warn' : 'bad' },
+      { l: 'Started on time', v: `${started.length - late.length} of ${started.length + missing.length}`, f: lateWords.length ? (lateWords.length > 2 ? `${lateWords.slice(0, 2).join(', ')} +${lateWords.length - 2}` : lateWords.join(', ')) : started.length ? 'Everyone on time' : 'Nobody started yet', t: lateWords.length ? 'bad' : started.length ? 'good' : '' },
+      { l: 'Activity', v: pctText(k.activity_pct), f: 'Keyboard and mouse', t: k.activity_pct == null ? '' : k.activity_pct < 35 ? 'bad' : k.activity_pct < 50 ? 'warn' : '' },
+    ];
+    const ev = eventsOf(M);
+    // the people, sorted by who needs a look first; at a picked moment, by what they were doing then
+    const atS = ui.at != null ? M.slots[ui.at] : null;
+    const stAt = (p) => {
+      if (!atS) return p.g;
+      const t = segAt(p.segs, atS.a + 5);
+      if (t === 'w') return 'working'; if (t === 'b') return 'break'; if (t === 'i' || t === 'o') return 'idle';
+      if (p.plan && atS.a + 5 >= p.plan[0] && atS.a + 5 < p.plan[1]) return p.segs.some((s) => s[0] < atS.a) ? 'away' : 'not_started';
+      return p.g === 'leave' || p.g === 'off' ? p.g : p.plan && atS.a + 5 < p.plan[0] ? 'upcoming' : 'away';
+    };
+    const rowsAll = P.map((p) => ({ p, st: stAt(p) }));
+    const tracked = rowsAll.filter((r) => !['leave', 'off'].includes(r.p.g) || r.p.segs.length);
+    const rest = rowsAll.filter((r) => !tracked.includes(r));
+    const counts = Object.fromEntries(FILTERS.map(([f]) => [f, tracked.filter((r) => inFilter(f, r.st)).length]));
+    if (ui.filter !== 'all' && !counts[ui.filter]) ui.filter = 'all';
+    const shown = findPeople(tracked.filter((r) => inFilter(ui.filter, r.st)).sort((a, b) => ORDER.indexOf(a.st === 'away' ? 'done' : a.st) - ORDER.indexOf(b.st === 'away' ? 'done' : b.st) || a.p.m.name.localeCompare(b.p.m.name)), q, (r) => r.p.m.name);
     const cap = Math.max(LIST_PAGE, Number(q.get('n')) || LIST_PAGE);
-    const laneMore = (list, max) => (list.length > max ? html`<tr class="lane-more"><td colspan="8"><span class="muted small">Showing ${max} of ${list.length}</span><button class="btn sm" type="button" data-act="q" ${raw(qAttr('n', String(cap + LIST_PAGE)))}>Show more</button></td></tr>` : '');
-    const count = (g) => (groups.find((x) => x[0] === g) || [0, 0, 0, []])[3].length;
-    const n = d.members.length, sbr = relRange(S.settings.break_start, S.settings.break_end, ds);
-    const nowRel = rel(minOfDayIn(S.settings.tz_offset_min || 0), ds);
-    const sh = (m) => fmtMin((m + ds) % 1440);
-    const inMin = (x) => dur(Math.max(0, x) * 60);
-    let headline, subline;
-    if (!isToday) {
-      headline = `${count('done')} of ${n} worked`;
-      subline = `${dur(k.worked_secs)} tracked by the team`;
-    } else {
-      headline = n ? `${count('working')} of ${n} working now` : 'Nobody here yet';
-      if (shiftWin && shiftWin !== win && nowRel < shiftWin[0]) subline = `Shift starts at ${sh(shiftWin[0])}, in ${inMin(shiftWin[0] - nowRel)}`;
-      else if (shiftWin && shiftWin !== win && nowRel <= shiftWin[1]) subline = `Shift ends at ${sh(shiftWin[1])}, in ${inMin(shiftWin[1] - nowRel)}`;
-      else if (shiftWin && shiftWin !== win) subline = `Shift ended at ${sh(shiftWin[1])} · ${dur(k.worked_secs)} tracked`;
-      else subline = `${dur(k.worked_secs)} tracked today`;
-    }
-    // the owner's bento already has "Needs attention now"; the panel lower down would say it twice
-    const dupAttn = S.me.role === 'owner' && Array.isArray(d.attention);
+    const line = (r) => {
+      const m = r.p.m;
+      if (atS) return `${LABEL[r.st]} at ${M.clock(atS.a)}`;
+      const on = [m.project, m.task].filter(Boolean).join(' › ');
+      if (r.st === 'working') return html`<span class="num" data-since="${m.since}"></span> · ${on || 'No project chosen'}`;
+      if (r.st === 'break') return html`${reasonLabel(m.reason)} break · <span class="num" data-since="${m.since}"></span>`;
+      if (r.st === 'idle') return html`Idle · <span class="num" data-since="${m.since}"></span>`;
+      if (r.st === 'no_signal') return `Not heard from since ${tod(m.last_seen_at || m.since, m.tz_offset_min ?? 0)}`;
+      if (r.st === 'not_started') return r.p.plan ? `Due ${M.clock(r.p.plan[0])}, not started` : 'Not started';
+      if (r.st === 'upcoming') return r.p.plan ? `Starts at ${M.clock(r.p.plan[0])}` : 'Starts later';
+      if (r.st === 'absent') return 'Absent';
+      return m.first_start ? `Started ${tod(m.first_start, m.tz_offset_min ?? 0)}${m.late_by_min > 0 ? `, ${dur(m.late_by_min * 60)} late` : ''}` : LABEL[r.st];
+    };
+    const needs = needsOf(M, d);
+    const week = d.trend || [], wmax = Math.max(1, ...week.map((t) => t.worked_secs));
+    const title = isToday ? (M.lo >= 14 * 60 - (S.settings.day_start_min || 0) && M.hi > 1440 - (S.settings.day_start_min || 0) ? 'Tonight’s shift' : 'Today’s shift') : `The shift on ${dayShort(d.day)}`;
     return html`
-      <div class="page-h"><div><h1>Team activity</h1><p class="sub">${dayLong(d.day)}${isToday ? ' · live' : ''} · ${plural(k.members, 'person', 'people')}</p></div>
-        <div class="tools">${S.me.fun_mode && isToday ? html`<a class="btn gm-go" href="#/">Back to god mode</a>` : ''}${teamSelect(q.get('team'))}${dayNav(d.day, today)}${boostTop(d, isToday)}</div>
-        <div class="hero hero-team">
-          <div class="ht-top">
-            <div class="ht-say"><b>${headline}</b><span>${subline}</span></div>
-            ${isToday && shiftWin && shiftWin !== win ? shiftBar(shiftWin, nowRel, sbr, ds) : ''}
-          </div>
-          <div class="ht-groups">${groups.filter(([g, , , list]) => list.length || g === (isToday ? 'working' : 'done')).map(([g, label, , list]) => html`
-            <button type="button" class="ht-g g-${g}" data-k="g${g}" data-act="lane" data-id="${g}" ${list.length ? '' : 'disabled'}>
-              <span class="ht-n"><i class="sw s-${DOT[g]}"></i><b class="num">${list.length}</b></span><span class="ht-l">${label}</span>
-              <span class="stack" aria-hidden="true">${list.slice(0, list.length > 4 ? 3 : 4).map((m) => avatarOf(m))}${list.length > 4 ? html`<span class="avatar more">+${list.length - 3}</span>` : ''}</span></button>`)}</div>
-        </div></div>
-      ${k.pending_timeoff ? html`<div class="banner info"><span><b>${plural(k.pending_timeoff, 'time-off request')}</b> waiting for a decision.</span><a class="btn sm" href="#/timeoff">Review</a></div>` : ''}
-      ${k.pending_requests ? html`<div class="banner info"><span><b>${plural(k.pending_requests, 'request')}</b> to add missing time waiting for a decision.</span><a class="btn sm" href="#/requests">Review</a></div>` : ''}
-      ${isToday && d.idle ? nudgeBoard(d.idle) : ''}
-      ${dashBento(k, d, isToday, shiftWin, d.members.map(onAxis), nowRel)}
-      <section class="panel flush roster"><header class="ro-h"><div class="ro-t"><h2>Everyone</h2><span class="ro-sub">${plural(d.members.length, 'person', 'people')}, grouped by what they’re doing${isToday ? ' now' : ''}. Open anyone for their day.</span></div>
-        <div class="ro-tools">${d.members.length > 8 ? findBox(q) : ''}<div class="ro-key" role="note" aria-label="What the bar colours mean"><span><i class="sw s-working"></i>Working</span><span><i class="sw s-break"></i>Break</span><span><i class="sw s-idle"></i>Idle</span></div></div></header>
-        <div class="body">${d.members.length && !lanes.some(([, , , l]) => l.length) ? noMatch(q) : d.members.length ? html`<div class="tbl-wrap"><table class="t">${anyFull ? html`<thead><tr><th>Person</th><th class="th-rib" style="min-width:230px"><span class="sr">${isToday ? 'Today' : 'That day'}, by hour</span>${ribbonAxis(win, { maxLabels: 5, ds })}</th><th>Started</th><th class="r">Worked</th><th class="r">Breaks</th><th class="r">Activity</th><th>This week</th><th class="r">Last screenshot</th></tr></thead>` : ''}
-          ${lanes.filter(([, , , list]) => list.length).map(([g, label, full, list]) => html`<tbody class="lane" id="lane-${g}" data-k="l${g}">
-            <tr class="lane-h"><th colspan="8"><i class="sw s-${DOT[g]}"></i>${label}<span class="lane-c num">${list.length}</span></th></tr>
-            ${full ? list.slice(0, cap).map((m) => {
-              const wk = m.week_target_secs ? Math.round((100 * m.week_secs) / m.week_target_secs) : 0;
-              const nm = m.attendance && isToday ? rel(minOfDayIn(m.tz_offset_min), ds) : null;
-              return html`<tr class="link" data-k="m${m.user_id}" data-act="go" data-href="#/timeline?user=${m.user_id}&day=${d.day}" tabindex="0">
-                <td class="nm"><span class="who-cell">${avatarOf(m, 'st-' + DOT[g])}<span class="pc"><b>${m.name}${zoneBadge(m)}</b><span class="small muted">${nowLine(m, g, isToday)}</span></span></span></td>
-                <td>${ribbon(onAxis(m), win, { nowMin: nm, ds })}</td>
-                <td class="nowrap">${m.first_start ? html`<b class="num">${tod(m.first_start, m.tz_offset_min)}</b><br><span class="small ${m.late_by_min ? 'late-t' : 'muted'}">${m.late_by_min ? `${dur(m.late_by_min * 60)} late` : 'On time'}</span>` : html`<span class="faint">–</span>`}</td>
-                <td class="r num"><b>${dur(m.worked_secs)}</b></td>
-                <td class="r num">${m.break_count ? html`${m.break_count} · ${dur(m.break_secs)}` : html`<span class="faint">None</span>`}${m.idle_secs ? html`<br><span class="small muted">${dur(m.idle_secs)} idle</span>` : ''}</td>
-                <td class="r">${m.activity_pct == null ? html`<span class="faint">–</span>` : html`<span class="pct">${meter(m.activity_pct, toneFor(m.activity_pct, 35, 50))}<span class="num">${m.activity_pct}%</span></span>`}</td>
-                <td style="min-width:150px"><span class="num small">${dur(m.week_secs)} <span class="muted">of ${hoursText(m.week_target_secs)}</span></span>${meter(wk)}</td>
-                <td class="r muted small num">${m.last_shot_at ? relTime(m.last_shot_at) : html`<span class="faint">None</span>`}</td></tr>`;
-            }) : html`<tr class="lane-chips"><td colspan="8"><div class="pgrid2">${sortLane(list, g).slice(0, cap).map((m) => personTile(m, g, d.day, isToday))}</div></td></tr>`}
-            ${laneMore(list, cap)}
-          </tbody>`)}</table></div>
-` : empty('Nobody to show yet', html`Add people on the <a href="#/people">People</a> page.`)}</div></section>
-      <div class="cols${dupAttn ? ' cols-one' : ''}">
-        <section class="panel"><header><h2>Last 7 days</h2><span class="muted small">Team hours worked</span></header><div class="body">
-          ${bars(d.trend.map((t) => ({ label: t.day === d.day ? 'Today' : dayShort(t.day).split(',')[0], sub: t.attendance_rate == null ? '' : t.attendance_rate + '% in', value: t.worked_secs, today: t.day === d.day, title: dayLong(t.day) })), { fmt: hoursText })}</div></section>
-        ${dupAttn ? '' : html`<section class="panel"><header><h2>Needs attention</h2></header><div class="body">
-          ${nowMsg.length ? html`<ul class="steps" style="list-style:none;margin:0;padding:0">${nowMsg.slice(0, 8).map((n) => html`<li data-k="${n.k}" style="display:flex;gap:10px;align-items:flex-start"><i class="sw s-${n.tone === 'bad' ? 'no_signal' : n.tone === 'late' ? 'late' : n.tone}" style="margin-top:6px"></i><span>${n.text}</span></li>`)}</ul>` : html`<p class="muted">Nothing needs attention right now.</p>`}</div></section>`}
-      </div>`;
+      <div class="page-h sh-page-h"><div><h1>${title}</h1><p class="sub">${isToday ? html`<i class="sh-live" aria-hidden="true"></i>Live · ` : ''}${dayLong(d.day)} · ${plural(n, 'person', 'people')}</p></div>
+        <div class="tools">${S.me.fun_mode && isToday ? html`<a class="btn gm-go" href="#/">Back to god mode</a>` : ''}${teamSelect(q.get('team'))}${dayNav(d.day, companyToday())}${boostTop(d, isToday)}</div></div>
+      <div class="sh-grid" data-k="shgrid">
+        <div class="sh-main">
+          <section class="panel sh-hero" data-k="hero" aria-label="The shift so far">
+            <div class="sh-top"><div class="sh-say"><b class="sh-big">${big}</b><span>${say}</span></div>
+              <div class="sh-tiles">${tiles.map((t) => html`<div class="sh-tile ${t.t}"><span>${t.l}</span><b class="num">${t.v}</b><small>${t.f}</small></div>`)}</div></div>
+            ${n ? html`<div class="sh-chartrow">
+              ${readout(M)}
+              <div class="sh-chart"><div class="sh-ch"><h2>People working through the shift</h2>
+                <span class="sh-key"><span><i class="k-work"></i>Working</span><span><i class="k-brk"></i>On a break</span><span><i class="k-idle"></i>Idle</span>${M.slots.some((s) => s.pl) ? html`<span><i class="k-plan"></i>Planned, not there</span>` : ''}</span></div>
+                ${staffChart(M)}
+                <div class="sh-lane" data-k="lane">${ev.map((e) => html`<button type="button" class="sh-pin c-${e.c}" style="left:min(calc(100% - 11px), ${e.left})" ${raw(e.filter ? `data-act="sh-f" data-f="${e.filter}"` : `data-act="sh-person" data-id="${e.who}"`)} aria-label="${e.n}. ${e.label}" title="${e.label}">${e.n}</button>`)}</div>
+                <div class="sh-ticks">${axisTicks(M.win, M.ds, M.nowIn ? M.nowRel : null)}${M.nowIn ? nowTag(X(M.nowRel)) : ''}</div>
+              </div></div>
+            <div class="sh-evs"><span class="sh-hint">Click the chart to see any moment.</span>
+              ${ev.length ? html`<ul aria-label="What happened">${ev.map((e) => html`<li><button type="button" ${raw(e.filter ? `data-act="sh-f" data-f="${e.filter}"` : `data-act="sh-person" data-id="${e.who}"`)} title="${e.label}"><i class="c-${e.c}">${e.n}</i>${e.short}</button></li>`)}</ul>` : html`<span class="sh-calm">${icon('check')}Nothing unusual ${isToday ? 'so far' : 'that day'}.</span>`}</div>` : ''}
+          </section>
+          ${isToday && d.idle ? nudgeBoard(d.idle) : ''}
+          <section class="panel sh-people" data-k="people" aria-labelledby="sh-ph">
+            <header class="sh-ph"><h2 id="sh-ph">${atS ? `Everyone at ${M.clock(atS.a)}` : isToday ? 'Everyone, right now' : 'Everyone'}</h2>
+              <div class="sh-fl" role="group" aria-label="Show">${FILTERS.filter(([f]) => f === 'all' || f === 'working' || counts[f]).map(([f, l]) => html`<button type="button" class="sh-chip${ui.filter === f ? ' on' : ''}" data-act="sh-f" data-f="${f}" aria-pressed="${ui.filter === f}">${l}<span>${counts[f]}</span></button>`)}</div>
+              ${tracked.length > 8 ? findBox(q) : ''}</header>
+            ${!n ? empty('Nobody to show yet', html`Add people on the <a href="#/people">People</a> page.`) : !shown.length ? (q.get('find') ? noMatch(q) : html`<p class="sh-none">Nobody ${ui.filter === 'all' ? 'tracked' : LABEL[ui.filter].toLowerCase()} ${atS ? 'then' : isToday ? 'right now' : 'that day'}.</p>`) : html`
+            <div class="sh-axrow" aria-hidden="true"><span></span><span class="sh-ticks">${axisTicks(M.win, M.ds, M.nowIn ? M.nowRel : null)}${M.nowIn ? nowTag(X(M.nowRel)) : ''}</span><span></span></div>
+            <div class="sh-rows" role="list">${shown.slice(0, cap).map((r) => { const m = r.p.m; return html`<div class="sh-row" role="listitem" data-k="m${m.user_id}">
+              <button type="button" class="sh-rowb" data-act="sh-person" data-id="${m.user_id}" aria-label="${m.name}, ${LABEL[r.st]}. Open their shift"></button>
+              <span class="sh-who">${avatarOf(m, RING[r.st])}<span class="sh-nm"><b>${m.name}${zoneBadge(m)}</b><small class="st-${r.st}">${line(r)}</small></span></span>
+              <span class="sh-rb">${ribbon(r.p.segs, M.win, { nowMin: M.nowIn ? M.nowRel : null, shift: r.p.plan, ds: M.ds })}${atS ? html`<b class="sh-scrub" style="left:${X(atS.a + 5)}"></b>` : ''}</span>
+              <span class="sh-num"><b class="num">${dur(m.worked_secs)}</b><small class="${m.activity_pct != null && m.activity_pct < 35 ? 'bad' : ''}">${m.activity_pct == null ? 'No activity' : `${m.activity_pct}% activity`}</small></span></div>`; })}</div>
+            ${shown.length > cap ? html`<p class="sh-more"><span class="muted small">Showing ${cap} of ${shown.length}</span><button class="btn sm" type="button" data-act="q" ${raw(qAttr('n', String(cap + LIST_PAGE)))}>Show more</button></p>` : ''}`}
+            ${rest.length ? html`<p class="sh-rest"><span>${isToday ? 'Not working today' : 'Not working that day'}:</span>${rest.map((r) => html`<button type="button" class="sh-tag" data-act="sh-person" data-id="${r.p.m.user_id}">${r.p.m.name}<small>${LABEL[r.p.g].toLowerCase()}</small></button>`)}</p>` : ''}
+          </section>
+        </div>
+        <aside class="sh-rail" aria-label="Needs you and more">
+          <section class="panel sh-needs" data-k="needs" aria-labelledby="sh-nh"><header><h2 id="sh-nh">${needs.length ? (needs.length === 1 ? '1 thing needs you' : `${needs.length} things need you`) : 'Needs you'}</h2>${needs.length > 1 ? html`<small>Oldest first</small>` : ''}</header>
+            ${needs.length ? html`<div class="sh-nlist">${needs.map((x) => needCard(x, d.day))}</div>` : html`<p class="sh-calm">${icon('check')}Nothing needs you ${isToday ? 'right now' : 'for that day'}.</p>`}</section>
+          <section class="panel sh-shots" data-k="shots" aria-labelledby="sh-sh"><header><h2 id="sh-sh">Latest screenshots</h2><a href="#/screenshots${isToday ? '' : `?day=${d.day}`}">See all ${k.shots}</a></header>
+            ${(d.recent_shots || []).length ? html`<div class="sh-sgrid">${d.recent_shots.map((s) => html`<a href="#/screenshots?user=${s.user_id}${isToday ? '' : `&day=${d.day}`}" title="${s.user_name}, ${relTime(s.taken_at)}">${s.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}</span>` : html`<img data-shot="${s.id}" alt="Screenshot by ${s.user_name}" decoding="async">`}<span>${first(s.user_name)} · ${relTime(s.taken_at)}</span></a>`)}</div>`
+              : html`<p class="sh-calm muted">${S.settings.shots_per_10 === 0 ? 'Screenshots are off.' : 'They show here once someone is working.'}</p>`}</section>
+          <section class="panel sh-week" data-k="week" aria-labelledby="sh-wh"><header><h2 id="sh-wh">Last 7 days</h2><small>${hoursText(week.reduce((a, t) => a + t.worked_secs, 0))} worked</small></header>
+            <div class="sh-wbars" role="img" aria-label="Hours worked each day: ${week.map((t) => `${dayShort(t.day)} ${hoursText(t.worked_secs)}`).join(', ')}">${week.map((t, i) => html`<span class="${t.day === d.day ? 'on' : ''}"><i style="height:${Math.max(4, Math.round((100 * t.worked_secs) / wmax))}%;animation-delay:${0.2 + i * 0.05}s"></i><small>${t.day === d.day ? (isToday ? 'Today' : dayShort(t.day).split(',')[0]) : dayShort(t.day).split(',')[0]}</small></span>`)}</div></section>
+        </aside>
+      </div>
+      ${ui.sel != null ? drawer(M, d) : ''}`;
   },
 };
 
@@ -154,67 +350,42 @@ function boostTop(d, isToday) {
   const b = d.boost.last, sent = b && nowMs() - Date.parse(b.created_at) < 14 * 3600000;
   return html`<span class="boost-top"><button type="button" class="bt-go" data-act="boost-open">${icon('rocket')}Boost the team</button><span class="bt-st${sent ? ' sent' : ''}">${sent ? `Sent ${relTime(b.created_at)}` : 'Not sent this shift'}</span></span>`;
 }
-const NA_DOT = { red: 'r', amber: 'a' };
 
-// The numbers as a bento: the day's hours, attendance as a ring, the latest screenshots, the boost.
-const ATT_DOT = { present: 'ok', late: 'late', not_started: 'wait', absent: 'bad', leave: 'leave', holiday: 'leave', upcoming: 'off', off: 'off' };
-function dashBento(k, d, isToday, win, segsList, nowRel) {
-  const tile = (area, label, ic, body, tone = '', extra = '') => html`<div class="kpi ${tone} bt-${area}" data-k="${label}"${raw(extra)}><div class="l">${icon(ic)}${label}</div>${body}</div>`;
-  const v = (val, unit) => html`<div class="v">${val}${unit ? html` <small>${unit}</small>` : ''}</div>`;
-  const f = (t) => (t ? html`<div class="f">${t}</div>` : '');
-  const m = (pct, tone) => (pct == null ? '' : html`<div class="meter ${tone || ''}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`);
-  // the team's worked minutes in each hour of the shift; hours still to come stay as faint stubs
-  const [lo, hi] = win || [0, 1440], hours = Math.max(1, Math.min(24, Math.round((hi - lo) / 60)));
-  const worked = Array.from({ length: hours }, (_, i) => { const a = lo + i * 60, z = a + 60; let n = 0; for (const segs of segsList) for (const [s0, e0, t] of segs) if (t === 'w') n += Math.max(0, Math.min(z, e0) - Math.max(a, s0)); return n; });
-  const wmax = Math.max(1, ...worked), later = (i) => isToday && nowRel != null && lo + i * 60 > nowRel;
-  const started = d.members.filter((x) => x.first_start).length;
-  const attn = S.me.role === 'owner' && Array.isArray(d.attention) ? d.attention : null;
-  const shots = d.recent_shots || [];
-  const tAtt = toneFor(k.attendance_rate, 70, 90);
-  return html`<section class="kpis bento dash-bento no-boost" aria-label="Key numbers">
-    ${tile('wk', 'Worked today', 'clock', html`<div class="bt-row">${v(dur(k.worked_secs))}<span class="bt-say">${isToday ? `${plural(k.working, 'person', 'people')} working now` : `${plural(k.members, 'person', 'people')} tracked`}</span></div>
-      <div class="bt-bars" aria-hidden="true">${worked.map((x, i) => html`<i class="${later(i) ? 'later' : x ? '' : 'zero'}" style="height:${x ? Math.max(10, Math.round((100 * x) / wmax)) : 8}%"></i>`)}</div>`)}
-    ${tile('at', 'Attendance', 'cal', html`<div class="bt-ringw">${ring(k.attendance_rate, tAtt)}<span class="bt-rv ${tAtt}"><b class="num">${pctText(k.attendance_rate)}</b><small>${started} of ${k.members}</small></span></div>
-      ${f(k.late_count ? `${k.late_count} started late` : 'Nobody late')}
-      <div class="bt-dots" role="img" aria-label="${started} of ${k.members} started">${d.members.slice(0, 18).map((x) => html`<i class="d-${ATT_DOT[x.attendance] || 'off'}" title="${x.name}"></i>`)}</div>`, tAtt)}
-    ${tile('ac', 'Activity', 'pulse', html`${v(pctText(k.activity_pct))}${m(k.activity_pct, toneFor(k.activity_pct, 35, 50))}${f('Keyboard and mouse')}`, toneFor(k.activity_pct, 35, 50))}
-    ${tile('sh', isToday ? 'Screenshots today' : 'Screenshots', 'camera', html`<a class="bt-more" href="#/screenshots${isToday ? '' : `?day=${d.day}`}">See all</a>
-      <div class="bt-row">${v(String(k.shots))}<span class="bt-say">${S.settings.shots_per_10 === 0 ? 'Off by default' : `${S.settings.shots_per_10} per 10 min, private windows hidden`}</span></div>
-      <div class="bt-shots">${shots.length ? shots.map((s) => html`<a class="bt-shot" href="#/screenshots?user=${s.user_id}${isToday ? '' : `&day=${d.day}`}" title="${s.user_name}, ${relTime(s.taken_at)}">${s.privacy === 'full' ? html`<span class="bt-priv">${icon('lock')}</span>` : html`<img data-shot="${s.id}" alt="Screenshot by ${s.user_name}" decoding="async">`}<span class="bt-who">${s.user_name.split(' ')[0]}</span></a>`)
-        : html`<span class="bt-noshot">${icon('camera')}<span>The latest screenshots show here once someone is working.</span></span>`}</div>`)}
-    ${tile('wp', 'Week pace', 'chart', html`<div class="bt-row">${v(pctText(k.week_pace_pct))}<span class="bt-say">${dur(k.week_secs)} of ${dur(k.week_expected_secs)} expected by now</span></div>${m(k.week_pace_pct, toneFor(k.week_pace_pct, 60, 85))}`, toneFor(k.week_pace_pct, 60, 85))}
-    ${tile('ot', 'On time', 'check', html`${v(pctText(k.punctuality_rate))}${f('Of those who started')}`, toneFor(k.punctuality_rate, 70, 90))}
-    ${tile('ab', 'Average break', 'pause', html`${v(dur(k.avg_break_secs))}${f('Per person who worked')}`)}
-    ${tile('id', 'Idle time', 'sun', html`${v(dur(k.idle_secs))}${f('Still counted as work')}`)}
-    ${tile('tk', 'Tasks', 'tasks', html`${v(String(k.tasks.open), 'open')}${f(`${k.tasks.overdue} overdue · ${k.tasks.in_review} in review${attn && k.tasks.completion_pct != null ? ` · ${k.tasks.completion_pct}% done on time` : ''}`)}`, k.tasks.overdue ? 'bad' : '')}
-    ${tile('ta', 'Task accuracy', 'check', html`${v(pctText(k.tasks.accuracy_pct))}${m(k.tasks.accuracy_pct, toneFor(k.tasks.accuracy_pct, 60, 85))}${f('Approved first time')}`, toneFor(k.tasks.accuracy_pct, 60, 85))}
-    ${attn ? tile('tc', isToday ? 'Needs attention now' : 'Needed attention', 'alert', html`<a class="bt-more" href="#/shift-report?day=${d.day}">Shift report</a>
-        ${attn.length ? html`<ul class="na-l">${attn.slice(0, 3).map((a) => html`<li class="na-${NA_DOT[a.level] || 'a'}"><i></i><a href="#/timeline?user=${a.id}&day=${d.day}"><b>${a.name}</b></a><span>${a.label}${a.more ? html` <em>+${a.more}</em>` : ''}</span></li>`)}</ul>${attn.length > 3 ? f(`and ${plural(attn.length - 3, 'more person', 'more people')}`) : ''}`
-        : html`<div class="na-ok">${icon('check')}<span>Nothing unusual${isToday ? ' so far' : ''}. Everyone is keeping to their hours.</span></div>`}`, attn.some((a) => a.level === 'red') ? 'na-bad' : attn.length ? 'na-warn' : '')
-      : tile('tc', 'Task completion', 'tasks', html`<div class="bt-row">${v(pctText(k.tasks.completion_pct))}<span class="bt-say">Tasks due in 30 days that were done (${k.tasks.done_30} done)</span></div>${m(k.tasks.completion_pct, toneFor(k.tasks.completion_pct, 60, 85))}`, toneFor(k.tasks.completion_pct, 60, 85))}
-  </section>`;
+// ---------- what a click on the manager page does
+let opener = null;
+actions['sh-at'] = (el) => { const i = Number(el.dataset.i); ui.at = ui.at === i ? null : i; redraw(); };
+actions['sh-f'] = (el) => { ui.filter = el.dataset.f; redraw(); };
+actions['sh-person'] = (el) => { opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); };
+actions['sh-close'] = () => {
+  ui.sel = null; redraw();
+  if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+};
+actions['sh-hide'] = (el) => {
+  const key = el.dataset.k, card = el.closest('.sh-need');
+  const done = () => { ui.hidden.add(key); redraw(); undoToast('Hidden for now', () => { ui.hidden.delete(key); redraw(); }); };
+  if (card && !matchMedia('(prefers-reduced-motion: reduce)').matches) { card.classList.add('leaving'); setTimeout(done, 280); } else done();
+};
+function undoToast(text, undo) {
+  const box = document.getElementById('toasts'); if (!box) return;
+  const el = document.createElement('div'); el.className = 'toast sh-undo'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span></span><button type="button">Undo</button>`; el.firstChild.textContent = text;
+  el.querySelector('button').addEventListener('click', () => { el.remove(); undo(); });
+  box.appendChild(el); setTimeout(() => el.remove(), 5000);
 }
-
-// people who aren't on a timeline row: one even tile each, saying the one thing that matters about them
-const hhmm = (t) => { const [h, mm] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (mm || 0) : null; };
-const until = (m) => { const sh = hhmm(m.shift_start); if (sh == null) return null; const ds = m.day_start_min || 0; return rel(sh, ds) - rel(minOfDayIn(m.tz_offset_min ?? 0), ds); };
-function sortLane(list, g) {
-  if (g === 'upcoming' || g === 'not_started') return [...list].sort((a, b) => (until(a) ?? 9e9) - (until(b) ?? 9e9) || a.name.localeCompare(b.name));
-  return [...list].sort((a, b) => a.name.localeCompare(b.name));
-}
-function personTile(m, g, day, isToday) {
-  const u = until(m), start = hhmm(m.shift_start);
-  const at = start == null ? '' : fmtMin(start);
-  let tag = '', tone = '';
-  if (g === 'upcoming') { tag = u != null && u > 0 ? `in ${dur(u * 60)}` : 'soon'; tone = u != null && u <= 60 ? 'soon' : ''; }
-  else if (g === 'not_started') { tag = u != null && u < 0 ? `${dur(-u * 60)} late` : 'not started'; tone = 'late'; }
-  else if (g === 'absent') { tag = 'absent'; tone = 'bad'; }
-  else if (g === 'leave') { tag = m.attendance === 'holiday' ? 'holiday' : 'on leave'; tone = 'leave'; }
-  else tag = 'day off';
-  const sub = g === 'upcoming' || g === 'not_started' ? (at ? `${g === 'upcoming' ? 'Starts' : 'Due'} ${at}` : 'No shift set') : (m.title || '');
-  return html`<div class="ptile t-${tone || 'plain'}" data-k="p${m.user_id}" data-act="go" data-href="#/timeline?user=${m.user_id}&day=${day}" role="link" tabindex="0" title="${m.name}${m.title ? ', ' + m.title : ''}">
-    ${avatarOf(m)}<span class="pt-m"><span class="pt-r1"><b>${m.name}</b><span class="pt-tag">${tag}</span></span><small>${g === 'upcoming' || g === 'not_started' ? html`${sub}${m.title ? html` · <span class="pt-role">${m.title}</span>` : ''}` : sub}</small></span>${g === 'not_started' && isToday ? html`<button type="button" class="pt-nudge" data-act="ci-reply" data-id="${m.user_id}" aria-label="Message ${m.name}" title="Message ${m.name}">${icon('chat')}</button>` : ''}</div>`;
-}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && ui.sel != null && here && here.root.isConnected && here.root.querySelector('.sh-drawer')) { e.preventDefault(); actions['sh-close'](); }
+  if (e.key === 'Tab' && ui.sel != null && here && here.root.isConnected) {
+    const dr = here.root.querySelector('.sh-drawer'); if (!dr) return;
+    const f = [...dr.querySelectorAll('a[href], button:not([disabled])')]; if (!f.length) return;
+    if (e.shiftKey && (document.activeElement === f[0] || document.activeElement === dr)) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  }
+});
+// row click / Enter navigates (other pages use this too)
+actions.go = (el) => { location.hash = el.dataset.href; };
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('tr[data-act="go"], .ptile[data-act="go"]')) { e.preventDefault(); location.hash = e.target.dataset.href; }
+});
 
 function myTasks(sum) {
   if (!sum.next.length) return empty('Nothing assigned to you', html`<a href="#/tasks">Add a task</a> to keep track of your own work.`);
@@ -222,17 +393,10 @@ function myTasks(sum) {
     <span class="what">${t.title}</span><span class="len">${dueChip(t)}</span><span class="when">${t.project || 'No project'}${t.status === 'in_progress' ? ' · in progress' : ''}${t.review_rounds && t.status === 'in_progress' ? ' · changes requested' : ''}</span></li>`)}</ul>`;
 }
 
-// row click / Enter navigates
-actions.go = (el) => { location.hash = el.dataset.href; };
-// a status card in the band jumps to that group in the list
-actions.lane = (el) => { const t = document.getElementById('lane-' + el.dataset.id); if (t) t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); };
-document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('tr[data-act="go"], .ptile[data-act="go"]')) { e.preventDefault(); location.hash = e.target.dataset.href; }
-});
-
 // ================= employee =================
+const TASK_C = ['var(--work-ink)', 'var(--brass-light)', 'var(--blue-dark)', 'var(--late-ink)'];
 export const mePage = {
-  title: 'Your day',
+  title: 'Your shift',
   async load(q) {
     const day = q.get('day') || undefined;
     const d = await get(`/api/dashboard/me${qs({ day })}`);
@@ -244,33 +408,16 @@ export const mePage = {
     funWatch(data.fun);
     if (data.fun.intro) godIntro(data.fun);
   },
-  render({ d, shots, tasks, team, hr, fun }, q) {
+  render({ d, shots, tasks, team, hr, fun }) {
     const k = d.kpis, tz = d.user.tz_offset_min, ds = d.user.day_start_min || 0, today = todayIn(tz - ds), isToday = d.day === today;
+    const clock = clockOf(ds);
     const shift = relRange(d.user.shift_start || S.me.shift_start, d.user.shift_end || S.me.shift_end, ds), brk = relRange(d.user.break_start, d.user.break_end, ds);
-    const lv = d.live || { state: 'offline' };
-    const att = d.attendance;
-    const win = windowFor([d.today.segs], shift || undefined);
-    const recent = shots.slice(-6);
-    const base = shots.length - recent.length;
+    const lv = d.live || { state: 'offline' }, att = d.attendance, segs = d.today.segs;
+    const win = axisWin([segs], shift, ds), [lo, hi] = win, span = hi - lo, X = pct(lo, span);
+    const nowRel = isToday ? rel(minOfDayIn(tz), ds) : null, nowIn = nowRel != null && nowRel >= lo && nowRel <= hi;
     setShots(shots);
-    let status;
-    if (!isToday) status = html`<div class="body"><b>${attTag(att.status)}</b> ${att.first_in ? html`<span class="muted">Started ${tod(att.first_in, tz)}${att.last_out ? ', stopped ' + tod(att.last_out, tz) : ''}</span>` : html`<span class="muted">No time tracked.</span>`}</div>`;
-    else if (lv.state === 'working') status = html`<div class="body"><p><b style="font-size:17px">Your timer is running</b> ${tag('working', 'Tracking')}</p><p class="muted">${lv.project ? lv.project + ' · ' : ''}Running for <span class="num" data-since="${lv.since}"></span>. ${(S.me.shots_per_10 ?? S.settings.shots_per_10) === 0 ? 'Screenshots are off for you.' : `A screenshot is taken ${(S.me.shots_per_10 ?? S.settings.shots_per_10) === 1 ? 'once' : `${S.me.shots_per_10 ?? S.settings.shots_per_10} times`} every 10 minutes at random moments.`}</p></div>`;
-    else if (lv.state === 'idle' && lv.counted) status = html`<div class="body"><p><b style="font-size:17px">You seem to be away</b> ${tag('idle', 'Idle')} <span class="num muted" data-since="${lv.since}"></span></p><p class="muted">Your timer is still running. This time is marked idle and <b>no screenshots are taken</b> until you use your keyboard or mouse.</p></div>`;
-    else if (lv.state === 'break' || lv.state === 'idle') status = html`<div class="body"><p><b style="font-size:17px">${lv.state === 'idle' ? 'Paused: no activity' : 'You are on ' + reasonLabel(lv.reason).toLowerCase()}</b> ${tag(lv.state === 'idle' ? 'idle' : 'break', 'Paused')} <span class="num muted" data-since="${lv.since}"></span></p><p class="muted"><b>No screenshots are being taken</b> and this time isn't counted as work. Press Resume in the desktop app when you are back.</p></div>`;
-    else if (lv.state === 'no_signal') status = html`<div class="body"><p><b style="font-size:17px">We can't reach your timer</b> ${tag('no_signal', 'No signal')}</p><p class="muted">Last heard from the desktop app at ${tod(lv.last_seen_at, tz)}. Open the app and check your connection. If it stays silent the session is closed automatically at that time.</p></div>`;
-    else status = html`<div class="body"><p><b style="font-size:17px">Your timer is off</b>${att.status === 'not_started' ? '' : html` ${tag('offline', 'Stopped')}`}</p><p class="muted">Open the Staffwarden desktop app and press <b>Start</b>. Screenshots are only taken while the timer is running, never while it is paused or stopped.</p></div>`;
-
-    const cells = [
-      { label: 'Task completion', value: pctText(k.tasks.completion_pct), tone: toneFor(k.tasks.completion_pct, 60, 85), meter: k.tasks.completion_pct, foot: 'Tasks due in 30 days that you finished' },
-      { label: 'My tasks', value: String(k.tasks.open), unit: 'open', tone: k.tasks.overdue ? 'bad' : '', foot: k.tasks.overdue ? `${k.tasks.overdue} overdue` : `${k.tasks.in_review} waiting for review` },
-      { label: 'On-time streak', value: String(k.on_time_streak), unit: k.on_time_streak === 1 ? 'day' : 'days', foot: `${pctText(k.punctuality_30)} on time in 30 days` },
-      { label: 'Attendance', value: pctText(k.attendance_30), tone: toneFor(k.attendance_30, 70, 90), foot: 'Last 30 days' },
-      { label: 'Task accuracy', value: pctText(k.tasks.accuracy_pct), tone: toneFor(k.tasks.accuracy_pct, 60, 85), foot: `Approved first time, 30 days · ${k.tasks.done_30} done` },
-      { label: 'Paid time off', value: String(k.leave_left), unit: k.leave_left === 1 ? 'day left' : 'days left', foot: `${k.leave_taken} of ${k.leave_allowance} used this month · unpaid any time` },
-    ];
     const god = fun && isToday;
-    // someone who doesn't track time (often the owner) isn't expected to work hours: no dial, no target
+    // someone who doesn't track time (often the owner) isn't expected to work hours: no shift, no target
     if (!S.me.tracks_time && !god && !d.today.worked_secs && !(d.trend || []).some((t) => t.worked_secs)) {
       return html`
       <div class="page-h"><div><h1>Your day</h1><p class="sub">${dayLong(d.day)} · ${tzShort(d.user.tz_name, tz)}</p></div></div>
@@ -279,28 +426,73 @@ export const mePage = {
       ${isToday ? teamNow(team) : ''}
       <section class="panel flush"><header><h2>My tasks</h2><a href="#/tasks">All tasks</a></header><div class="body">${myTasks(tasks)}</div></section>`;
     }
+    // the line at the top: what the timer is doing right now
+    const shotsN = S.me.shots_per_10 ?? S.settings.shots_per_10;
+    const on = lv.task || lv.project;
+    let status;
+    if (!isToday) status = html`<span class="sh-status">${att.first_in ? `Started ${tod(att.first_in, tz)}${att.last_out ? `, stopped ${tod(att.last_out, tz)}` : ''}` : 'No time tracked that day'}</span>`;
+    else if (lv.state === 'working') status = html`<span class="sh-status st-working"><i></i>Timer running${on ? html` on <b>${on}</b>` : ''} · <span class="num" data-since="${lv.since}"></span></span>`;
+    else if (lv.state === 'break') status = html`<span class="sh-status st-break"><i></i>On a ${reasonLabel(lv.reason).toLowerCase()} break · <span class="num" data-since="${lv.since}"></span>. Not counted as work, no screenshots.</span>`;
+    else if (lv.state === 'idle') status = html`<span class="sh-status st-idle"><i></i>${lv.counted ? 'You seem to be away. The timer is still running; no screenshots until you’re back' : 'Paused: no keyboard or mouse'} · <span class="num" data-since="${lv.since}"></span></span>`;
+    else if (lv.state === 'no_signal') status = html`<span class="sh-status st-no_signal"><i></i>We can’t reach your timer. Last heard ${tod(lv.last_seen_at, tz)}; open the desktop app and check your connection.</span>`;
+    else status = html`<span class="sh-status st-off"><i></i>Your timer is off. Open the Staffwarden desktop app and press <b>Start</b>.</span>`;
+    // the sentence: pace against the plan, how the day started, the break still to come
+    const expected = shift && isToday ? Math.max(0, Math.min(shift[1], nowRel) - shift[0]) : 0;
+    const bits = [];
+    if (isToday && expected > 30) { const diff = k.worked_secs / 60 - expected * (k.daily_target_secs / 60 / Math.max(1, shift[1] - shift[0])); bits.push(Math.abs(diff) < 15 ? `On pace for your ${dur(k.daily_target_secs)}.` : diff > 0 ? `${dur(diff * 60)} ahead of pace.` : `${dur(-diff * 60)} behind pace for your ${dur(k.daily_target_secs)}.`); }
+    if (att.first_in) bits.push(att.late_by_min ? `You started at ${tod(att.first_in, tz)}, ${dur(att.late_by_min * 60)} late.` : `You started on time at ${tod(att.first_in, tz)}.`);
+    if (isToday && brk && nowRel < brk[0]) bits.push(`Your planned break is at ${clock(brk[0])}.`);
+    if (!bits.length) bits.push(shift ? `Your shift ${isToday ? 'is' : 'was'} ${clock(shift[0])} to ${clock(shift[1])}.` : `Your target is ${dur(k.daily_target_secs)}.`);
+    const tiles = [
+      { l: 'Breaks', v: dur(k.break_secs), f: k.break_count ? plural(k.break_count, 'break') : isToday ? 'None yet' : 'None' },
+      { l: 'Activity', v: pctText(k.activity_pct), f: 'Keyboard and mouse' },
+      isToday && shift && nowRel < shift[1] ? { l: 'Left in shift', v: dur((shift[1] - Math.max(nowRel, shift[0])) * 60), f: `Ends ${clock(shift[1])}` } : { l: 'This week', v: dur(k.week_secs), f: k.week_pace_pct == null ? `of ${hoursText(k.week_target_secs)}` : `${pctText(k.week_pace_pct)} of pace` },
+    ];
+    // where the time went: each task's stretches of real work (breaks and idle cut out), biggest first
+    const work = segs.filter((s) => s[2] === 'w');
+    const byTask = new Map();
+    for (const [s0, e0, label] of d.today.spans || []) for (const [a, b] of work) { const s = Math.max(s0, a), e = Math.min(e0, b); if (e > s) { const t = byTask.get(label) || { label, mins: 0, parts: [] }; t.mins += e - s; t.parts.push([s, e]); byTask.set(label, t); } }
+    let rows = [...byTask.values()].sort((a, b) => b.mins - a.mins);
+    if (rows.length > 4) { const other = { label: `${rows.length - 3} more`, mins: 0, parts: [] }; for (const r of rows.slice(3)) { other.mins += r.mins; other.parts.push(...r.parts); } rows = [...rows.slice(0, 3), other]; }
+    const week = d.trend || [], wmax = Math.max(1, ...week.map((t) => Math.max(t.worked_secs, t.expected_secs || 0)));
+    const target = week.find((t) => t.expected_secs)?.expected_secs || 0;
+    const recent = shots.slice(-4), base = shots.length - recent.length;
+    const next = tasks.next.slice(0, 5);
     return html`
       ${god ? godBand(fun, d) : ''}${god ? godPanels(fun, d) : ''}
-      ${god ? '' : html`      <div class="page-h"><div><h1>${isToday ? 'Your day' : 'Your day, ' + dayShort(d.day)}</h1><p class="sub">${dayLong(d.day)} · ${tzShort(d.user.tz_name, tz)}</p></div>
-        <div class="tools">${dayNav(d.day, today)}</div>
-        <div class="hero hero-day">${dial(d.today.segs, shift || win, { size: 232, stroke: 14, ticks: true, now: isToday ? rel(minOfDayIn(tz), ds) : null, brk, ping: lv.state === 'working', key: 'me', center: html`<span class="cap">Worked</span><b class="big num">${dur(k.worked_secs)}</b><span class="cap">of ${dur(k.daily_target_secs)}</span>` })}
-          <div class="hero-side"><div class="hero-tags">${isToday ? stateTags({ ...lv, tz_offset_min: tz }, att.status) : attTag(att.status)}</div>
-            <div class="hero-stats"><div><span>Breaks</span><b class="num">${dur(k.break_secs)}</b><small>${k.break_count ? plural(k.break_count, 'break') : 'None yet'}</small></div><div><span>Activity</span><b class="num">${pctText(k.activity_pct)}</b><small>Keyboard and mouse</small></div><div><span>This week</span><b class="num">${dur(k.week_secs)}</b><small>${pctText(k.week_pace_pct)} of pace · ${hoursText(k.week_target_secs)}</small></div></div>
-            <div class="hero-legend"><span><i class="sw s-working"></i>Working</span><span><i class="sw s-break"></i>Break</span><span><i class="sw s-idle"></i>Idle</span>${brk ? html`<span><i class="sw sched"></i>Scheduled break</span>` : ''}</div></div></div></div>`}
-      <section class="panel" aria-label="Timer status"><header><h2>${att.status ? 'Today: ' + (ATT[att.status] || att.status) : 'Status'}${att.late_by_min ? ` (${att.late_by_min} min late)` : ''}</h2>${att.expected_secs ? html`<span class="muted small">Expected ${dur(att.expected_secs)}</span>` : ''}</header>${status}</section>
+      ${god ? '' : html`<div class="page-h sh-page-h"><div><h1>${isToday ? 'Your shift' : `Your shift on ${dayShort(d.day)}`}</h1><p class="sub">${dayLong(d.day)} · ${shift ? `${short(clock(shift[0]))} to ${short(clock(shift[1]))} · ` : ''}${tzShort(d.user.tz_name, tz)}</p></div>
+        <div class="tools">${dayNav(d.day, today)}</div></div>`}
       ${S.me.policy_changes && S.me.policy_changes.reaccept ? html`<div class="banner warn"><span><b>What Staffwarden captures has changed.</b> Read what changed and agree before your next start.</span><a class="btn sm" href="#/profile">See what changed</a></div>` : ''}
+      <section class="panel sh-hero sh-mine" data-k="mine" aria-label="Your shift so far">
+        <div class="sh-top"><div class="sh-say">${status}<b class="sh-big">${dur(k.worked_secs)} worked</b><span>${bits.join(' ')}</span></div>
+          <div class="sh-tiles">${tiles.map((t) => html`<div class="sh-tile"><span>${t.l}</span><b class="num">${t.v}</b><small>${t.f}</small></div>`)}</div></div>
+        <div class="sh-mgrid">
+          <span class="sh-ml"><b>Your shift</b></span>
+          <span class="sh-mbar">${shift ? html`<i class="plan" style="left:${X(shift[0])};width:calc(${X(shift[1])} - ${X(shift[0])})" title="Planned ${clock(shift[0])} to ${clock(shift[1])}"></i>` : ''}${brk ? html`<i class="sbrk" style="left:${X(brk[0])};width:calc(${X(brk[1])} - ${X(brk[0])})" title="Planned break ${clock(brk[0])} to ${clock(brk[1])}"></i>` : ''}
+            <span class="sh-segs">${segs.map(([s, e, t]) => (e > lo && s < hi ? html`<i class="g-${t}" style="left:${X(s)};width:calc(${X(e)} - ${X(s)})" title="${{ w: 'Working', b: 'Break', i: 'Idle', o: 'Away' }[t] || t} ${clock(s)} to ${clock(e)}"></i>` : ''))}</span>
+            ${nowIn ? html`<b class="sh-now" style="left:${X(nowRel)}"></b>` : ''}</span>
+          ${rows.map((r, i) => html`<span class="sh-ml" title="${r.label}">${r.label}<small>${dur(r.mins * 60)}</small></span>
+            <span class="sh-tbar">${r.parts.map(([s, e]) => html`<i style="left:${X(s)};width:calc(${X(e)} - ${X(s)});background:${TASK_C[i]}"></i>`)}${nowIn ? html`<b class="sh-now thin" style="left:${X(nowRel)}"></b>` : ''}</span>`)}
+          <span></span><span class="sh-ticks">${axisTicks(win, ds, nowIn ? nowRel : null)}${nowIn ? nowTag(X(nowRel)) : ''}</span>
+        </div>
+        <p class="sh-foot">${rows.length ? 'The rows under your shift show when you worked on each task. ' : ''}${shotsN === 0 ? 'Screenshots are off for you.' : `Screenshots: ${shotsN === 1 ? 'once' : `${shotsN} times`} every 10 minutes while the timer runs, never on a break.`} ${shots.length ? html`<a href="#/screenshots?day=${d.day}">See your ${shots.length} from ${isToday ? 'today' : 'that day'}</a>` : ''}</p>
+      </section>
       ${hr ? hrPanel(hr) : ''}
-      ${isToday ? teamNow(team) : ''}
-      ${kpis(cells)}
-      <div class="cols">
-        <section class="panel"><header><h2>Timeline</h2><span class="muted small">${d.today.first_start ? 'First start ' + tod(d.today.first_start, tz) : 'Nothing tracked'}${d.today.last_end && !d.live?.since ? ' · last stop ' + tod(d.today.last_end, tz) : ''}</span></header>
-          <div class="body">${dayRibbonBlock(d.today.segs, win, { nowMin: isToday ? rel(minOfDayIn(tz), ds) : null, shift, brk, ds })}</div></section>
-        <section class="panel flush"><header><h2>Your breaks</h2></header><div class="body">${breaksPanel(d.today.breaks, tz, d.day)}</div></section>
+      <div class="sh-mrow">
+        <section class="panel sh-up" data-k="up" aria-labelledby="sh-uh"><header><h2 id="sh-uh">Up next</h2><a href="#/tasks">All your tasks</a></header>
+          ${next.length ? html`<ul class="v5-tlist">${next.map((t) => taskRow(t))}</ul>` : empty('Nothing assigned to you', html`<a href="#/tasks">Add a task</a> to keep track of your own work.`)}</section>
+        <div class="sh-side">
+          <section class="panel sh-week" data-k="mweek" aria-labelledby="sh-mw"><header><h2 id="sh-mw">Last 7 days</h2><small>${dur(k.week_secs)} this week of ${hoursText(k.week_target_secs)}</small></header>
+            <div class="sh-wbars${target ? ' has-t' : ''}" role="img" aria-label="Hours worked each day: ${week.map((t) => `${dayShort(t.day)} ${hoursText(t.worked_secs)}`).join(', ')}" style="--t:${target ? Math.round((100 * target) / wmax) : 0}%">${week.map((t, i) => html`<span class="${t.day === d.day ? 'on' : ''}"><i style="height:${Math.max(4, Math.round((100 * t.worked_secs) / wmax))}%;animation-delay:${0.2 + i * 0.05}s"></i><small>${t.day === d.day && isToday ? 'Today' : dayShort(t.day).split(',')[0]}</small></span>`)}</div></section>
+          <section class="panel sh-rec" data-k="rec" aria-label="Your record"><dl>
+            <div><dt>On time</dt><dd>${plural(k.on_time_streak, 'day')} in a row</dd></div>
+            <div><dt>Approved first time</dt><dd>${pctText(k.tasks.accuracy_pct)} <small>last 30 days</small></dd></div>
+            <div><dt>Attendance</dt><dd>${pctText(k.attendance_30)} <small>last 30 days</small></dd></div>
+            <div><dt>Paid time off left</dt><dd>${plural(k.leave_left, 'day')} <small>this month</small></dd></div></dl></section>
+        </div>
       </div>
-      <section class="panel flush"><header><h2>My tasks</h2><a href="#/tasks">All tasks</a></header><div class="body">${myTasks(tasks)}</div></section>
-      <section class="panel"><header><h2>Last 7 days</h2><span class="muted small">Hours worked</span></header><div class="body">
-        ${bars(d.trend.map((t) => ({ label: t.day === d.day ? 'Today' : dayShort(t.day).split(',')[0], sub: t.expected_secs ? 'of ' + hoursText(t.expected_secs) : '', value: t.worked_secs, today: t.day === d.day, title: dayLong(t.day) })), { fmt: hoursText })}</div></section>
-      <section class="panel"><header><h2>Your screenshots</h2><a href="#/screenshots?day=${d.day}">See all ${shots.length}</a></header><div class="body">
+      ${isToday ? teamNow(team) : ''}
+      <section class="panel sh-myshots" data-k="myshots"><header><h2>Your screenshots</h2><a href="#/screenshots?day=${d.day}">See all ${shots.length}</a></header><div class="body">
         ${recent.length ? html`<div class="shots" style="margin-bottom:0">${recent.map((s, i) => shotTile(s, base + i))}</div><p class="small muted mt">Only you and your managers can see these. You can open any of them and delete it.</p>` : empty('No screenshots yet', 'They appear here a minute after they are taken, only while your timer is running.')}</div></section>`;
   },
 };

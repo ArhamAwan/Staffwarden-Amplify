@@ -447,7 +447,9 @@ function createCalc(ctx) {
         tasks: taskKpis([u], day),
         leave_taken: paidMonth, leave_allowance: cfg.paidLeavePerMonth ?? 1, leave_left: Math.max(0, (cfg.paidLeavePerMonth ?? 1) - paidMonth), leave_period: 'month', leave_taken_year: leaveTaken, pending_timeoff: pending,
       },
-      trend, today: { segs: m.segs, breaks: m.breaks, first_start: m.first_start, last_end: m.last_end, tz_offset_min: tzOn(u, day), day_start_min: dayStart(u) },
+      trend, today: { segs: m.segs, breaks: m.breaks, first_start: m.first_start, last_end: m.last_end, tz_offset_min: tzOn(u, day), day_start_min: dayStart(u),
+        // what each stretch of time was spent on, on the same minute axis as segs (pauses inside are cut out on the page)
+        spans: (() => { const ws = T.dayWindow(day, dayTz(u, day))[0], now = nowMs(); return (m.entries || []).map((e) => [mins(Math.max(Date.parse(e.started_at), ws), ws), mins(e.ended_at ? Date.parse(e.ended_at) : now, ws), e.task || e.project || 'No project', e.task ? e.project || null : null]); })() },
     };
   }
 
