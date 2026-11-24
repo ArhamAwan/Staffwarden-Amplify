@@ -14,19 +14,19 @@ function mini(id, brand) {
 }
 
 export function appearanceTab(me, tabs) {
-  const cur = me.theme || 'night', own = me.theme_own, def = me.theme_default || 'night';
+  const cur = me.theme || 'dark', own = me.theme_own, def = me.theme_default || 'dark';
   const owner = me.role === 'owner';
   const defName = (THEMES.find((t) => t.id === def) || THEMES[0]).name;
   return html`<div class="page-h"><div><h1>Appearance</h1><p class="sub">The colours of Staffwarden, for you</p></div>${tabs}</div>
   <div class="ap">
     <div class="ap-col">
-      <section class="panel" aria-labelledby="ap-th"><header><h2 id="ap-th">Colour theme</h2></header><div class="body">
-        <p class="muted ap-lead">Changes the colours of the whole app, for you only. It applies straight away, on every computer and phone you sign in on.</p>
+      <section class="panel" aria-labelledby="ap-th"><header><h2 id="ap-th">Dark or light</h2></header><div class="body">
+        <p class="muted ap-lead">For you only. It applies straight away, on every computer and phone you sign in on.</p>
         <div class="ap-gal" role="radiogroup" aria-labelledby="ap-th">
           ${THEMES.map((t) => { const on = t.id === cur; const sw = swatches(t.id, me.brand); return html`<button type="button" class="ap-c" role="radio" aria-checked="${on ? 'true' : 'false'}" tabindex="${on ? '0' : '-1'}" data-act="ap-pick" data-id="${t.id}" data-k="ap-${t.id}">
             ${mini(t.id, me.brand)}
             <span class="ap-nm">${on ? html`<span class="ap-ck" aria-hidden="true">${raw('<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>')}</span>` : ''}<b>${t.name}</b><span class="ap-sw" aria-hidden="true">${sw.map((c) => html`<i style="background:${c}"></i>`)}</span></span>
-            <span class="ap-ds">${t.id === 'company' && !me.brand ? 'Teal, until your company adds a logo' : t.desc}${!own && t.id === def ? ' · everyone’s default' : ''}</span>
+            <span class="ap-ds">${t.desc}${!own && t.id === def ? ' · everyone’s default' : ''}</span>
           </button>`; })}
         </div>
         ${own ? html`<p class="small muted ap-follow">You chose ${(THEMES.find((t) => t.id === own) || {}).name}. <button type="button" class="linkbtn" data-act="ap-pick" data-id="">Use everyone’s default (${defName})</button></p>` : ''}
@@ -36,11 +36,11 @@ export function appearanceTab(me, tabs) {
     </div>
     <aside class="ap-side">
       <section class="panel" aria-labelledby="ap-nc"><header><h2 id="ap-nc">These never change</h2></header><div class="body">
-        <p class="muted small ap-lead">Status colours look the same in every theme, so everyone reads the team the same way.</p>
+        <p class="muted small ap-lead">Status colours mean the same in dark and light, so everyone reads the team the same way.</p>
         <div class="ap-st"><span class="tag present"><i></i>Working</span><span class="muted small">On the timer, done, approved</span>
           <span class="tag pending"><i></i>On break</span><span class="muted small">Breaks, waiting, nothing planned</span>
           <span class="tag absent"><i></i>Late</span><span class="muted small">Late, overdue, absent</span></div></div></section>
-      <section class="panel" aria-labelledby="ap-fy"><header><h2 id="ap-fy">Follows you</h2></header><div class="body"><p class="muted small" style="margin:0;line-height:1.5">Saved to your account, so the app matches on every computer and phone you sign in on. Payslips, PDFs and the client portal keep your company’s own look, and the desktop app keeps Night Glass for now.</p></div></section>
+      <section class="panel" aria-labelledby="ap-fy"><header><h2 id="ap-fy">Follows you</h2></header><div class="body"><p class="muted small" style="margin:0;line-height:1.5">Saved to your account, so the app matches on every computer and phone you sign in on. Payslips and PDFs keep your company’s own look.</p></div></section>
     </aside>
   </div>`;
 }

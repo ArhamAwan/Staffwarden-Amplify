@@ -310,7 +310,7 @@ function createApp(opts = {}) {
       // what everyone can see about each other on the leaderboard (for the "What is tracked" list)
       leaderboard_public: ctx.leaderboardSettings && ctx.leaderboardSettings().audience === 'everyone' ? ctx.leaderboardSettings().columns : [],
       // the colour theme: theirs, else the company's default; and the logo colour for "Your company"
-      theme: ctx.themeOf ? ctx.themeOf(u) : 'night', theme_own: u.theme || null, theme_default: ctx.themeDefault ? ctx.themeDefault() : 'night',
+      theme: ctx.themeOf ? ctx.themeOf(u) : 'dark', theme_own: ctx.themeOf && u.theme ? ctx.themeOf(u) : null, theme_default: ctx.themeDefault ? ctx.themeDefault() : 'dark',
       brand: ctx.companyPublic ? ctx.companyPublic().brand_now : null,
       // the company's Staffwarden account: trial, paused, payment trouble (the owner sees billing; others only a pause)
       account: opts.tenant && opts.tenant.publicInfo ? opts.tenant.publicInfo(u) : null,

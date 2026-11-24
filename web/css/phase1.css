@@ -1,0 +1,70 @@
+/* Phase 1: calm and corporate. Loaded last. Colours live in palette.css (dark, and light under
+   html[data-mode="light"]); this file sets the type, the page ground and the shared motion. */
+@font-face { font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+:root {
+  --display: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --body: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --sans: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --serif: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --logo: "Warden Serif", Georgia, serif;
+  --ground: #0F1117;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --t-quick: 120ms; --t-base: 200ms; --t-slow: 320ms;
+  --focus: #8B76F2;
+  /* cards: #191D27 with #292F3D borders; corners 12px on cards, 8px on controls */
+  --glass: #191D27; --glass-edge: #292F3D;
+  --r-panel: 12px; --r-ctl: 8px;
+  color-scheme: dark;
+}
+:root[data-mode="light"] { --ground: #F5F6F8; --focus: #6B52E0; --glass: #FFFFFF; --glass-edge: #E2E5EA; color-scheme: light; }
+:root[data-mode="light"] .panel, :root[data-mode="light"] .kpis, :root[data-mode="light"] .card, :root[data-mode="light"] .tcard { box-shadow: 0 1px 2px rgb(16 24 40 / .05); }
+.lk { --serif: var(--sans); }
+
+html { background: var(--ground); }
+body { font-family: var(--body); font-size: 14px; font-weight: 400; }
+/* the drifting glow behind the app is gone: a flat, quiet ground */
+body::before, body::after { display: none !important; }
+
+/* the logo keeps its own type */
+.rail .brand b.wordmark, .si-brand .wordmark, .lk .lk-st-mark b { font-family: var(--logo); font-style: italic; font-weight: 400; }
+
+/* type scale: page titles 30px, section headings 18px, body 14px, secondary 12-13px */
+#view > .page-h h1, .phd h1 { font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -.015em; }
+@media (max-width: 760px) { #view > .page-h h1, .phd h1 { font-size: 26px; } }
+.panel > header h2, .panel header h2, .card > header h2 { font-size: 18px; font-weight: 600; letter-spacing: -.005em; }
+
+/* motion: one curve, three speeds */
+.btn, button, a, input, select, textarea, .tag, .chip {
+  transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+  transition-duration: var(--t-base);
+  transition-timing-function: var(--ease);
+}
+.btn:active:not(:disabled) { transform: scale(.98); transition-duration: var(--t-quick); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+
+
+/* the green "Approve" button: white text needs a deeper green to pass AA */
+.btn.good { background: #1F7A50 !important; border-color: #1F7A50 !important; }
+.btn.good:hover { background: #196842 !important; }
+
+/* the clock in the sidebar, in light: deeper green and amber on their tints */
+:root[data-mode="light"] .rail-clock .rc-t b, :root[data-mode="light"] .rail-clock .rc-v { color: #14532D; }
+:root[data-mode="light"] .rail-clock .rc-t small { color: #2F5D43; }
+:root[data-mode="light"] .rail-clock.brk .rc-t b, :root[data-mode="light"] .rail-clock.brk .rc-v { color: #7C3A06; }
+:root[data-mode="light"] .rail-clock.brk .rc-t small { color: #7A4A12; }
+
+/* initials on coloured avatars, and labels on solid purple, stay white in both modes */
+.sto-av, .sto-ring .sto-av, .cav, .tsg-dh em { color: #FFFFFF !important; }
+.lv-dt small { color: var(--ink-2); }
+:root[data-mode="light"] .ch-hb.boost { background: #8A5A06; color: #FFFFFF; }
+
+/* the sidebar: one flat surface, no highlight band */
+.rail::before { display: none !important; }
+/* people who haven't started: faded, not darkened, in light */
+:root[data-mode="light"] .sto.away .sto-av { filter: saturate(.25) brightness(1.12); opacity: .8; }

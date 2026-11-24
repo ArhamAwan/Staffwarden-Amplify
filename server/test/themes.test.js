@@ -4,24 +4,28 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { makeEnv } = require('./helpers');
 
-test('each person picks their own theme; the owner sets the default; nonsense is refused', async () => {
+test('each person picks dark, light or their computer’s; the owner sets the default; old themes read as dark', async () => {
   const env = await makeEnv();
   try {
     await env.person('sara', 'Sara Khan');
     await env.person('ali', 'Ali Subhan');
     const me = (k) => env.ok('GET', '/api/me', { token: env.tokens[k] });
-    assert.equal((await me('sara')).theme, 'night');
-    const r = await env.ok('PUT', '/api/me/theme', { token: env.tokens.sara, body: { theme: 'sapphire' } });
-    assert.equal(r.theme, 'sapphire');
-    assert.equal((await me('sara')).theme, 'sapphire');
-    assert.equal((await me('ali')).theme, 'night', 'only for her');
+    assert.equal((await me('sara')).theme, 'dark');
+    const r = await env.ok('PUT', '/api/me/theme', { token: env.tokens.sara, body: { theme: 'light' } });
+    assert.equal(r.theme, 'light');
+    assert.equal((await me('sara')).theme, 'light');
+    assert.equal((await me('ali')).theme, 'dark', 'only for her');
     assert.equal((await env.api('PUT', '/api/me/theme', { token: env.tokens.sara, body: { theme: 'neon' } })).status, 400);
-    assert.equal((await env.api('PUT', '/api/theme-default', { token: env.tokens.sara, body: { theme: 'gold' } })).status, 403);
-    await env.ok('PUT', '/api/theme-default', { token: env.tokens.owner, body: { theme: 'gold' } });
-    assert.equal((await me('ali')).theme, 'gold', 'people who never picked follow the default');
-    assert.equal((await me('sara')).theme, 'sapphire', 'a person’s own pick stays');
+    assert.equal((await env.api('PUT', '/api/me/theme', { token: env.tokens.sara, body: { theme: 'gold' } })).status, 400, 'the old themes are gone');
+    assert.equal((await env.api('PUT', '/api/theme-default', { token: env.tokens.sara, body: { theme: 'light' } })).status, 403);
+    await env.ok('PUT', '/api/theme-default', { token: env.tokens.owner, body: { theme: 'system' } });
+    assert.equal((await me('ali')).theme, 'system', 'people who never picked follow the default');
+    assert.equal((await me('sara')).theme, 'light', 'a person’s own pick stays');
     await env.ok('PUT', '/api/me/theme', { token: env.tokens.sara, body: { theme: null } });
     const s = await me('sara');
-    assert.equal(s.theme, 'gold'); assert.equal(s.theme_own, null); assert.equal(s.theme_default, 'gold');
+    assert.equal(s.theme, 'system'); assert.equal(s.theme_own, null); assert.equal(s.theme_default, 'system');
+    // someone who had picked one of the old themes sees dark
+    env.app.db.prepare("UPDATE users SET theme = 'gold' WHERE email = 'ali@test.com'").run();
+    assert.equal((await me('ali')).theme, 'dark');
   } finally { await env.close(); }
 });
