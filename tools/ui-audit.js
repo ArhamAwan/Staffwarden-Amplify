@@ -22,6 +22,13 @@ const { chromium } = require('playwright');
   const mgr = await call('POST', '/api/users', { name: 'Ali Subhan', email: 'ali@northwind.test', password: 'pass-ali-1234567', role: 'manager', team_id: sales.id, manages_team_ids: [sales.id] }, tok);
   for (const [n, e, t] of [['Emma Clark', 'emma', dev.id], ['Liam Brooks', 'liam', dev.id], ['Olivia Hart', 'olivia', sales.id], ['Noah Price', 'noah', sales.id], ['Ava Stone', 'ava', vid.id], ['Mia Chen', 'mia', lng.id]])
     await call('POST', '/api/users', { name: n, email: e + '@northwind.test', password: 'pass-' + e + '-12345', team_id: t }, tok);
+  // the redesigned pages get awkward data too: a long project name, tasks due at every distance, a client
+  const day = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+  const pj = await call('POST', '/api/projects', { name: 'Customer Success Onboarding Programme for Enterprise Accounts', lead_id: mgr.id }, tok);
+  for (const [t, d] of [['Write the very long welcome email that goes to every new enterprise account manager', -3], ['Product photos', 0], ['Menu page', 2], ['Quarterly review', 12], ['Tidy the drive', null]])
+    await call('POST', '/api/tasks', { title: t, project_id: pj.id, due_day: d == null ? null : day(d) }, tok);
+  const cl = await call('POST', '/api/clients', { name: 'Harbor and Pine Realty Group of Northern California' }, tok);
+  await call('PUT', `/api/clients/${cl.id}/projects/${pj.id}`, { on: true }, tok);
   let problems = 0;
   const b = await chromium.launch();
   const out = process.argv[2];
@@ -75,7 +82,18 @@ const { chromium } = require('playwright');
     const priv = await overflow(p, '#set-privacy');
     const ss = await p.$('#s-ss'); await ss.evaluate((x) => x.closest('section,.card,form').scrollIntoView({ block: 'start' })); await p.waitForTimeout(300);
     await p.screenshot({ path: `${out}/schedule-${w}.png` });
-    if (pageOver > 0 || cards.length || dlg.length || priv.length || person.length || errs.length) problems++;
+    // the redesigned pages: nothing sideways, nothing sticking out of its card
+    const v5 = [];
+    for (const [route, name] of [['/#/', 'home'], ['/#/?more=1', 'home-more'], ['/#/me', 'day'], ['/#/tasks?who=all', 'tasks'], ['/#/projects', 'projects'], [`/#/project?id=${pj.id}`, 'project'], ['/#/clients', 'clients'], [`/#/clients?id=${cl.id}`, 'client']]) {
+      await p.goto(base + route); await p.waitForTimeout(1800);
+      await p.evaluate(() => { document.querySelectorAll('.ngate').forEach((x) => { let e = x; while (e.parentElement && e.parentElement !== document.body) e = e.parentElement; e.remove(); }); });
+      await p.screenshot({ path: `${out}/v5-${name}-${w}.png`, fullPage: true });
+      const side = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (side > 0) v5.push(`${name} sideways ${side}px`);
+      for (const sc of ['.v5-need', '.v5-num', '.v5-wcard', '.v5-trow', '.v5-review', '.v5-preset', '.hero-team']) for (const x of await overflow(p, sc)) v5.push(`${name}: ${x}`);
+    }
+    if (pageOver > 0 || cards.length || dlg.length || priv.length || person.length || errs.length || v5.length) problems++;
+    console.log(`${w}: redesigned pages ${v5.length ? v5.join(' ; ') : 'ok'}`);
     console.log(`${w}: page sideways ${pageOver}px | cards ${cards.length ? cards.join(' ; ') : 'ok'} | dialog ${dlg.length ? dlg.join(' ; ') : 'ok'} | private windows ${priv.length ? priv.join(' ; ') : 'ok'} | person dialog ${person.length ? person.join(' ; ') : 'ok'} | errors ${errs.length}`);
     await cx.close();
   }

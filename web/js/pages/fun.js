@@ -90,6 +90,23 @@ actions['fun-edit'] = async (el) => {
 // ---------- the owner's "Needs a nudge" board ----------
 const t12 = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const SAID = { break: 'On a break', meeting: 'In a meeting', reading: 'Reading or thinking', back: 'Back to work' };
+// the owner's rules for nudging idle people, on its own (the dashboard folds it under one line)
+function rulesPanel(b) {
+  const r = b.rules;
+  const sel = (name, val, opts, unit) => html`<select class="nb-sel" data-idle="${name}" aria-label="${unit}">${opts.map((o) => html`<option value="${o}" ${o === val ? raw('selected') : ''}>${o}</option>`)}</select>`;
+  const rules = html`<section class="panel nb-r"><header><h2>When Staffwarden flags someone</h2></header><div class="body"><ul class="nb-rl">
+    <li><span class="switch"><input type="checkbox" data-idle="on" aria-label="Ask when idle" ${r.on ? raw('checked') : ''}><span></span></span><span>Ask “Still there?” after <span class="nowrap">${sel('ask_min', r.ask_min, [10, 15, 20, 30], 'minutes idle')} min</span> idle</span></li>
+    <li><span class="switch"><input type="checkbox" disabled checked aria-label="Tell me"><span></span></span><span>Tell me after <span class="nowrap">${sel('alert_min', r.alert_min, [20, 30, 45, 60, 90], 'minutes idle before I hear')} min</span> idle with the timer on</span></li>
+    <li><span class="switch"><input type="checkbox" data-idle="low_on" aria-label="Low activity" ${r.low_on ? raw('checked') : ''}><span></span></span><span>Tell me when activity is under <span class="nowrap">${sel('low_pct', r.low_pct, [10, 15, 20, 30, 40], 'percent activity')}%</span> for an hour</span></li>
+    <li><span class="switch"><input type="checkbox" data-idle="tell_lead" aria-label="Tell their team lead" ${r.tell_lead ? raw('checked') : ''}><span></span></span><span>Also tell their team lead</span></li></ul>
+    <p class="hint">People are always asked first, and see the same rules you set. Breaks, time off and “In a meeting” don’t count. HR never sees this.</p></div></section>`;
+  return rules;
+}
+export function nudgeRules(b) {
+  if (!b || S.me.role !== 'owner') return '';
+  const r = b.rules;
+  return html`<details class="v5-rules" data-k="nbrules"><summary>${r.on ? `People are asked after ${r.ask_min} min idle. You hear after ${r.alert_min}.` : 'Idle nudges are off.'} <span class="linkbtn">Change</span></summary><div class="nb-mb">${rulesPanel(b)}</div></details>`;
+}
 export function nudgeBoard(b) {
   const owner = S.me.role === 'owner';
   const r = b.rules;
@@ -104,13 +121,7 @@ export function nudgeBoard(b) {
   const board = html`<section class="panel nb"><header><h2>Needs a nudge</h2>${b.flags.length ? html`<span class="an-pill bad">${plural(b.flags.length, 'person', 'people')}</span>` : ''}</header><div class="body">
     ${b.flags.length ? html`<div class="nb-g">${b.flags.map(card)}</div>` : html`<p class="muted">Nobody right now. People are asked first; you hear if it goes on${r.on ? '' : ', but the rules are off'}.</p>`}</div></section>`;
   if (!owner) return b.flags.length ? board : '';
-  const sel = (name, val, opts, unit) => html`<select class="nb-sel" data-idle="${name}" aria-label="${unit}">${opts.map((o) => html`<option value="${o}" ${o === val ? raw('selected') : ''}>${o}</option>`)}</select>`;
-  const rules = html`<section class="panel nb-r"><header><h2>When Staffwarden flags someone</h2></header><div class="body"><ul class="nb-rl">
-    <li><span class="switch"><input type="checkbox" data-idle="on" aria-label="Ask when idle" ${r.on ? raw('checked') : ''}><span></span></span><span>Ask “Still there?” after <span class="nowrap">${sel('ask_min', r.ask_min, [10, 15, 20, 30], 'minutes idle')} min</span> idle</span></li>
-    <li><span class="switch"><input type="checkbox" disabled checked aria-label="Tell me"><span></span></span><span>Tell me after <span class="nowrap">${sel('alert_min', r.alert_min, [20, 30, 45, 60, 90], 'minutes idle before I hear')} min</span> idle with the timer on</span></li>
-    <li><span class="switch"><input type="checkbox" data-idle="low_on" aria-label="Low activity" ${r.low_on ? raw('checked') : ''}><span></span></span><span>Tell me when activity is under <span class="nowrap">${sel('low_pct', r.low_pct, [10, 15, 20, 30, 40], 'percent activity')}%</span> for an hour</span></li>
-    <li><span class="switch"><input type="checkbox" data-idle="tell_lead" aria-label="Tell their team lead" ${r.tell_lead ? raw('checked') : ''}><span></span></span><span>Also tell their team lead</span></li></ul>
-    <p class="hint">People are always asked first, and see the same rules you set. Breaks, time off and “In a meeting” don’t count. HR never sees this.</p></div></section>`;
+  const rules = rulesPanel(b);
   if (!b.flags.length) {
     // nobody to nudge: one quiet line, with the rules folded inside
     return html`<details class="panel nb-mini" data-k="nbmini"><summary><span class="nb-ok"></span><b>Nobody needs a nudge</b><span class="muted">${r.on ? `People are asked after ${r.ask_min} min idle; you hear after ${r.alert_min}` : 'Idle nudges are off'}</span><span class="linkbtn">Rules</span></summary><div class="nb-mb">${rules}</div></details>`;

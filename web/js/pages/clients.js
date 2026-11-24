@@ -31,75 +31,69 @@ export const clientsPage = {
   async load(q) {
     const id = Number(q.get('id'));
     const onAssets = id && q.get('tab') === 'assets';
-    const [list, projects, health, inbox, assets] = await Promise.all([get('/api/clients?all=1'), get('/api/projects'), id ? null : get('/api/client-health').catch(() => ({})), id ? null : get('/api/client-inbox').catch(() => null), onAssets ? loadAssets({ client: id }) : null]);
+    const [list, projects, health, inbox, assets] = await Promise.all([get('/api/clients?all=1'), get('/api/projects'), id ? null : get('/api/client-health').catch(() => ({})), get('/api/client-inbox').catch(() => null), onAssets ? loadAssets({ client: id }) : null]);
     return { list, projects, health, inbox, assets, one: id ? await get(`/api/clients/${id}`) : null };
   },
   after(view, data) { if (data && data.assets) assetsAfter(view); },
   render({ list, projects, one, health, inbox, assets }, q) {
-    if (one) return clientPage(one, projects, assets);
-    const active = list.filter((c) => !c.archived);
-    if (active.length && health && Object.keys(health).length) return healthPage(list, health, inbox, q);
-    return html`<div class="page-h"><div><h1>Clients</h1><p class="sub">${active.length ? `${plural(active.length, 'client')}. Give people at a client a sign-in, and they follow their projects in the client portal.` : 'Give your clients a sign-in to follow their projects.'}</p></div>
-      <div class="tools"><button class="btn primary" data-act="client-new">${raw('+')} New client</button></div></div>
-      ${list.length ? html`<div class="clist">${list.map((c) => html`<a class="panel cl-card" href="#/clients?id=${c.id}" data-k="c${c.id}"><div class="cl-top"><span class="cl-mark" aria-hidden="true">${marks(c.name)}</span><div><h2>${c.name}</h2><span class="muted small">${[c.city, c.retainer_hours ? `${c.retainer_hours}h a month` : ''].filter(Boolean).join(' · ') || 'No details yet'}</span></div>${c.archived ? html`<span class="tag off"><i></i>Archived</span>` : ''}</div>
-        <div class="cl-stats"><span><b class="num">${c.projects.length}</b> ${c.projects.length === 1 ? 'project' : 'projects'}</span><span><b class="num">${c.people_count}</b> can sign in</span></div>
-        <div class="cl-proj">${c.projects.map((p) => html`<span class="pkey" style="background:${p.color}">${p.key}</span>`)}${c.projects.length ? html`<span class="muted small">${c.projects.map((p) => p.name).join(', ')}</span>` : html`<span class="faint small">No project linked yet</span>`}</div></a>`)}</div>`
-        : html`<section class="panel">${empty('No clients yet', html`Add a client, link their project and invite the people there. They see progress, tasks and the team, and can chat, approve and request work.<div class="mt"><button class="btn primary" data-act="client-new">${raw('+')} Add the first client</button></div>`)}</section>`}
-      <p class="small muted cl-never">${icon('lock')} ${NEVER}</p>`;
+    if (one) return clientPage(one, projects, assets, inbox);
+    return clientsHome(list, health || {}, inbox, q);
   },
 };
 
-// the Clients page as a table of how each client is doing, worst first
-function healthPage(list, health, inbox, q) {
-  const RANK = { risk: 0, watch: 1, good: 2 };
-  const HL = { risk: 'At risk', watch: 'Watch', good: 'Good' };
-  const rows = list.filter((c) => !c.archived && health[c.id]).sort((a, b) => RANK[health[a.id].health] - RANK[health[b.id].health] || health[b.id].oldest_min - health[a.id].oldest_min);
-  const archived = list.filter((c) => c.archived);
-  const lead = (c) => { const p = c.projects.find((x) => x.lead_name); return p ? p.lead_name.split(' ')[0] : null; };
-  const tr = (c) => { const h = health[c.id]; return html`<tr data-act="go-client" data-id="${c.id}" data-k="c${c.id}"><td><span class="clh-n"><span class="cmark" style="width:36px;height:36px;font-size:13px;background:${avColor(1000 + c.id)}" aria-hidden="true">${marks(c.name)}</span><span><a href="#/clients?id=${c.id}"><b>${c.name}</b></a><span>${c.people_count ? plural(c.people_count, 'person', 'people') : 'Nobody invited'}${lead(c) ? ` · led by ${lead(c)}` : ''}</span></span></span></td>
-    <td><span class="hpill ${h.health}"><i></i>${HL[h.health]}</span>${h.reasons.length ? html`<span class="clh-why">${h.reasons.join('. ')}</span>` : html`<span class="clh-why">Answered on time, signed in recently</span>`}</td>
-    <td>${h.last_seen_at ? html`${relTime(h.last_seen_at)}${h.last_seen_by ? html`<span class="clh-why">${h.last_seen_by.split(' ')[0]}</span>` : ''}` : html`<span class="muted">Not yet</span>`}</td>
-    <td>${h.waiting ? html`<span class="waitc ${h.level}">${icon('clock')}${h.waiting}, oldest ${waitText(h.oldest_min)}</span>` : html`<span class="muted">Nothing</span>`}</td>
-    <td>${h.retainer_pct == null ? html`<span class="muted">No retainer</span>` : html`<b>${h.retainer_pct}%</b><span class="clh-bar"><i class="${h.retainer_pct >= 95 ? 'late' : h.retainer_pct >= 80 ? 'warn' : ''}" style="width:${Math.min(100, h.retainer_pct)}%"></i></span>`}</td>
-    <td>${h.rating == null ? html`<span class="muted">None yet</span>` : html`<b class="stars">★ ${h.rating}</b><span class="clh-why">${plural(h.ratings, 'rating')}</span>`}</td></tr>`; };
-  // many clients: find one by name, 25 at a time
-  const found = findPeople(rows, q), pg = longList(found, q);
-  return html`<div class="page-h"><div><h1>Clients</h1><p class="sub">${plural(rows.length, 'client')} · ${plural(rows.reduce((n, c) => n + c.projects.length, 0), 'project')} · everyone who can sign in to a portal</p></div>
-      <div class="tools"><a class="btn" href="#/inbox">${icon('chat')} Client inbox</a><button class="btn primary" data-act="client-new">${raw('+')} Add a client</button></div></div>
-    ${clientBento(rows, health, inbox)}
-    <section class="panel"><header><h2>All clients</h2><span class="muted small">Worst first</span>${rows.length > 8 ? findBox(q, 'Find a client') : ''}</header><div class="body" style="overflow-x:auto">${found.length ? '' : empty(`No client called “${q.get('find')}”`, 'Check the spelling, or clear the search.')}<table class="clh-t"><thead><tr><th>Client</th><th>Health</th><th>Last signed in</th><th>Waiting on us</th><th>Retainer this month</th><th>Milestone ratings</th></tr></thead><tbody>${pg.items.map(tr)}</tbody></table>${pg.more}</div>
-      <details class="clh-how"><summary>${icon('help')}How health is worked out</summary><div class="clh-how-b"><ul class="pdots">${['More than one reply waiting over 4 hours, or one over a day', 'Nobody has signed in for 10 days or more'].map((x) => html`<li class="late">${x}</li>`)}${['A reply past 4 hours', 'The last milestone rated 3 stars or less', 'Retainer past 95% with days left'].map((x) => html`<li class="warn">${x}</li>`)}</ul><p class="muted small">Red points make a client <b>At risk</b>, amber ones <b>Watch</b>. Only owners and managers see this. Clients never do.</p></div></details>
-      ${archived.length ? html`<p class="clh-arch small muted">Archived: ${archived.map((c, i) => html`${i ? ', ' : ''}<a href="#/clients?id=${c.id}">${c.name}</a>`)}</p>` : ''}</section>
-    <p class="small muted cl-never">${icon('lock')} ${NEVER}</p>`;
+// ================= the Clients page: who is waiting on us, then every client =================
+const LEVEL = { late: 'bad', warn: 'warn', ok: '' };
+export function waitingCards(items, { compact = false } = {}) {
+  return html`<div class="v5-wait">${items.map((x) => { const first = x.from ? x.from.name : short(x.client); const owner = x.owner ? x.owner.name.split(' ')[0] : null;
+    return html`<article class="v5-wcard l-${LEVEL[x.level] || 'ok'}" data-k="w${x.key}">
+      <div class="v5-wtop">${clientMark(x.client, x.client_id, 40)}<span class="v5-wwho"><b>${first}</b><small>${x.client}, ${x.project}</small></span><span class="v5-wpill">Waiting ${waitText(x.waited_min)}</span></div>
+      <p class="v5-wtext">${x.private ? html`${icon('lock')} A direct message for ${owner || 'someone on the team'}. Only they can read it.` : x.text}</p>
+      <div class="v5-wfoot"><span>${KIND[x.kind]}${x.private ? '' : `, ${x.mine ? 'you to answer' : owner ? `${owner} to answer` : 'nobody on it yet'}`}</span>
+        <span class="v5-wacts">${x.private ? (owner && isMgr() ? html`<button type="button" class="btn sm" data-act="ibx-remind" data-key="${x.key}">Remind ${owner}</button>` : '')
+          : html`${!x.mine && owner && isMgr() && !compact ? html`<button type="button" class="btn sm" data-act="ibx-remind" data-key="${x.key}">Remind ${owner}</button>` : ''}<a class="btn sm primary" href="#/inbox?i=${encodeURIComponent(x.key)}">Reply</a>`}</span></div></article>`; })}</div>`;
 }
-// four tiles over the table: what is waiting on us, how they rate us, who looked in, the retainers
-function clientBento(rows, health, inbox) {
-  const items = (inbox && inbox.items) || [], late = items.filter((i) => i.level === 'late').length;
-  const rated = rows.filter((c) => health[c.id].rating != null), nRatings = rated.reduce((n, c) => n + health[c.id].ratings, 0);
-  const avg = nRatings ? Math.round((rated.reduce((n, c) => n + health[c.id].rating * health[c.id].ratings, 0) / nRatings) * 10) / 10 : null;
-  const seen = rows.flatMap((c) => (health[c.id].seen_week || []).map((p) => ({ ...p, client: c.name })));
-  const ret = rows.filter((c) => health[c.id].retainer_hours);
-  const used = ret.reduce((n, c) => n + health[c.id].month_secs, 0), of = ret.reduce((n, c) => n + health[c.id].retainer_hours * 3600, 0);
-  const daysLeft = ret.length ? health[ret[0].id].days_left : null;
-  const h = (secs) => `${Math.round(secs / 3600)}h`;
-  return html`<section class="kpis bento cl-bento" aria-label="Clients at a glance">
-    <div class="kpi bt-wt"><div class="l">${icon('chat')}Waiting on us${late ? html`<span class="bt-chip late">${late} past 4 hours</span>` : ''}</div>
-      ${items.length ? html`<ul class="bt-list">${items.slice(0, 5).map((i) => html`<li><i class="d-${i.level}"></i><a href="#/inbox"><b>${i.client}</b>: ${i.text}</a><span class="num">${waitText(i.waited_min)}</span></li>`)}</ul>${items.length > 5 ? html`<a class="bt-foot" href="#/inbox">${items.length - 5} more in the client inbox</a>` : ''}`
-        : html`<div class="bt-noshot">${icon('check')}<span>Nothing is waiting on the team. Every client message, request and change has an answer.</span></div>`}
-      ${inbox && inbox.summary ? html`<div class="f bt-sum">${inbox.summary.typical_reply_min != null ? html`Typical reply this week <b>${waitText(inbox.summary.typical_reply_min)}</b> · ` : ''}<b>${inbox.summary.answered_today}</b> ${inbox.summary.answered_today === 1 ? 'reply' : 'replies'} to clients in the last day</div>` : ''}</div>
-    <div class="kpi bt-rt"><div class="l">${icon('trophy')}Average rating</div>${avg == null ? html`<div class="v">–</div><div class="f">No milestone rated yet</div>` : html`<div class="bt-row"><div class="v">${avg}</div><span class="bt-stars" aria-label="${avg} out of 5">${[1, 2, 3, 4, 5].map((n) => html`<i class="${n <= Math.round(avg) ? 'on' : ''}">★</i>`)}</span></div><div class="f">From ${plural(nRatings, 'milestone rating')}</div>`}</div>
-    <div class="kpi bt-sg"><div class="l">${icon('users')}Signed in this week</div>${seen.length ? html`<span class="stack bt-faces">${seen.slice(0, 6).map((p) => html`<span class="avatar sm" style="background:${avColor(2000 + p.id)}" title="${p.name}, ${p.client}">${initials(p.name)}</span>`)}${seen.length > 6 ? html`<span class="avatar sm more">+${seen.length - 6}</span>` : ''}</span>` : html`<div class="v">0</div>`}
-      <div class="f">${seen.length ? `${plural(seen.length, 'person', 'people')} across ${plural(new Set(seen.map((p) => p.client)).size, 'client')}` : 'Nobody at a client has looked in'}</div></div>
-    <div class="kpi bt-rn"><div class="l">${icon('clock')}Retainers this month${of && ret.length > 1 ? html`<span class="bt-r">${h(used)} of ${h(of)}</span>` : ''}</div>
-      ${ret.length ? html`<div class="bt-row"><div class="v">${Math.round((100 * used) / of)}%</div><span class="bt-say">of the month's retainer hours used, ${h(Math.max(0, of - used))} left</span></div><ul class="bt-ret">${ret.slice(0, 4).map((c) => { const x = health[c.id], pct = Math.round((100 * x.month_secs) / (x.retainer_hours * 3600)); return html`<li><span><b>${c.name}</b><span class="num">${h(x.month_secs)} of ${x.retainer_hours}h</span></span><span class="clh-bar"><i class="${pct >= 95 ? 'late' : pct >= 80 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></span></li>`; })}</ul>
-        <div class="f">${daysLeft != null ? `${plural(daysLeft, 'day')} left this month` : ''}</div>`
-        : html`<div class="bt-noshot">${icon('clock')}<span>No client has a monthly retainer. Set one in a client's details to see the hours used here.</span></div>`}</div>
-  </section>`;
+function clientsHome(list, health, inbox, q) {
+  const active = list.filter((c) => !c.archived), archived = list.filter((c) => c.archived);
+  const items = (inbox && inbox.items) || [];
+  const mineOnly = q.get('f') === 'mine';
+  const shownW = items.filter((x) => !mineOnly || x.mine);
+  const nWait = new Set(items.map((x) => x.client_id)).size;
+  const oldest = items.length ? items.reduce((a, x) => (x.waited_min > a.waited_min ? x : a)) : null;
+  const say = !active.length ? 'Give your clients a sign-in to follow their projects.'
+    : items.length ? `${nWait === 1 ? '1 client is' : `${nWait} clients are`} waiting for a reply. The oldest has waited ${waitText(oldest.waited_min)}.`
+      : `Nobody is waiting on us. ${plural(active.length, 'client')}, ${plural(active.reduce((n, c) => n + c.projects.length, 0), 'project')}.`;
+  const RANK = { risk: 0, watch: 1, good: 2 }, HL = { risk: 'At risk', watch: 'Worth a look', good: 'All good' };
+  const waitingOf = (id) => items.filter((x) => x.client_id === id);
+  const rows = [...active].sort((a, b) => (waitingOf(b.id).length > 0) - (waitingOf(a.id).length > 0) || ((RANK[(health[a.id] || {}).health] ?? 3) - (RANK[(health[b.id] || {}).health] ?? 3)) || a.name.localeCompare(b.name));
+  const found = findPeople(rows, q), pg = longList(found, q);
+  const anyRet = rows.some((c) => health[c.id] && health[c.id].retainer_pct != null);
+  const lead = (c) => { const p = c.projects.find((x) => x.lead_name); return p ? p.lead_name : null; };
+  const tr = (c) => { const h = health[c.id], w = waitingOf(c.id);
+    const status = w.length ? html`<span class="v5-flag f-${w.some((x) => x.level === 'late') ? 'bad' : 'warn'}">Waiting on us, ${waitText(Math.max(...w.map((x) => x.waited_min)))}</span>`
+      : h ? html`<span class="v5-flag f-${h.health === 'risk' ? 'bad' : h.health === 'watch' ? 'warn' : 'ok'}">${HL[h.health]}</span>${h.reasons.length ? html`<span class="v5-sub">${h.reasons.join('. ')}</span>` : ''}` : html`<span class="faint">–</span>`;
+    return html`<tr class="link" data-act="go-client" data-id="${c.id}" data-k="c${c.id}" tabindex="0"><td><span class="clh-n">${clientMark(c.name, c.id, 40)}<span><a href="#/clients?id=${c.id}"><b>${c.name}</b></a><span class="v5-sub">${plural(c.projects.length, 'project')}, ${c.people_count ? `${plural(c.people_count, 'person', 'people')} can sign in` : 'nobody invited yet'}${lead(c) ? `. Led by ${lead(c)}` : ''}</span></span></span></td>
+      <td>${h && h.last_seen_at ? html`${relTime(h.last_seen_at)}${h.last_seen_by ? html`<span class="v5-sub">${h.last_seen_by}</span>` : ''}` : html`<span class="muted">Not signed in yet</span>`}</td>
+      <td>${status}</td>
+      ${anyRet ? html`<td>${h && h.retainer_pct != null ? html`<b>${h.retainer_pct}%</b><span class="clh-bar"><i class="${h.retainer_pct >= 95 ? 'late' : h.retainer_pct >= 80 ? 'warn' : ''}" style="width:${Math.min(100, h.retainer_pct)}%"></i></span>` : html`<span class="faint">None</span>`}</td>` : ''}</tr>`; };
+  return html`<div class="page-h"><div><h1>Clients</h1><p class="sub">${say}</p></div>
+      <div class="tools"><button class="btn primary" data-act="client-new">${raw('+')} Add a client</button></div></div>
+    ${active.length ? html`<section class="v5-sec" aria-labelledby="wt-h"><div class="v5-sh"><h2 id="wt-h">Waiting for a reply</h2>${items.some((x) => x.mine) || mineOnly ? html`<label class="check small"><input type="checkbox" data-q="f" data-on="mine" ${mineOnly ? raw('checked') : ''}><span>Only mine</span></label>` : ''}</div>
+      ${shownW.length ? html`${waitingCards(shownW)}<p class="v5-note">Amber after 2 hours without a reply, red after 4.${inbox && inbox.summary && inbox.summary.typical_reply_min != null ? ` This week the team usually answered in ${waitText(inbox.summary.typical_reply_min)}.` : ''}</p>`
+        : html`<p class="v5-ok">${items.length ? 'Nothing waiting on you. Untick Only mine to see the rest.' : 'Every client has an answer. New messages, requests and comments show up here.'}</p>`}</section>` : ''}
+    ${list.length ? html`<section class="v5-sec" aria-labelledby="ac-h"><div class="v5-sh"><h2 id="ac-h">All clients</h2>${rows.length > 8 ? findBox(q, 'Find a client') : ''}</div>
+      ${rows.length ? html`<div class="panel flush"><div class="tbl-wrap"><table class="t v5-clients"><thead><tr><th>Client</th><th>Last signed in</th><th>How it’s going</th>${anyRet ? html`<th>Retainer this month</th>` : ''}</tr></thead><tbody>${found.length ? pg.items.map(tr) : ''}</tbody></table></div>${found.length ? '' : html`<div class="body">${empty(`No client called “${q.get('find')}”`, 'Check the spelling, or clear the search.')}</div>`}${pg.more}</div>` : ''}
+      ${Object.keys(health).length ? html`<details class="clh-how"><summary>${icon('help')}How “How it’s going” is worked out</summary><div class="clh-how-b"><ul class="pdots">${['More than one reply waiting over 4 hours, or one over a day', 'Nobody has signed in for 10 days or more'].map((x) => html`<li class="late">${x}</li>`)}${['A reply past 4 hours', 'The last milestone rated 3 stars or less', 'Retainer past 95% with days left'].map((x) => html`<li class="warn">${x}</li>`)}</ul><p class="muted small">Red points make a client <b>At risk</b>, amber ones <b>Worth a look</b>. Only owners and managers see this. Clients never do.</p></div></details>` : ''}
+      ${archived.length ? html`<p class="clh-arch small muted">Archived: ${archived.map((c, i) => html`${i ? ', ' : ''}<a href="#/clients?id=${c.id}">${c.name}</a>`)}</p>` : ''}</section>`
+      : html`<section class="panel">${empty('No clients yet', html`Add a client, link their project and invite the people there. They see progress, tasks and the team, and can chat, approve and request work.<div class="mt"><button class="btn primary" data-act="client-new">${raw('+')} Add the first client</button></div>`)}</section>`}
+    <p class="small muted cl-never">${icon('lock')} ${NEVER}</p>`;
 }
 actions['go-client'] = (el, e) => { if (e.target.closest('a')) return; S.navigate(`#/clients?id=${el.dataset.id}`); };
 
-function clientPage(c, projects, assets) {
+function clientPage(c, projects, assets, inbox) {
   const s = c.settings;
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const waiting = ((inbox && inbox.items) || []).filter((x) => x.client_id === c.id);
+  const preset = q.get('share') === 'custom' ? 'custom' : presetOf(s);
   const linked = new Set(c.projects.map((p) => p.id));
   const free = projects.filter((p) => !linked.has(p.id) && !p.archived && !p.client_id);
   const switchRow = ([k, label, choices, hint]) => html`<div class="cs-row" data-k="s${k}"><div><b>${label}</b>${hint ? html`<span>${hint}</span>` : ''}</div>
@@ -108,21 +102,41 @@ function clientPage(c, projects, assets) {
   return html`<div class="page-h"><a class="crumb" href="#/clients">${icon('left')}Clients</a><div><h1>${c.name}${c.archived ? html` <span class="tag off"><i></i>Archived</span>` : ''}</h1><p class="sub">${[c.city, c.tz_name ? `Their time: ${c.tz_name.split('/').pop().replace(/_/g, ' ')}` : '', c.retainer_hours ? `${c.retainer_hours}-hour monthly retainer` : 'No retainer'].filter(Boolean).join(' · ')}</p></div>
     <div class="tools"><button class="btn" data-act="client-edit" data-id="${c.id}">${icon('gear')} Details</button><button class="btn primary" data-act="client-invite" data-id="${c.id}">${raw('+')} Invite someone</button></div>
     <nav class="tabs" aria-label="Client">${[['', 'Overview'], ['assets', 'Assets']].map(([v, n]) => html`<button type="button" class="tab" data-act="q" ${raw(qAttr('tab', v))} aria-current="${(assets ? 'assets' : '') === v ? 'page' : 'false'}">${n}</button>`)}</nav></div>
-    ${assets ? assetsPanel(assets) : html`<div class="cols"><div>
+    ${!assets && waiting.length ? html`<section class="v5-sec" aria-labelledby="cw-h"><div class="v5-sh"><h2 id="cw-h">Waiting for a reply</h2></div>${waitingCards(waiting, { compact: true })}</section>` : ''}
+    ${assets ? assetsPanel(assets) : html`<div class="cols v5-cl"><div>
       <section class="panel flush"><header><h2>People who can sign in</h2><span class="muted small">They sign in at this same address with their email</span></header>
         ${c.people.length ? html`<ul class="cl-people">${c.people.map((p) => html`<li data-k="u${p.id}" class="${p.active ? '' : 'off'}">${cav(p)}<div><b>${p.name}</b><span>${p.email}${p.title ? ` · ${p.title}` : ''}</span><span class="faint">${!p.active ? 'Turned off' : p.last_seen_at ? `Last here ${relTime(p.last_seen_at)}` : p.joined_at ? `Joined ${relTime(p.joined_at)}` : 'Hasn’t signed in yet'}</span></div>
           <label class="check small"><input type="checkbox" data-cperson="can_approve" data-id="${p.id}" ${p.can_approve ? raw('checked') : ''} ${p.active ? '' : raw('disabled')}><span>Can approve</span></label>
           <div class="cl-pa"><button class="linkbtn" data-act="client-reset" data-id="${p.id}" data-name="${p.name}">New password</button><button class="linkbtn ${p.active ? 'danger-ink' : ''}" data-act="client-active" data-id="${p.id}" data-on="${p.active ? '' : '1'}" data-name="${p.name}">${p.active ? 'Turn off' : 'Turn on'}</button></div></li>`)}</ul>`
           : html`<div class="body">${empty('Nobody can sign in yet', html`Invite the people you work with there. They get a password to sign in with, which you pass on.<div class="mt"><button class="btn primary sm" data-act="client-invite" data-id="${c.id}">${raw('+')} Invite someone</button></div>`)}</div>`}</section>
-      <section class="panel flush"><header><h2>Projects</h2>${free.length ? html`<label class="sr" for="cl-add">Link a project</label><select id="cl-add" data-clink="${c.id}" style="width:auto"><option value="">Link a project…</option>${free.map((p) => html`<option value="${p.id}">${p.key} · ${p.name}</option>`)}</select>` : ''}</header>
-        ${c.projects.length ? html`<ul class="cl-projl">${c.projects.map((p) => html`<li data-k="p${p.id}"><span class="pkey" style="background:${p.color}">${p.key}</span><a href="#/project?id=${p.id}&tab=client"><b>${p.name}</b></a><span class="muted small">${p.lead_name ? `Led by ${p.lead_name}` : 'No lead'}</span><button class="linkbtn danger-ink" data-act="client-unlink" data-id="${c.id}" data-pid="${p.id}" data-name="${p.name}">Unlink</button></li>`)}</ul>`
+      <section class="panel flush"><header><h2>Projects and conversations</h2>${free.length ? html`<label class="sr" for="cl-add">Link a project</label><select id="cl-add" data-clink="${c.id}" style="width:auto"><option value="">Link a project…</option>${free.map((p) => html`<option value="${p.id}">${p.key} · ${p.name}</option>`)}</select>` : ''}</header>
+        ${c.projects.length ? html`<ul class="cl-projl">${c.projects.map((p) => html`<li data-k="p${p.id}"><span class="pkey" style="background:${p.color}">${p.key}</span><a href="#/project?id=${p.id}&tab=client"><b>${p.name}</b></a><span class="muted small">${p.lead_name ? `Led by ${p.lead_name}. ` : ''}<a href="#/project?id=${p.id}&tab=client">Open the conversation</a></span><button class="linkbtn danger-ink" data-act="client-unlink" data-id="${c.id}" data-pid="${p.id}" data-name="${p.name}">Unlink</button></li>`)}</ul>`
           : html`<div class="body">${empty('No project linked', free.length ? 'Link the project you do for them. They only ever see linked projects.' : 'Create a project first, then link it here.')}</div>`}</section>
     </div><div>
-      <section class="panel"><header><h2>What ${short(c.name)} sees</h2></header><div class="body"><div class="cs-list">${SETTINGS.map(switchRow)}</div>
+      <section class="panel"><header><h2>What ${short(c.name)} sees</h2></header><div class="body">
+        <div class="v5-presets" role="radiogroup" aria-label="What they see">${[['usual', 'The usual', 'Tasks, files, chat, requests, approvals and hours by person.'], ['progress', 'Progress only', 'The same, without any hours.'], ['all', 'Everything', 'Also hours by task, who is on it right now, and when your team is online.'], ['custom', 'Choose for myself', 'Pick each item below.']].map(([v, n, d]) => html`<button type="button" role="radio" aria-checked="${String(preset === v)}" class="v5-preset" data-act="cl-preset" data-v="${v}" data-id="${c.id}"><b>${n}</b><small>${d}</small></button>`)}</div>
+        ${preset === 'custom' ? html`<div class="cs-list">${SETTINGS.map(switchRow)}</div>` : ''}
         <p class="cl-never small">${icon('lock')} ${NEVER}</p></div></section>
       <section class="panel"><div class="body"><button class="btn ${c.archived ? '' : 'danger'} sm" data-act="client-archive" data-id="${c.id}" data-on="${c.archived ? '' : '1'}">${c.archived ? 'Bring back' : 'Archive this client'}</button><p class="hint">${c.archived ? 'Their people can sign in again.' : 'Nobody at the client can sign in while it is archived. Nothing is deleted.'}</p></div></section>
     </div></div>`}`;
 }
+
+// the two usual ways of sharing, so most people never need the switches
+const PRESETS = {
+  usual: { tasks: 'all', people: true, files: true, on_it_now: false, hours: 'person', messages: true, direct: true, requests: true, approvals: true, presence: false },
+  progress: { tasks: 'all', people: true, files: true, on_it_now: false, hours: 'off', messages: true, direct: true, requests: true, approvals: true, presence: false },
+  all: { tasks: 'all', people: true, files: true, on_it_now: true, hours: 'task', messages: true, direct: true, requests: true, approvals: true, presence: true },
+};
+function presetOf(s) {
+  for (const [k, v] of Object.entries(PRESETS)) if (Object.entries(v).every(([kk, vv]) => (typeof vv === 'boolean' ? !!s[kk] === vv : s[kk] === vv))) return k;
+  return 'custom';
+}
+actions['cl-preset'] = async (el) => {
+  const v = el.dataset.v, q = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (v === 'custom') { q.set('share', 'custom'); location.hash = `#/clients?${q}`; return; }
+  q.delete('share');
+  try { await patch(`/api/clients/${el.dataset.id}`, { settings: PRESETS[v] }); toast(v === 'all' ? 'Saved. The team has been told the client can see who is on it now.' : 'Saved'); location.hash = `#/clients?${q}`; S.refresh(); } catch (e) { toast(errMsg(e), true); }
+};
 
 function clientForm(c) {
   return html`<div class="field"><label class="f" for="cn">Name</label><input id="cn" name="name" required maxlength="100" value="${c ? c.name : ''}" placeholder="Harbor & Pine Realty"></div>
@@ -639,7 +653,7 @@ export const inboxPage = {
     const facts = [summary.waiting ? `${plural(summary.waiting, 'thing')} waiting${summary.clients > 1 ? ` across ${plural(summary.clients, 'client')}` : ''}` : 'Nothing waiting',
       summary.late ? `${summary.late} late` : '', summary.typical_reply_min != null ? `you usually answer in ${waitText(summary.typical_reply_min)}` : '',
       summary.answered_today ? `${summary.answered_today} answered today` : ''].filter(Boolean);
-    const head = html`<div class="page-h ibx2-h"><div><h1>Client inbox</h1><p class="sub">${facts.map((x, i) => html`${i ? ' · ' : ''}${i === 1 && summary.late ? html`<b class="ibx2-late">${x}</b>` : x}`)}</p></div></div>`;
+    const head = html`<div class="page-h ibx2-h">${isMgr() ? html`<a class="crumb" href="#/clients">${icon('left')}Clients</a>` : ''}<div><h1>${isMgr() ? 'Reply to clients' : 'Clients'}</h1><p class="sub">${facts.map((x, i) => html`${i ? ' · ' : ''}${i === 1 && summary.late ? html`<b class="ibx2-late">${x}</b>` : x}`)}</p></div></div>`;
     // ---------- left: what clients are waiting on ----------
     const seg = (label, n, on, v) => html`<button type="button" data-act="q" ${raw(qAttr('f', v))} aria-current="${on ? 'page' : 'false'}">${label}${n ? html`<span>${n}</span>` : ''}</button>`;
     const filters = html`<div class="ibx2-f"><nav class="ibx2-seg" aria-label="Show">${seg('Everything', items.length, !f, '')}${seg('Mine', items.filter((x) => x.mine).length, f === 'mine', 'mine')}${seg('Late', items.filter((x) => x.level === 'late').length, f === 'late', 'late')}</nav>

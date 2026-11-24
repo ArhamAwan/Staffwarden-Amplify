@@ -62,6 +62,9 @@ module.exports = (ctx) => {
     const seen = new Set(), first = shots.filter((s) => !seen.has(s.user_id) && seen.add(s.user_id));
     // the owner's dashboard shows who needs attention right now (in place of the boost card)
     if (user.role === 'owner' && ctx.attentionNow) { try { const ids = new Set(list.map((u) => u.id)); d.attention = ctx.attentionNow(user, day).filter((a) => ids.has(a.id)); } catch (e) { console.error('attention', e); d.attention = null; } }
+    // which team each person is in, so the owner's dashboard can sum up team by team
+    const teamOf = new Map(list.map((u) => [u.id, u.team_id || null]));
+    for (const m of d.members || []) m.team_id = teamOf.get(m.user_id) ?? null;
     d.recent_shots = [...first, ...shots.filter((s) => !first.includes(s))].slice(0, 4).sort((a, b) => (a.taken_at < b.taken_at ? 1 : -1)).map((s) => ({ id: s.id, user_id: s.user_id, user_name: names.get(s.user_id), taken_at: s.taken_at, privacy: s.privacy || null }));
     return d;
   });

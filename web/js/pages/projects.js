@@ -36,56 +36,38 @@ export const projectsPage = {
   render(list, q) {
     const show = q.get('show') || 'open';
     const term = (q.get('q') || '').trim().toLowerCase();
-    const shown = list.filter((p) => (show === 'archived' ? p.archived : !p.archived && (show === 'done' ? p.status === 'done' : p.status !== 'done')))
+    const isMine = (p) => (p.lead && p.lead.id === S.me.id) || (p.deputy && p.deputy.id === S.me.id) || p.members.some((m) => m.id === S.me.id);
+    const shown = list.filter((p) => (show === 'archived' ? p.archived : show === 'mine' ? !p.archived && p.status !== 'done' && isMine(p) : !p.archived && (show === 'done' ? p.status === 'done' : p.status !== 'done')))
       .filter((p) => !term || `${p.key} ${p.name} ${p.client || ''}`.toLowerCase().includes(term));
-    const active = list.filter((p) => !p.archived && p.status === 'active').length, hold = list.filter((p) => !p.archived && p.status === 'on_hold').length;
-    const mine = !isMgr();
+    const openList = list.filter((p) => !p.archived && p.status !== 'done');
+    const late = openList.filter((p) => p.counts.overdue).length, review = openList.reduce((n, p) => n + p.counts.in_review, 0);
+    const mgr = isMgr();
+    const say = !openList.length ? (mgr ? 'No projects yet.' : 'You aren’t in any project yet.')
+      : html`${plural(openList.length, mgr ? 'active project' : 'project')}${mgr ? '' : ' you’re part of'}.${late ? html` <b class="bad-ink">${late === 1 ? '1 has' : `${late} have`} overdue tasks</b>${review ? ',' : '.'}` : ''}${review ? html` ${plural(review, 'task')} ${review === 1 ? 'is' : 'are'} waiting for review.` : ''}`;
+    const mineN = openList.filter(isMine).length;
+    // client work first, then the newest; things needing attention rise within that
+    const sorted = [...shown].sort((a, b) => (b.counts.overdue > 0) - (a.counts.overdue > 0) || (b.counts.in_review > 0) - (a.counts.in_review > 0) || (!!b.client_id - !!a.client_id) || a.name.localeCompare(b.name));
     return html`
-      <div class="page-h"><div><h1>Projects</h1><p class="sub">${mine ? 'Projects you are part of' : `${plural(active, 'active project')}${hold ? `, ${hold} on hold` : ''}`}</p></div>
-        <div class="tools">
-          <div class="seg" role="group" aria-label="Show">${[['open', 'Open'], ['done', 'Done'], ['archived', 'Archived']].map(([v, n]) => html`<button type="button" data-act="q" ${raw(qAttr('show', v === 'open' ? '' : v))} aria-pressed="${String(show === v)}">${n}</button>`)}</div>
-          <label class="sr" for="pq">Search projects</label><input id="pq" class="search" type="search" placeholder="Search" value="${q.get('q') || ''}" data-q="q">
-          ${isMgr() ? html`<button class="btn primary" data-act="project-new">${raw('+')} New project</button>` : html`<button class="btn" data-act="guide-projects">${icon('help')} How projects work</button>`}</div></div>
-      ${show === 'open' && !term && shown.length ? summary(shown) : ''}
-      ${shown.length ? grouped(shown)
-        : html`<section class="panel">${empty(term ? 'No projects match' : show === 'open' ? (mine ? 'You are not in any project yet' : 'No projects yet') : `No ${show} projects`,
-          mine ? 'A manager or project manager adds you to a project. Its tasks then show up here and in the desktop app.' : show === 'open' ? html`<button class="btn primary mt" data-act="project-new">${raw('+')} Create the first project</button>` : '')}</section>`}`;
+      <div class="page-h"><div><h1>Projects</h1><p class="sub">${say}</p></div>
+        <div class="tools">${mgr ? html`<button class="btn primary" data-act="project-new">${raw('+')} New project</button>` : html`<button class="btn" data-act="guide-projects">${icon('help')} How projects work</button>`}</div></div>
+      <div class="v5-filters">
+        <div class="seg" role="group" aria-label="Which projects">${[['open', 'Active', openList.length], ...(mgr && mineN ? [['mine', 'Mine', mineN]] : []), ['done', 'Finished'], ['archived', 'Archived']].map(([v, n, c]) => html`<button type="button" data-act="q" ${raw(qAttr('show', v === 'open' ? '' : v))} aria-pressed="${String(show === v)}">${n}${c != null ? html` <span class="faint">${c}</span>` : ''}</button>`)}</div>
+        <label class="sr" for="pq">Search projects</label><input id="pq" class="search" type="search" placeholder="Search projects or clients" value="${q.get('q') || ''}" data-q="q"></div>
+      ${shown.length ? html`<section class="panel flush"><div class="tbl-wrap"><table class="t v5-projects"><thead><tr><th>Project</th><th>Run by</th><th>Progress</th><th>Needs attention</th><th class="r">This month</th></tr></thead><tbody>
+        ${sorted.map((p) => {
+          const c = p.counts;
+          const flags = [c.overdue ? html`<span class="v5-chip c-bad">${c.overdue} overdue</span>` : '', c.in_review ? html`<span class="v5-chip c-warn">${c.in_review} to review</span>` : '', c.unassigned ? html`<span class="v5-chip">${c.unassigned} not assigned</span>` : ''].filter(Boolean);
+          return html`<tr class="link" data-k="p${p.id}" data-act="go" data-href="#/project?id=${p.id}" tabindex="0">
+            <td><span class="v5-pn"><i style="background:${p.color}" aria-hidden="true"></i><span><b>${p.name}</b><span class="v5-sub">${p.client_id ? p.client : 'Internal'}${p.status === 'on_hold' ? ', on hold' : ''}${p.due_day && p.status !== 'done' ? html`, ${dueText(p)}` : ''}</span></span></span></td>
+            <td>${p.lead ? (p.lead.id === S.me.id ? 'You' : p.lead.name) : html`<span class="faint">Nobody yet</span>`}</td>
+            <td><span class="v5-prog"><span class="v5-bar"><i style="width:${c.progress_pct || 0}%"></i></span><span class="v5-sub">${c.total ? `${c.done} of ${c.total} done` : 'Nothing planned yet'}</span></span></td>
+            <td>${flags.length ? html`<span class="v5-flags">${flags}</span>` : c.total ? html`<span class="good-ink small">On track</span>` : html`<span class="faint small">No tasks yet</span>`}</td>
+            <td class="r num">${p.month_secs ? dur(p.month_secs) : html`<span class="faint">–</span>`}</td></tr>`;
+        })}</tbody></table></div></section>`
+        : html`<section class="panel">${empty(term ? 'No projects match' : show === 'open' ? (mgr ? 'No projects yet' : 'You are not in any project yet') : show === 'mine' ? 'No projects of yours' : `No ${show === 'done' ? 'finished' : show} projects`,
+          !mgr ? 'A manager or project manager adds you to a project. Its tasks then show up here and in the desktop app.' : show === 'open' ? html`<button class="btn primary mt" data-act="project-new">${raw('+')} Create the first project</button>` : '')}</section>`}`;
   },
 };
-
-// a bento over the open projects: this week's hours by project, and the numbers that need someone
-function summary(list) {
-  const sum = (f) => list.reduce((n, p) => n + f(p), 0);
-  const open = sum((p) => p.counts.open), late = sum((p) => p.counts.overdue), lateIn = list.filter((p) => p.counts.overdue).length;
-  const review = sum((p) => p.counts.in_review), week = sum((p) => p.week_secs || 0), month = sum((p) => p.month_secs || 0);
-  const top = [...list].sort((a, b) => (b.week_secs || 0) - (a.week_secs || 0)).slice(0, 7), max = Math.max(1, ...top.map((p) => p.week_secs || 0));
-  const tile = (cls, label, ic, val, foot, href, area) => html`<a class="kpi ${cls} bt-${area}" href="${href}"><div class="l">${icon(ic)}${label}</div><div class="v">${val}</div><div class="f">${foot}</div></a>`;
-  return html`<section class="kpis bento pj-bento" aria-label="Projects at a glance">
-    <div class="kpi bt-chart"><div class="l">${icon('chart')}Hours this week, by project<span class="bt-r">${dur(week)} in total</span></div>
-      ${week ? html`<div class="pj-bars">${top.map((p) => html`<a class="pj-bar" href="#/project?id=${p.id}" title="${p.name}: ${dur(p.week_secs || 0)} this week"><span class="pj-bv num">${p.week_secs ? hoursText(p.week_secs) : '–'}</span><i style="height:calc((100% - 44px) * ${Math.max(0.03, (p.week_secs || 0) / max).toFixed(3)});--pc:${p.color}"></i><span class="pj-bn">${p.key}</span></a>`)}</div>`
-        : html`<div class="bt-noshot">${icon('clock')}<span>No time on projects this week yet. Hours show here as soon as someone tracks time on a project.</span></div>`}</div>
-    ${tile('', 'Open tasks', 'tasks', String(open), `across ${plural(list.length, 'project')}`, '#/tasks', 'a')}
-    ${tile(late ? 'bad' : 'good', 'Past deadline', 'cal', String(late), late ? `in ${plural(lateIn, 'project')}` : 'Nothing late', '#/tasks?due=overdue', 'b')}
-    ${tile(review ? 'warn' : '', 'Waiting for approval', 'check', String(review), 'in review', '#/tasks?status=in_review', 'c')}
-    ${tile('', 'This month', 'clock', dur(month), 'tracked on projects', '#/reports?group=project', 'd')}
-  </section>`;
-}
-
-// one grid of cards, client work first; each card says whose it is (a client, or internal)
-function grouped(list) {
-  const client = list.filter((p) => p.client_id).sort((a, b) => String(a.client).localeCompare(String(b.client))), own = list.filter((p) => !p.client_id);
-  return html`<div class="pgrid pj-all">${[...client, ...own].map(cardHtml)}</div>`;
-}
-function cardHtml(p) {
-  const c = p.counts;
-  return html`<a class="pcard" href="#/project?id=${p.id}" data-k="p${p.id}" style="--pc:${p.color}">
-    <div class="pc-top">${keyBlock(p)}<div class="pc-name"><h2>${p.name}</h2><span>${p.client_id ? html`<b class="pc-cl">${icon('client')}${p.client}</b>` : 'Internal'} · ${p.lead ? `Run by ${p.lead.name}` : 'No manager yet'}</span></div>${statusTag(p)}</div>
-    ${p.description ? html`<p class="pc-desc">${p.description}</p>` : ''}
-    <div class="pc-prog"><div class="pc-prog-l"><b class="num">${c.progress_pct == null ? '–' : c.progress_pct + '%'}</b><span>${c.total ? `${c.done} of ${plural(c.total, 'task')} done` : 'No tasks yet'}</span></div>${meter(c.progress_pct || 0, 'good')}</div>
-    <div class="pc-stats"><span><b class="num">${c.open}</b> open</span>${c.overdue ? html`<span class="bad-ink"><b class="num">${c.overdue}</b> overdue</span>` : ''}${c.in_review ? html`<span><b class="num">${c.in_review}</b> in review</span>` : ''}${p.tracked_secs ? html`<span>${icon('clock')}${dur(p.tracked_secs)}</span>` : ''}</div>
-    <div class="pc-foot">${p.members.length ? faces(p.members) : html`<span class="faint small">${p.access === 'everyone' ? 'Open to everyone' : 'No members yet'}</span>`}${dueText(p) || ''}</div>
-  </a>`;
-}
 
 // ---------------- one project ----------------
 let cur = null;
@@ -126,27 +108,29 @@ export const projectPage = {
     if (t && bar.scrollWidth > bar.clientWidth) { const l = t.offsetLeft - bar.offsetLeft, r = l + t.offsetWidth; if (l < bar.scrollLeft || r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = Math.max(0, r - bar.clientWidth + 16); }
   },
   render({ p, tasks, client, assets, plan }, q) {
-    const tab = ['board', 'list', 'members', 'client', 'assets', 'plan'].includes(q.get('tab')) && (q.get('tab') !== 'assets' || assets) && (q.get('tab') !== 'client' || client) && (q.get('tab') !== 'plan' || p.can_plan) ? q.get('tab') : 'overview';
+    const asked = { board: 'tasks', list: 'tasks', overview: 'about' }[q.get('tab')] || q.get('tab');
+    const tab = ['about', 'members', 'client', 'assets', 'plan'].includes(asked) && (asked !== 'assets' || assets) && (asked !== 'client' || client) && (asked !== 'plan' || p.can_plan) ? asked : 'tasks';
+    const tview = q.get('view') === 'list' || q.get('tab') === 'list' ? 'list' : 'board';
     const whoF = q.get('who') || '';
     const shown = whoF ? tasks.filter((t) => (whoF === 'none' ? t.assignee_id == null : String(t.assignee_id) === whoF)) : tasks;
-    const tabs = [['overview', 'Overview'], ['board', 'Board'], ['list', 'List'], ...(p.can_plan ? [['plan', 'Plan today']] : []), ['assets', 'Assets'], ['members', 'Team', p.members.length], ...(p.client_id || isMgr() ? [['client', p.client_id ? 'Client' : 'Share with a client']] : [])];
+    const tabs = [['tasks', 'Tasks'], ...(p.can_plan ? [['plan', 'Plan today']] : []), ['members', 'Team', p.members.length], ...(p.client_id || isMgr() ? [['client', p.client_id ? 'Client' : 'Share with a client']] : []), ['assets', 'Files'], ['about', 'About']];
     const waiting = tasks.filter((t) => t.review_mine).length;
     let body, sub = '';
-    if (tab === 'overview') body = overview(p, tasks);
+    if (tab === 'about') body = overview(p, tasks);
     else if (tab === 'members') body = teamTab(p, plan && plan.day === plan.today ? plan : null);
     else if (tab === 'plan') body = planTab(p, plan);
     else if (tab === 'client') body = clientTab(p, client);
     else if (tab === 'assets') body = assetsPanel(assets, { onProject: true });
     else {
       const filter = select({ q: 'who', value: whoF, label: 'Assignee', options: [['', 'Everyone'], ['none', 'Unassigned'], ...p.members.map((m) => [String(m.id), m.id === S.me.id ? 'Me' : m.name])] });
-      sub = html`<div class="subbar">${filter}<span class="muted small">${plural(shown.filter((t) => t.status !== 'done').length, 'open task')}.${tab === 'board' ? ' Drag cards between columns; finished work goes to In review.' : ' Open a task to change it.'}</span></div>`;
-      body = html`${shown.length ? (tab === 'board' ? boardHtml(shown, { showProject: false }) : listHtml(shown, { showProject: false })) : html`<section class="panel">${empty('No tasks here yet', html`<button class="btn primary mt" data-act="task-new" data-project="${p.id}">${raw('+')} Add the first task</button>`)}</section>`}`;
+      sub = html`<div class="subbar"><div class="seg" role="group" aria-label="View">${[['board', 'Board'], ['list', 'List']].map(([v, n]) => html`<button type="button" data-act="q" ${raw(qAttr('view', v === 'board' ? '' : v))} aria-pressed="${String(tview === v)}">${n}</button>`)}</div>${filter}<span class="muted small">${plural(shown.filter((t) => t.status !== 'done').length, 'open task')}.${tview === 'board' ? ' Drag cards between columns. Finished work goes to In review.' : ' Open a task to change it.'}</span></div>`;
+      body = html`${shown.length ? (tview === 'board' ? boardHtml(shown, { showProject: false }) : listHtml(shown, { showProject: false })) : html`<section class="panel">${empty('No tasks here yet', html`<button class="btn primary mt" data-act="task-new" data-project="${p.id}">${raw('+')} Add the first task</button>`)}</section>`}`;
     }
     return html`
       <div class="page-h phead" style="--pc:${p.color}"><a class="crumb" href="#/projects">${icon('left')}Projects</a><div class="ph-id">${keyBlock(p, true)}<div><h1>${p.name} ${statusTag(p)}</h1>
-          <p class="sub">${p.client ? `${p.client} · ` : ''}${p.lead ? `Run by ${p.lead.id === S.me.id ? 'you' : p.lead.name}` : 'No project manager yet'}${p.due_day ? ` · Due ${dayShort(p.due_day)}` : ''}${p.access === 'everyone' ? ' · Open to everyone' : ''}</p></div></div>
+          <p class="sub">${p.client ? `For ${p.client}. ` : ''}${p.lead ? `Run by ${p.lead.id === S.me.id ? 'you' : p.lead.name}.` : 'No project manager yet.'} ${p.counts.total ? `${p.counts.done} of ${plural(p.counts.total, 'task')} done` : 'No tasks yet'}${p.counts.overdue ? html`, <b class="bad-ink">${p.counts.overdue} overdue</b>` : ''}.${p.due_day && p.status !== 'done' ? ` Due ${dayShort(p.due_day)}.` : ''}</p></div></div>
         <div class="tools">${waiting ? html`<a class="btn" href="#/review">${icon('check')} Waiting for you <span class="tab-n">${waiting}</span></a>` : ''}${p.can_manage ? html`<button class="btn" data-act="project-settings">${icon('gear')} Settings</button>` : html`<button class="btn" data-act="guide-projects">${icon('help')} How it works</button>`}<button class="btn primary" data-act="task-new" data-project="${p.id}">${raw('+')} New task</button></div>
-        <nav class="tabs" aria-label="Project views">${tabs.map(([v, n, count]) => html`<button type="button" class="tab" data-act="q" ${raw(qAttr('tab', v === 'overview' ? '' : v))} aria-current="${tab === v ? 'page' : 'false'}">${n}${count != null ? html`<span class="tab-n" aria-label="${plural(count, 'person', 'people')}">${count}</span>` : ''}${v === 'client' && client && client.pj && client.pj.unread ? html`<span class="badge" aria-label="${client.pj.unread} unread">${client.pj.unread}</span>` : ''}</button>`)}</nav>
+        <nav class="tabs" aria-label="Project views">${tabs.map(([v, n, count]) => html`<button type="button" class="tab" data-act="q" ${raw(qAttr('tab', v === 'tasks' ? '' : v))} aria-current="${tab === v ? 'page' : 'false'}">${n}${count != null ? html`<span class="tab-n" aria-label="${plural(count, 'person', 'people')}">${count}</span>` : ''}${v === 'client' && client && client.pj && client.pj.unread ? html`<span class="badge" aria-label="${client.pj.unread} unread">${client.pj.unread}</span>` : ''}</button>`)}</nav>
         ${sub}</div>
       ${body}`;
   },

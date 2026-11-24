@@ -43,75 +43,124 @@ function card(t, { showProject = true } = {}) {
   </article>`;
 }
 
+// When something is due, in the words the list groups by
+function whenOf(t, today) {
+  if (!t.due_day) return 'none';
+  if (t.overdue || t.due_day < today) return 'over';
+  if (t.due_day === today) return 'today';
+  if (t.due_day <= addDays(today, 6)) return 'week';
+  return 'later';
+}
+const WHEN = [['over', 'Overdue', 'bad'], ['today', 'Today', 'warn'], ['week', 'This week', ''], ['later', 'Later', ''], ['none', 'No due date', '']];
+function dueWords(t, today) {
+  if (!t.due_day) return '';
+  if (t.status === 'done') return 'Done';
+  const days = Math.round((Date.parse(today) - Date.parse(t.due_day)) / 86400000);
+  if (days > 0) return days === 1 ? '1 day late' : `${days} days late`;
+  if (days === 0) return 'Today';
+  if (days === -1) return 'Tomorrow';
+  if (days > -7) return dayShort(t.due_day).split(',')[0];
+  return dayShort(t.due_day);
+}
+// one task as a row: a tick to finish it, what it is, where it stands, when it's due
+export function taskRow(t, { today = myToday(), showWho = false, showProject = true } = {}) {
+  const mine = t.assignee_id === S.me.id || (!t.assignee_id && t.created_by === S.me.id);
+  const canTick = t.status !== 'done' && t.status !== 'in_review' && (mine || t.can_manage);
+  const stage = t.status === 'in_review' ? ['In review', 'warn'] : t.status === 'in_progress' && t.review_rounds ? ['Changes asked for', 'bad'] : t.status === 'in_progress' ? ['In progress', 'info'] : null;
+  const w = whenOf(t, today);
+  return html`<li class="v5-trow${t.status === 'done' ? ' is-done' : ''}" data-k="r${t.id}">
+    ${canTick ? html`<button type="button" class="v5-tick" data-act="task-tick" data-id="${t.id}" aria-label="Finish ${t.title}"><span></span></button>` : t.status === 'done' ? html`<span class="v5-tick done" aria-hidden="true"><span></span></span>` : html`<span class="v5-tick off" aria-hidden="true"><span></span></span>`}
+    ${showWho ? (t.assignee ? html`<span class="avatar sm" style="background:${avColor(t.assignee_id)}" title="${t.assignee}">${initials(t.assignee)}</span>` : html`<span class="avatar sm none" title="Not assigned">?</span>`) : ''}
+    <span class="v5-tt" data-act="open-task" data-id="${t.id}" tabindex="0" role="button" aria-label="Open ${t.title}"><b>${t.title}</b><small>${[showWho ? (t.assignee || 'Not assigned') : null, showProject ? (t.project || 'No project') : null].filter(Boolean).join(', ')}${t.steps && t.steps.total ? `, ${t.steps.done} of ${t.steps.total} steps` : ''}</small></span>
+    ${stage ? html`<span class="v5-chip c-${stage[1]}">${stage[0]}</span>` : ''}${t.priority === 'urgent' || t.priority === 'high' ? html`<span class="prio p-${t.priority}"><i></i>${PRIORITY[t.priority]}</span>` : ''}
+    <span class="v5-due w-${t.status === 'done' ? 'done' : w}">${dueWords(t, today)}</span></li>`;
+}
+
 export default {
   title: 'Tasks',
   async load(q) {
     const mgr = isMgr();
-    const assignee = q.get('who') || (mgr ? 'all' : 'me');
+    const assignee = q.get('who') || 'me';
     const [tasks, projects, , day, sum] = await Promise.all([
-      get(`/api/tasks${qs({ assignee, project: q.get('project') === 'all' ? null : q.get('project'), due: q.get('due'), q: q.get('q'), status: q.get('status') })}`),
+      get(`/api/tasks${qs({ assignee, project: q.get('project') || null, q: q.get('q') })}`),
       get('/api/projects'),
       mgr ? loadPeople() : Promise.resolve([]),
       loadMyDay(),
       get('/api/tasks/summary').catch(() => ({})),
     ]);
+    // work waiting for me to approve, right at the top
+    const review = sum.to_review ? (await get('/api/tasks?assignee=all&status=in_review').catch(() => [])).filter((t) => t.review_mine) : [];
     cache = { tasks, projects, people: mgr ? S.people : [] };
-    return { tasks, projects, assignee, day, toReview: sum.to_review || 0 };
+    return { tasks, projects, assignee, day, review };
   },
-  render({ tasks, projects, assignee, day, toReview }, q) {
-    const mgr = isMgr();
-    const view = q.get('view') === 'list' ? 'list' : 'board';
+  render({ tasks, projects, assignee, day, review }, q) {
+    const mgr = isMgr(), today = myToday();
+    const view = q.get('view') === 'board' ? 'board' : 'list';
     const open = tasks.filter((t) => t.status !== 'done');
-    const over = open.filter((t) => t.overdue).length, review = tasks.filter((t) => t.status === 'in_review').length;
-    const tools = html`
-      <div class="seg" role="group" aria-label="View">${[['board', 'Board'], ['list', 'List']].map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('view', v === 'board' ? '' : v))} aria-pressed="${String(view === v)}">${t}</button>`)}</div>
-      ${mgr ? select({ q: 'who', value: assignee, label: 'Person', options: [['all', 'Everyone'], ['me', 'My tasks'], ['unassigned', 'Unassigned'], ...cache.people.filter((p) => p.id !== S.me.id).map((p) => [p.id, p.name])] }) : ''}
-      ${projects.length ? select({ q: 'project', value: q.get('project') || '', label: 'Project', options: [['', 'All projects'], ['none', 'No project'], ...projects.map((p) => [p.id, `${p.key} · ${p.name}`])] }) : ''}
-      ${select({ q: 'due', value: q.get('due') || '', label: 'Due', options: [['', 'Any deadline'], ['overdue', 'Overdue'], ['today', 'Due today'], ['week', 'Due this week'], ['none', 'No deadline']] })}
-      <label class="sr" for="tq">Search tasks</label><input id="tq" class="search" type="search" placeholder="Search" value="${q.get('q') || ''}" data-q="q">
-      ${S.me.role === 'employee' ? html`<button class="btn" data-act="guide-projects" aria-label="How tasks work" title="How tasks work">${icon('help')}</button>` : ''}
-      <button class="btn primary" data-act="task-new" data-project="${/^\d+$/.test(q.get('project') || '') ? q.get('project') : ''}">${raw('+')} New task</button>`;
-    const reviewBanner = toReview ? html`<div class="banner info"><span><b>${plural(toReview, 'task')}</b> waiting for you to approve.</span><a class="btn sm" href="#/review">Review ${toReview === 1 ? 'it' : 'them'}</a></div>` : '';
-    const dayPanel = !q.get('q') && !q.get('status') && (!q.get('who') || q.get('who') === 'me' || !mgr) ? myDay(day, { focus: q.get('view') === 'day' }) : '';
-    const filtered = q.get('status') ? html`<div class="banner"><span>Showing ${STATUS[q.get('status')] || q.get('status')} only.</span><button class="btn sm" data-act="q" ${raw(qAttr('status', ''))}>Show all</button></div>` : '';
-    // a manager (or anyone who runs a project) starts from a box per project; one opens its board
-    const runsAny = mgr || projects.some((p) => p.can_plan);
-    const boxes = runsAny && !q.get('project') && !q.get('q') && !q.get('status') && !q.get('due') && (!q.get('who') || q.get('who') === 'all') && q.get('view') !== 'list';
     const pid = /^\d+$/.test(q.get('project') || '') ? Number(q.get('project')) : null;
-    const back = runsAny && (pid || q.get('project') === 'none' || q.get('project') === 'all') ? html`<a class="crumb" href="#/tasks">${icon('left')}All projects</a>` : '';
+    const proj = pid && projects.find((p) => p.id === pid);
+    const mineView = assignee === 'me';
+    const person = !mineView && assignee !== 'all' && cache.people.find((p) => String(p.id) === String(assignee));
+    const by = (w) => open.filter((t) => whenOf(t, today) === w);
+    const over = by('over').length, dueToday = by('today').length;
+    const say = !open.length ? 'Nothing open.' : [over ? `${over} overdue` : null, dueToday ? `${dueToday} due today` : null].filter(Boolean).join(', ') || plural(open.length, 'open task');
+    const who = mineView ? '' : person ? `${person.name.split(' ')[0]} has ` : 'Your team has ';
+    const summary = !open.length ? (mineView ? 'Nothing open. Add something below to keep track of it.' : 'Nothing open here.') : `${who ? who + say : say.charAt(0).toUpperCase() + say.slice(1)}.`;
+    const scopes = mgr ? [['me', 'Mine'], ['all', 'Everyone']] : [];
+    const tools = html`
+      ${scopes.length ? html`<div class="seg" role="group" aria-label="Whose tasks">${scopes.map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('who', v === 'me' ? '' : v))} aria-pressed="${String(assignee === v)}">${t}</button>`)}</div>` : ''}
+      <div class="seg" role="group" aria-label="View">${[['list', 'List'], ['board', 'Board']].map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('view', v === 'list' ? '' : v))} aria-pressed="${String(view === v)}">${t}</button>`)}</div>
+      <button class="btn primary" data-act="task-new" data-project="${pid || ''}">${raw('+')} New task</button>`;
+    const filters = html`<div class="v5-filters">
+      ${mgr && cache.people.length ? select({ q: 'who', value: mineView ? '' : String(assignee), label: 'Person', options: [['', 'Just me'], ['all', 'Everyone'], ['unassigned', 'Not assigned'], ...cache.people.filter((p) => p.id !== S.me.id).map((p) => [p.id, p.name])] }) : ''}
+      ${projects.length ? select({ q: 'project', value: q.get('project') || '', label: 'Project', options: [['', 'All projects'], ['none', 'No project'], ...projects.filter((p) => !p.archived).map((p) => [p.id, p.name])] }) : ''}
+      <label class="sr" for="tq">Search tasks</label><input id="tq" class="search" type="search" placeholder="Search tasks" value="${q.get('q') || ''}" data-q="q"></div>`;
+    const reviewHtml = review.length ? html`<section class="v5-review" aria-labelledby="rv5-h"><h2 id="rv5-h">Waiting for your review</h2>
+      ${review.map((t) => html`<div class="v5-rvrow" data-k="rv${t.id}">${t.assignee ? html`<span class="avatar" style="background:${avColor(t.assignee_id)}">${initials(t.assignee)}</span>` : ''}
+        <span class="v5-tt" data-act="open-task" data-id="${t.id}" tabindex="0" role="button"><b>${t.title}</b><small>${[t.assignee ? `${t.assignee} sent it` : null, t.project].filter(Boolean).join(', ')}</small></span>
+        <span class="v5-rva"><button type="button" class="btn sm" data-act="t5-back" data-id="${t.id}">Send back</button><button type="button" class="btn sm good" data-act="t5-ok" data-id="${t.id}">Approve</button></span></div>`)}</section>` : '';
+    const quick = html`<form class="v5-quick" data-submit="t5-add" autocomplete="off"><span aria-hidden="true">+</span><label class="sr" for="t5q">Add a task</label><input id="t5q" name="title" maxlength="300" placeholder="${proj ? `Add a task to ${proj.name}` : 'Add a task for yourself, then press Enter'}"><input type="hidden" name="project_id" value="${pid || ''}"></form>`;
+    const dayPanel = mineView && !q.get('q') && !pid ? myDay(day, { focus: q.get('view') === 'day' }) : '';
     let body;
-    if (boxes) body = projectBoxes(projects, tasks);
-    else if (!tasks.length) body = html`<section class="panel">${empty(q.get('q') || q.get('due') || q.get('project') ? 'No tasks match' : 'No tasks yet', html`<button class="btn primary mt" data-act="task-new" data-project="${/^\d+$/.test(q.get('project') || '') ? q.get('project') : ''}">${raw('+')} Create the first task</button>`)}</section>`;
-    else body = view === 'board' ? boardHtml(tasks, { showProject: !pid }) : listHtml(tasks, { showProject: !pid });
+    if (view === 'board') body = tasks.length ? boardHtml(tasks, { showProject: !pid }) : html`<section class="panel">${empty('No tasks here yet', 'Add one with New task.')}</section>`;
+    else {
+      const showWho = !mineView;
+      const groups = WHEN.map(([w, label, tone]) => [w, label, tone, by(w).sort((a, b) => (a.due_day || '').localeCompare(b.due_day || '') || ['urgent', 'high', 'normal', 'low'].indexOf(a.priority) - ['urgent', 'high', 'normal', 'low'].indexOf(b.priority))]).filter(([, , , l]) => l.length);
+      const done = tasks.filter((t) => t.status === 'done');
+      body = html`${groups.length ? groups.map(([w, label, tone, list]) => html`<section class="v5-tg" data-k="g${w}" aria-label="${label}"><h2 class="v5-gh ${tone}">${label} <span>${list.length}</span></h2><ul class="v5-tlist">${list.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></section>`)
+        : html`<p class="v5-ok">${q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
+        ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
+    }
     return html`
-      <div class="page-h">${back}<div><h1>${pid && projects.find((p) => p.id === pid) ? projects.find((p) => p.id === pid).name : q.get('project') === 'none' ? 'Not in a project' : 'Tasks'}</h1><p class="sub">${boxes ? `${plural(projects.filter((p) => !p.archived && p.status !== 'done').length, 'project')} · ` : ''}${plural(open.length, 'open task')}${over ? html` · <b class="bad-ink">${over} overdue</b>` : ''}${review ? ` · ${review} in review` : ''}</p></div>
+      <div class="page-h"><div><h1>${proj ? proj.name : mineView ? 'Your tasks' : person ? `${person.name}’s tasks` : 'Tasks'}</h1><p class="sub">${summary}</p></div>
         <div class="tools">${tools}</div></div>
-      ${reviewBanner}${dayPanel}${filtered}${body}`;
+      ${reviewHtml}${filters}${view === 'list' ? quick : ''}${dayPanel}${body}`;
   },
 };
-
-// ---------- a box per project, for the people who run them ----------
-function projectBoxes(projects, tasks) {
-  const open = projects.filter((p) => !p.archived && p.status !== 'done');
-  const mineFirst = [...open].sort((a, b) => (b.can_plan - a.can_plan) || (b.counts.in_review - a.counts.in_review) || (b.counts.overdue - a.counts.overdue) || a.name.localeCompare(b.name));
-  const loose = tasks.filter((t) => !t.project_id && t.status !== 'done');
-  const looseOver = loose.filter((t) => t.overdue).length;
-  const box = (p) => {
-    const c = p.counts, waiting = tasks.filter((t) => t.project_id === p.id && t.review_mine).length;
-    return html`<a class="pbox" href="#/tasks?project=${p.id}" data-k="pb${p.id}" style="--pc:${p.color}">
-      <span class="pb-top"><span class="pkey" style="background:${p.color}" aria-hidden="true">${p.key}</span><span class="pb-n"><b>${p.name}</b><span class="muted small">${p.lead ? (p.lead.id === S.me.id ? 'Run by you' : `Run by ${p.lead.name}`) : 'No manager yet'}${p.client ? ` · ${p.client}` : ''}</span></span></span>
-      <span class="pb-c"><span><b class="num">${c.open}</b> open</span>${c.overdue ? html`<span class="bad-ink"><b class="num">${c.overdue}</b> overdue</span>` : ''}${c.in_review ? html`<span><b class="num">${c.in_review}</b> in review</span>` : ''}${c.unassigned ? html`<span><b class="num">${c.unassigned}</b> not assigned</span>` : ''}</span>
-      <span class="pjb-bar" aria-hidden="true"><i style="width:${c.progress_pct || 0}%"></i></span>
-      <span class="pb-f"><span class="muted small">${c.total ? `${c.progress_pct}% done` : 'No tasks yet'}</span>${waiting ? html`<span class="tag pending"><i></i>${waiting} waiting for you</span>` : html`<span class="pb-go">Open board ${icon('right')}</span>`}</span>
-    </a>`;
-  };
-  return html`<section class="pboxes" aria-label="Projects">
-    ${mineFirst.map(box)}
-    ${loose.length ? html`<a class="pbox loose" href="#/tasks?project=none" data-k="pb-none"><span class="pb-top"><span class="pkey none" aria-hidden="true">${icon('tasks')}</span><span class="pb-n"><b>Not in a project</b><span class="muted small">Personal and loose tasks</span></span></span>
-      <span class="pb-c"><span><b class="num">${loose.length}</b> open</span>${looseOver ? html`<span class="bad-ink"><b class="num">${looseOver}</b> overdue</span>` : ''}</span><span class="pb-f"><span></span><span class="pb-go">Open board ${icon('right')}</span></span></a>` : ''}
-    <a class="pbox all" href="#/tasks?project=all" data-k="pb-all"><span class="pb-top"><span class="pkey none" aria-hidden="true">${icon('dash')}</span><span class="pb-n"><b>Everything</b><span class="muted small">Every task on one board</span></span></span><span class="pb-f"><span></span><span class="pb-go">Open board ${icon('right')}</span></span></a>
-  </section>`;
-}
+actions['t5-add'] = async (f) => {
+  const title = f.title.value.trim();
+  if (!title) { f.title.focus(); return; }
+  const pid = f.project_id.value ? Number(f.project_id.value) : null;
+  try { await post('/api/tasks', { title, ...(pid ? { project_id: pid } : {}) }); f.title.value = ''; toast('Added'); S.refresh(); } catch (e) { toast(errMsg(e), true); }
+};
+// finish a task with one tick; work that needs approving goes to review instead
+actions['task-tick'] = async (el) => {
+  const id = el.dataset.id, row = el.closest('li');
+  el.disabled = true; if (row) row.classList.add('is-ticking');
+  try { await patch(`/api/tasks/${id}`, { status: 'done' }); toast('Done'); }
+  catch (e) {
+    if (e.status === 403 && /review/i.test(e.message)) {
+      try { await patch(`/api/tasks/${id}`, { status: 'in_review' }); toast('Sent for review'); } catch (e2) { toast(errMsg(e2), true); el.disabled = false; if (row) row.classList.remove('is-ticking'); return; }
+    } else { toast(errMsg(e), true); el.disabled = false; if (row) row.classList.remove('is-ticking'); return; }
+  }
+  S.refresh();
+};
+actions['t5-ok'] = async (el) => {
+  el.disabled = true;
+  try { await post(`/api/tasks/${el.dataset.id}/approve`); toast('Approved'); S.refresh(); } catch (e) { toast(errMsg(e), true); el.disabled = false; }
+};
+actions['t5-back'] = (el) => openModal({ title: 'Send it back', submit: 'Send back', body: html`<div class="field"><label class="f" for="t5-n">What needs to change?</label><textarea id="t5-n" name="note" maxlength="2000" data-mention></textarea><p class="hint">Sending work back counts as a round of changes.</p></div>`,
+  onSubmit: async (fd) => { await post(`/api/tasks/${el.dataset.id}/send-back`, { note: fd.get('note') || null }); toast('Sent back'); S.refresh(); } });
 
 // The board and the list, shared with the project page.
 export function boardHtml(tasks, { showProject = true } = {}) {
