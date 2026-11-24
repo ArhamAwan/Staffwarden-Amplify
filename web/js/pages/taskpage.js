@@ -295,10 +295,40 @@ function liveStrip(t) {
 // ---------- the brief, the checks, the work ----------
 function brief(t, r) {
   if (!r.change && !t.description) return '';
-  return html`<section class="tk-card tk-md"><h2>What to do</h2>
-    ${r.change ? html`<label class="tk-sr" for="tk-desc">What and why</label><textarea id="tk-desc" class="tk-desc" data-tf="description" data-mention maxlength="10000" placeholder="What needs doing, and why. Type @ to mention someone.">${t.description}</textarea>` : html`<p class="tk-p">${t.description ? M(t.description) : 'No details yet.'}</p>`}
+  const editing = r.change && (ui.editBrief === t.id || !t.description);
+  return html`<section class="tk-card tk-md"><div class="tk-ch"><h2>What to do</h2>${r.change && !editing ? html`<button type="button" class="tk-btn tk-ghost tk-sm" data-act="tk-editbrief">${I('pen', 14)} Edit</button>` : ''}</div>
+    ${editing ? html`<label class="tk-sr" for="tk-desc">What and why</label><textarea id="tk-desc" class="tk-desc" data-tf="description" data-mention maxlength="10000" placeholder="What needs doing, and why. Number the steps (1. 2. 3.) and they show as a list. Type @ to mention someone.">${t.description}</textarea>`
+      : briefHtml(t.description)}
     <p class="tk-small tk-muted" style="margin:0">Written by ${t.creator || 'someone'}${t.created_at ? ` · ${relTime(t.created_at)}` : ''}</p>
   </section>`;
+}
+// The brief as people write it: "1. Step" lines become numbered steps (the lines under one are its details),
+// "- item" lines become bullets, blank lines start a new paragraph.
+function briefHtml(text) {
+  const blocks = []; let step = null, para = null, list = null, gap = false;
+  const close = () => { para = null; list = null; gap = true; };
+  for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
+    const l = line.trim();
+    const num = l.match(/^(\d{1,3})[.)]\s+(.+)$/), bul = l.match(/^[-*\u2022]\s+(.+)$/);
+    const into = step ? step.body : blocks;
+    if (!l) { close(); continue; }
+    if (num) { step = { n: num[1], title: num[2], body: [] }; blocks.push({ step }); close(); gap = false; continue; }
+    if (bul) { if (!list) { list = { items: [] }; into.push({ list, gap }); para = null; } list.items.push(bul[1]); gap = false; continue; }
+    if (!para) { para = { lines: [] }; into.push({ para, gap }); list = null; }
+    para.lines.push(l); gap = false;
+  }
+  // a note after a blank line under the last step ("When you're done, send it for review") is about the whole task
+  if (step && step.body.length) { const k = step.body.findIndex((b, i) => i > 0 && b.gap); if (k > 0) blocks.push(...step.body.splice(k)); }
+  const part = (b) => b.para ? html`<p class="tk-bp">${b.para.lines.map((x, i) => html`${i ? raw('<br>') : ''}${M(x)}`)}</p>`
+    : b.list ? html`<ul class="tk-bl">${b.list.items.map((x) => html`<li>${M(x)}</li>`)}</ul>` : '';
+  const out = []; let steps = [];
+  const flush = () => { if (steps.length) out.push(html`<ol class="tk-steps">${steps}</ol>`); steps = []; };
+  for (const b of blocks) {
+    if (b.step) steps.push(html`<li class="tk-step"><span class="tk-sn" aria-hidden="true">${b.step.n}</span><div class="tk-sb"><b>${M(b.step.title)}</b>${b.step.body.map(part)}</div></li>`);
+    else { flush(); out.push(part(b)); }
+  }
+  flush();
+  return html`<div class="tk-brief">${out}</div>`;
 }
 
 function checksCard(t, r, { tick = false } = {}) {
@@ -713,6 +743,8 @@ actions['tk-tick'] = run(async (el) => {
   if (c) { c.checked = on; c.checked_by = on ? S.me.name : null; redraw(); }
   await patch(`/api/tasks/${t.id}/checks/${el.dataset.id}`, { checked: on }); done();
 });
+actions['tk-editbrief'] = () => { ui.editBrief = T().id; redraw(); setTimeout(() => { const d = document.getElementById('tk-desc'); if (d) { d.focus(); fitDesc(d); } }, 30); };
+const fitDesc = (d) => { d.style.height = 'auto'; d.style.height = `${d.scrollHeight + 4}px`; };
 actions['tk-delcheck'] = run(async (el) => { await del(`/api/tasks/${T().id}/checks/${el.dataset.id}`); done(); });
 actions['tk-step'] = run(async (el) => {
   const t = T(); const list = (t.steps_list || []).map((x, i) => ({ id: x.id, title: x.title, done: i === Number(el.dataset.i) ? el.checked : x.done }));
@@ -854,12 +886,14 @@ document.addEventListener('focusout', (e) => {
   if (!e.target.closest || !e.target.closest('.tkp') || !e.target.dataset.tf || !['title', 'description'].includes(e.target.dataset.tf)) return;
   const t = T(); if (!t) return;
   const v = e.target.value;
-  if ((t[e.target.dataset.tf] || '') === v) return;
+  if (e.target.dataset.tf === 'description' && v.trim()) ui.editBrief = null;
+  if ((t[e.target.dataset.tf] || '') === v) { if (e.target.dataset.tf === 'description') redraw(); return; }
   e.target.dispatchEvent(new Event('change', { bubbles: true }));
 });
 window.addEventListener('resize', () => { const ti = document.querySelector('.tk-title[data-tf]'); if (ti) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } });
 document.addEventListener('input', (e) => {
   if (e.target.classList && e.target.classList.contains('tk-title')) { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; }
+  if (e.target.id === 'tk-desc') fitDesc(e.target);
 });
 document.addEventListener('paste', (e) => {
   if (!document.querySelector('.tkp') || !e.clipboardData) return;

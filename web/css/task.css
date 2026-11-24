@@ -396,3 +396,16 @@
 .tkp .tk-metaw>.tk-morebtn svg{transition:transform .2s ease}
 @media (max-width:760px){.tkp .tk-meta>.tk-chip{flex-basis:150px}}
 .tkp .tk-meta>.tk-chip:not(.tk-np){flex:1.5 1 250px}
+/* the brief: numbered steps with their details under them, room between each */
+.tk-brief{display:flex;flex-direction:column;gap:14px;max-width:72ch;color:rgb(var(--v-e4dff7, 228 223 247));font-size:15.5px;line-height:1.65}
+.tk-bp{margin:0}
+.tk-bl{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.tk-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tk-step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid rgba(255,255,255,.07)}
+.tk-step:first-child{border-top:0;padding-top:4px}
+.tk-step:last-child{padding-bottom:2px}
+.tk-sn{width:28px;height:28px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;background:rgb(var(--v-9b7bff, 155 123 255) / .16);color:rgb(var(--v-c9bbff, 201 187 255));margin-top:1px}
+.tk-sb{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
+.tk-sb > b{font-size:16px;font-weight:650;line-height:1.45;color:rgb(var(--v-f2efff, 242 239 255))}
+.tk-sb .tk-bp,.tk-sb .tk-bl{color:rgb(var(--v-c8c2e6, 200 194 230))}
+.tk-card .tk-ch .tk-btn.tk-sm{height:32px}
