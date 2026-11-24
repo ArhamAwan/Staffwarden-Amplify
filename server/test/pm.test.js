@@ -45,7 +45,7 @@ test('the owner picks the manager; the manager picks a stand-in from anyone; the
 });
 const notesHas = (list, re) => list.some((n) => re.test(n.title));
 
-test('the manager approves; the stand-in approves the manager’s own work; the owner is never asked', async () => {
+test('the manager approves; the manager’s own work is theirs to approve; the owner is never asked', async () => {
   const t = await env.ok('POST', '/api/tasks', { token: T('hira'), body: { title: 'Explainer', project_id: proj.id, assignee_id: ids.sara } });
   await env.ok('PATCH', `/api/tasks/${t.id}`, { token: T('sara'), body: { status: 'in_review' } });
   const v = await one('sara', t.id);
@@ -64,17 +64,15 @@ test('the manager approves; the stand-in approves the manager’s own work; the 
   assert.equal((await env.ok('GET', '/api/tasks?review=mine&status=in_review', { token: T('owner') })).length, 0);
   await env.ok('POST', `/api/tasks/${t.id}/approve`, { token: T('hira') });
 
-  // the manager's own work goes to the stand-in, never the owner
+  // the manager's own work: they run the project, so they approve it themselves (nobody else is asked)
   const own = await env.ok('POST', '/api/tasks', { token: T('hira'), body: { title: 'Client call notes', project_id: proj.id } });
   const ov = await one('hira', own.id);
-  assert.deepEqual(ov.approver.names, ['Ali Subhan']);
-  assert.match(ov.approver.why, /stand-in/);
-  assert.equal(ov.can_approve, false);
-  await env.ok('PATCH', `/api/tasks/${own.id}`, { token: T('hira'), body: { status: 'in_review' } });
-  assert.equal((await one('ali', own.id)).can_approve, true);
-  assert.equal((await env.ok('GET', '/api/tasks/summary', { token: T('ali') })).to_review, 1);
+  assert.equal(ov.approver.why, 'self-lead');
+  assert.equal(ov.can_approve, true);
+  await env.ok('PATCH', `/api/tasks/${own.id}`, { token: T('hira'), body: { status: 'in_progress' } });
+  assert.equal((await env.ok('PATCH', `/api/tasks/${own.id}`, { token: T('hira'), body: { status: 'done' } })).status, 'done');
+  assert.equal((await env.ok('GET', '/api/tasks/summary', { token: T('ali') })).to_review || 0, 0);
   assert.equal((await env.ok('GET', '/api/tasks/summary', { token: T('owner') })).to_review, 0);
-  await env.ok('POST', `/api/tasks/${own.id}/approve`, { token: T('ali') });
 });
 
 test('while the manager is on leave, the stand-in is asked; the manager can still approve', async () => {
@@ -93,10 +91,12 @@ test('while the manager is on leave, the stand-in is asked; the manager can stil
   await env.ok('POST', `/api/tasks/${t.id}/approve`, { token: T('hira') });
 });
 
-test('a project without a stand-in: the manager’s own work goes to a manager before the owner', async () => {
+test('a project without a stand-in: the manager still approves their own work, so it isn’t stuck', async () => {
   const solo = await env.ok('POST', '/api/projects', { token: T('owner'), body: { name: 'Solo', key: 'SO', lead_id: ids.sara } });
   const t = await env.ok('POST', '/api/tasks', { token: T('sara'), body: { title: 'Mine', project_id: solo.id } });
-  assert.deepEqual((await one('sara', t.id)).approver.names, ['Owner'], 'only the owner is left, so the work isn’t stuck');
+  const v = await one('sara', t.id);
+  assert.equal(v.approver.why, 'self-lead');
+  assert.equal(v.can_approve, true);
 });
 
 test('the manager and stand-in give tasks to the team; members give tasks only to themselves', async () => {

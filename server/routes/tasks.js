@@ -68,6 +68,8 @@ module.exports = (ctx) => {
     if (dr && dr.active && (dr.role === 'manager' || dr.role === 'owner')) return { ids: [doer], why: 'self' };
     const p = t.project_id ? getProject(t.project_id) : null;
     if (p) {
+      // the project's manager runs it, so they approve their own work in it too
+      if (p.lead_id != null && p.lead_id === doer && isActive(doer)) return { ids: [doer], why: 'self-lead' };
       const mgr = isActive(p.lead_id) && p.lead_id !== doer ? p.lead_id : null;
       const dep = isActive(p.deputy_id) && p.deputy_id !== doer ? p.deputy_id : null;
       const away = mgr && onLeave(mgr, calc.companyToday());
@@ -92,7 +94,7 @@ module.exports = (ctx) => {
     if (user.kind === 'client') return false;
     const doer = t.assignee_id || t.created_by;
     const a = approversOf(t).ids;
-    if (user.id === doer) return (user.role === 'owner' || user.role === 'manager') && !user.dev_owner && !a.some((id) => id !== user.id);
+    if (user.id === doer) return !user.dev_owner && a.length > 0 && !a.some((id) => id !== user.id);
     return user.role === 'owner' || askedToApprove(user, t);
   }
   // does this task need approval: its own choice, else the company setting

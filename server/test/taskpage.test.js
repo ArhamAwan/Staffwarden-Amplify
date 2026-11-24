@@ -22,7 +22,7 @@ const T = (k) => env.tokens[k];
 const one = (k, id) => env.ok('GET', `/api/tasks/${id}`, { token: T(k) });
 const status = async (k, method, url, body) => (await env.api(method, url, { token: T(k), body })).status;
 
-test('the project lead approves; the lead’s own work goes to their manager; the owner always can', async () => {
+test('the project lead approves; the lead approves their own work too; the owner always can', async () => {
   const t = await env.ok('POST', '/api/tasks', { token: T('mona'), body: { title: 'Fix names', project_id: proj.id, assignee_id: ids.dan } });
   const v = await one('dan', t.id);
   assert.deepEqual(v.approver.names, ['Leo']);
@@ -33,13 +33,12 @@ test('the project lead approves; the lead’s own work goes to their manager; th
   assert.equal((await one('owner', t.id)).can_approve, true);
   // the doer can't skip review
   assert.equal(await status('dan', 'PATCH', `/api/tasks/${t.id}`, { status: 'done' }), 403);
-  // the lead's own task: their manager approves, never the lead themselves
+  // the lead's own task in their project: they run it, so they approve it themselves
   const mine = await env.ok('POST', '/api/tasks', { token: T('lead'), body: { title: 'Lead work', project_id: proj.id } });
   const lv = await one('lead', mine.id);
-  assert.equal(lv.approver.why, 'manager');
-  assert.ok(lv.approver.names.includes('Mona'));
-  assert.equal(lv.can_approve, false);
-  assert.equal((await one('mona', mine.id)).can_approve, true);
+  assert.equal(lv.approver.why, 'self-lead');
+  assert.deepEqual(lv.approver.names, ['Leo']);
+  assert.equal(lv.can_approve, true);
   // no project: the person's manager
   const loose = await env.ok('POST', '/api/tasks', { token: T('mona'), body: { title: 'Loose', assignee_id: ids.eve } });
   assert.ok((await one('eve', loose.id)).approver.names.includes('Mona'));
