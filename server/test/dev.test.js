@@ -202,7 +202,16 @@ test('the fleet shows who runs which app version, and a reminder reaches only th
   const f = await ok('GET', '/api/dev/fleet', { token: tokens.dev });
   assert.equal(f.people.find((x) => x.id === ana.id).state, 'old');
   assert.equal(f.people.find((x) => x.id === mgr.id).state, 'current');
-  assert.equal((await ok('POST', '/api/dev/fleet/remind', { token: tokens.dev })).reminded, 1);
+  // the automatic "update available" notice has already reached Ana: the button still reminds her
+  env.app.ctx.notify.notify([ana.id], { kind: 'app_update', title: 'Update available', link: '#/', dedupe: 'app-update-auto' });
+  const r = await ok('POST', '/api/dev/fleet/remind', { token: tokens.dev });
+  assert.equal(r.reminded, 1);
+  assert.equal(r.behind, 1);
+  const got = env.app.db.prepare("SELECT * FROM notifications WHERE user_id = ? AND kind = 'app_remind'").all(ana.id);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].desktop, 1, 'it goes to her desktop app');
+  // pressed again in the same hour: nothing more is sent
+  assert.equal((await ok('POST', '/api/dev/fleet/remind', { token: tokens.dev })).reminded, 0);
 });
 
 test('removing developer access closes the tools again', async () => {

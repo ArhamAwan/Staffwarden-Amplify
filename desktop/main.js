@@ -309,6 +309,12 @@ function onUpdateChange(st) {
     }
   }
 }
+function remindUpdate(n) {
+  const st = updater.state;
+  if (st.status !== 'available') { if (st.status !== 'downloading' && st.status !== 'installing') osNotify(n); return; }
+  if (Notification.isSupported()) { const p = popup({ title: `Please update Staffwarden to ${st.latest}`, body: 'Click to update. It takes about a minute, and your timer keeps running.', silent: false }); p.on('click', () => { showWin(); }); p.show(); }
+  if (win && !win.isDestroyed()) { if (!win.isVisible() || win.isMinimized()) win.showInactive(); win.webContents.send('update', { ...st, forceShow: true }); }
+}
 const checkForUpdate = () => (app.isPackaged ? updater.check().catch(() => {}) : Promise.resolve());
 async function installUpdate() {
   if (!app.isPackaged) return { error: 'Updates work in the installed app only.' };
@@ -425,6 +431,8 @@ const notifier = new Notifier({
     // the server says a newer app is out (within a couple of minutes of it being published): check now rather
     // than at the next hourly check; this app then announces it itself, with an Update button
     if (n.kind === 'app_update' && app.isPackaged) { checkForUpdate(); return; }
+    // the developer pressed Remind: pop up and open the window on the update banner, every time
+    if (n.kind === 'app_remind' && app.isPackaged) { checkForUpdate().then(() => remindUpdate(n)); return; }
     if (n.link && /^#\/tasks|^#\/project/.test(n.link)) taskNudge().catch(() => {});
     // the owner's boost clip pops up in the corner instead; if it can't, it is an ordinary notification
     if (boostIdOf(n)) { showBoostClip(n).then((shown) => { if (!shown) osNotify(n); }).catch(() => osNotify(n)); return; }

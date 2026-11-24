@@ -211,9 +211,13 @@ module.exports = (ctx) => {
     const latest = latestByKind();
     const ids = db.prepare('SELECT id, app_version, app_platform FROM users WHERE active = 1 AND app_version IS NOT NULL').all()
       .filter((u) => { const w = latest[kindOf(u.app_platform)]; return w && ctx.cmpVersion(u.app_version, w) < 0; }).map((u) => u.id);
-    if (ids.length) ctx.notify.notify(ids, { kind: 'app_update', title: 'Please update the desktop app', body: 'A newer version is ready. Open the app and choose Update, or download it from the sign-in page.', link: '#/', dedupe: `app-update-${Object.values(latest).join('-')}` });
+    // its own kind and label, not the automatic notice's: everyone that notice already reached would be
+    // skipped. Older apps show an unknown kind as an ordinary pop-up; 0.9.35+ also opens the update banner.
+    // Once an hour at most, so pressing it twice doesn't send two.
+    const hour = ctx.nowIso().slice(0, 13);
+    const sent = ids.length ? ctx.notify.notify(ids, { kind: 'app_remind', title: 'Please update the Staffwarden app', body: 'A newer version is ready. Open the Staffwarden app and choose Update. It takes about a minute, and your timer keeps running.', link: '#/', dedupe: `app-remind-${Object.values(latest).join('-')}-${hour}` }) : 0;
     audit(user, 'dev.fleet_reminded', null, `${ids.length} people`);
-    return { reminded: ids.length };
+    return { reminded: sent, behind: ids.length };
   });
 
   // ---- releases: upload a new version from the browser, or go back to the previous one ----

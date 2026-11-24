@@ -244,7 +244,7 @@ actions['dv-rollback'] = async (b) => {
   try { await post('/api/dev/releases/rollback', { version: v }); toast(`${v} is live again`); S.refresh(); } catch (e) { toast(errMsg(e), true); }
 };
 actions['dv-remind'] = async () => {
-  try { const r = await post('/api/dev/fleet/remind'); toast(r.reminded ? `Reminded ${plural(r.reminded, 'person', 'people')}` : 'Everyone is up to date'); } catch (e) { toast(errMsg(e), true); }
+  try { const r = await post('/api/dev/fleet/remind'); toast(!r.behind ? 'Everyone is up to date' : r.reminded ? `Reminded ${plural(r.reminded, 'person', 'people')}. Their app shows the reminder within a minute, or when they next open it.` : 'Already reminded in the last hour. You can remind them again after that.'); } catch (e) { toast(errMsg(e), true); }
 };
 
 // ============================== Error reports ==============================

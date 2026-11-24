@@ -14,7 +14,7 @@ const KINDS = {
   task_comment: 'comments', task_file: 'comments', task_mention: 'mentions', note_mention: 'mentions', note_shared: 'mentions', task_plan: 'tasks', task_from_message: 'tasks',
   project_added: 'projects', project_lead: 'projects',
   timeoff_request: 'timeoff', timeoff_decision: 'timeoff',
-  no_signal: 'team', policy: 'account', app_update: 'account',
+  no_signal: 'team', policy: 'account', app_update: 'account', app_remind: 'account',
   note_added: 'explain', time_request: 'explain',
   changed: 'account', time_request_decision: 'account',   // about the person themself: always delivered
   payslip: 'account', expense_decision: 'account', advance_decision: 'account', pay_answer: 'account',

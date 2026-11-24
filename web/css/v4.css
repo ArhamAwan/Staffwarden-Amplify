@@ -1361,7 +1361,7 @@ body:has(#view > .gh-band), .main:has(#view > .gh-band), #view:has(> .gh-band) {
 .dv-chip { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; margin-left: 10px; padding: 3px 10px; border-radius: 99px; background: rgb(var(--v-c3b3ff, 195 179 255) / .16); color: rgb(var(--v-c3b3ff, 195 179 255)); font: normal 650 12.5px/1.4 var(--body); letter-spacing: 0; vertical-align: .55em; }
 .dv-chip .ic { width: 14px; height: 14px; }
 .dv-nav { display: flex; flex-wrap: wrap; gap: 8px; }
-#view > .page-h .dv-nav .btn[aria-current="page"] { background: rgba(255,255,255,0.045); border-color: rgba(255,255,255,0.090); color: var(--helm); }
+#view > .page-h .dv-nav .btn[aria-current="page"] { background: color-mix(in srgb, var(--blue) 20%, transparent); border-color: color-mix(in srgb, var(--blue) 55%, transparent); color: var(--ink); }
 .dv-cols { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .panel > header .dv-more { font-weight: 650; color: var(--blue); text-decoration: none; }
 .panel > header .dv-more:hover { text-decoration: underline; }
