@@ -32,3 +32,22 @@ test('a project lead can give a task to a manager on the project', async () => {
   const t = await env.ok('POST', '/api/tasks', { token: env.tokens.leo, body: { title: 'Sign off copy', project_id: p.id, assignee_id: ids.mona } });
   assert.equal(t.assignee_id, ids.mona);
 });
+
+test('a manager doing a task approves it themselves; an employee still sends theirs to be checked', async () => {
+  const p = await env.ok('POST', '/api/projects', { token: env.tokens.owner, body: { name: 'Rebrand', lead_id: ids.leo, member_ids: [ids.mona] } });
+  const t = await env.ok('POST', '/api/tasks', { token: env.tokens.leo, body: { title: 'Pick the fonts', project_id: p.id, assignee_id: ids.mona } });
+  const v = await env.ok('GET', `/api/tasks/${t.id}`, { token: env.tokens.mona });
+  assert.deepEqual(v.approver.ids, [ids.mona]);
+  assert.equal(v.approver.why, 'self');
+  assert.equal(v.can_approve, true);
+  await env.ok('PATCH', `/api/tasks/${t.id}`, { token: env.tokens.mona, body: { status: 'in_progress' } });
+  const done = await env.ok('PATCH', `/api/tasks/${t.id}`, { token: env.tokens.mona, body: { status: 'done' } });
+  assert.equal(done.status, 'done');
+  // the employee's own task still goes to someone else
+  const e = await env.ok('POST', '/api/tasks', { token: env.tokens.owner, body: { title: 'Write copy', project_id: p.id, assignee_id: ids.leo } });
+  const ev = await env.ok('GET', `/api/tasks/${e.id}`, { token: env.tokens.leo });
+  assert.notDeepEqual(ev.approver.ids, [ids.leo]);
+  await env.ok('PATCH', `/api/tasks/${e.id}`, { token: env.tokens.leo, body: { status: 'in_progress' } });
+  const r = await env.api('PATCH', `/api/tasks/${e.id}`, { token: env.tokens.leo, body: { status: 'done' } });
+  assert.equal(r.status, 403);
+});

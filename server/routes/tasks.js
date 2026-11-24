@@ -63,6 +63,9 @@ module.exports = (ctx) => {
   const isActive = (id) => !!id && !!(db.prepare('SELECT active FROM users WHERE id = ?').get(id) || {}).active;
   function approversOf(t) {
     const doer = t.assignee_id || t.created_by;
+    // a manager (or the owner) doing the work approves it themselves
+    const dr = doer != null && db.prepare('SELECT role, active FROM users WHERE id = ?').get(doer);
+    if (dr && dr.active && (dr.role === 'manager' || dr.role === 'owner')) return { ids: [doer], why: 'self' };
     const p = t.project_id ? getProject(t.project_id) : null;
     if (p) {
       const mgr = isActive(p.lead_id) && p.lead_id !== doer ? p.lead_id : null;
@@ -89,7 +92,7 @@ module.exports = (ctx) => {
     if (user.kind === 'client') return false;
     const doer = t.assignee_id || t.created_by;
     const a = approversOf(t).ids;
-    if (user.id === doer) return user.role === 'owner' && !user.dev_owner && !a.some((id) => id !== user.id);
+    if (user.id === doer) return (user.role === 'owner' || user.role === 'manager') && !user.dev_owner && !a.some((id) => id !== user.id);
     return user.role === 'owner' || askedToApprove(user, t);
   }
   // does this task need approval: its own choice, else the company setting

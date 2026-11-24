@@ -126,6 +126,9 @@ function roles(t) {
     reopen: t.status === 'done' && (t.can_manage || t.can_approve || t.created_by === S.me.id),
   };
 }
+// why this person approves: shown small above their name
+const whyApprover = (t) => { const w = t.approver.why || ''; const me = t.assignee_id === S.me.id;
+  return w === 'self' ? (me ? ' · you’re a manager' : ' · a manager, own work') : w === 'project manager' || w === 'project lead' ? ' · project manager' : w.startsWith('stand-in') ? ' · stand-in' : w === 'manager' ? (me ? ' · your manager' : ' · their manager') : ''; };
 const approverName = (t) => (t.approver.names.length ? t.approver.names.join(' or ') : 'A manager');
 
 // ---------- the page ----------
@@ -240,7 +243,7 @@ function chips(t, r) {
     : html`<span class="tk-chip tk-flat">${t.assignee ? av(t.assignee_id, t.assignee, false) : ''}<span class="tk-l"><small>Doing it</small><b title="${t.assignee || ''}">${t.assignee || 'Nobody yet'}</b></span></span>`);
   void people;
   // who approves
-  if (t.needs_review) out.push(html`<span class="tk-chip tk-flat">${t.approver.ids[0] ? av(t.approver.ids[0], t.approver.names[0], false) : ''}<span class="tk-l"><small>Approves${t.approver.why === 'project lead' ? ' · project lead' : ''}</small><b title="${approverName(t)}">${t.approver.names.length > 1 ? t.approver.names.map((n) => n.split(' ')[0]).join(' or ') : approverName(t)}</b></span></span>`);
+  if (t.needs_review) out.push(html`<span class="tk-chip tk-flat">${t.approver.ids[0] ? av(t.approver.ids[0], t.approver.names[0], false) : ''}<span class="tk-l"><small>Approves${whyApprover(t)}</small><b title="${approverName(t)}">${t.approver.why === 'self' && t.approver.ids[0] === S.me.id ? 'You' : t.approver.names.length > 1 ? t.approver.names.map((n) => n.split(' ')[0]).join(' or ') : approverName(t)}</b></span></span>`);
   else out.push(html`<span class="tk-chip tk-np tk-flat"><span class="tk-l"><small>Approval</small><b>Not needed</b></span></span>`);
   // waiting for the approver
   // due
