@@ -179,7 +179,7 @@ test('walking away: the timer keeps running, the stretch shows as idle with no s
   assert.ok(server.segs.some((g) => g[2] === 'i'), 'the ribbon shows the idle stretch');
 });
 
-test('a sleeping computer: away is not counted, the timer carries on, the server agrees', async () => {
+test('a sleeping computer: away counts as work and shows as idle, the timer carries on, the server agrees', async () => {
   online = true; clock = T0 + 6 * 3600000;
   const s = await setup('sam@t.com');
   await s.tracker.start(project.id);
@@ -188,9 +188,10 @@ test('a sleeping computer: away is not counted, the timer carries on, the server
   await run(s.tracker, 10 * 60);
   const sum = await s.tracker.stop();
   const server = await myDay(s);
-  assert.ok(Math.abs(sum.worked_secs - 20 * 60) <= 1, 'worked ' + sum.worked_secs); assert.equal(server.worked_secs, sum.worked_secs);
+  assert.ok(Math.abs(sum.worked_secs - 35 * 60) <= 1, 'worked ' + sum.worked_secs); assert.ok(Math.abs(server.worked_secs - sum.worked_secs) <= 1, 'server ' + server.worked_secs);
   assert.equal(server.break_secs, 0); assert.ok(Math.abs(server.away_secs - 15 * 60) <= 1, 'away ' + server.away_secs);
-  assert.deepEqual(server.breaks.map((b) => b.type), ['away']);
+  assert.ok(Math.abs(server.idle_secs - 15 * 60) <= 1, 'idle ' + server.idle_secs); assert.ok(Math.abs(sum.idle_secs - 15 * 60) <= 1);
+  assert.deepEqual(server.breaks.map((b) => [b.type, b.counted]), [['away', true]]);
 });
 
 test('the dashboard never shows a long pause as a dead timer, and the server does not close it', async () => {

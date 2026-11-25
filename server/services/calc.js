@@ -142,9 +142,12 @@ function createCalc(ctx) {
         if (pe <= ps) continue;
         if (ps > cur) { segs.push([mins(cur, ws), mins(ps, ws), 'w']); worked += ps - cur; entryWorked += ps - cur; }
         const isIdle = p.reason === 'idle', isAway = p.reason === 'away';   // 'away': the computer was asleep, restarting or off
-        segs.push([mins(ps, ws), mins(pe, ws), isIdle ? 'i' : isAway ? 'o' : 'b']);
-        if (isIdle) { idle += pe - ps; idleCount++; } else if (isAway) away += pe - ps; else { brk += pe - ps; breakCount++; }
-        breaks.push({ id: p.id, started_at: T.iso(ps), ended_at: p.ended_at ? T.iso(pe) : null, secs: Math.round((pe - ps) / 1000), reason: p.reason, type: isIdle ? 'idle' : isAway ? 'away' : 'break', open: !p.ended_at });
+        // A computer asleep or off during the shift (under 3 hours; longer, or after the shift, ends the
+        // session instead) still counts as work, and shows as idle so a manager sees it.
+        segs.push([mins(ps, ws), mins(pe, ws), isIdle || isAway ? 'i' : 'b']);
+        if (isAway) { worked += pe - ps; entryWorked += pe - ps; idle += pe - ps; idleCount++; away += pe - ps; }
+        else if (isIdle) { idle += pe - ps; idleCount++; } else { brk += pe - ps; breakCount++; }
+        breaks.push({ id: p.id, started_at: T.iso(ps), ended_at: p.ended_at ? T.iso(pe) : null, secs: Math.round((pe - ps) / 1000), reason: p.reason, type: isIdle ? 'idle' : isAway ? 'away' : 'break', counted: isAway, open: !p.ended_at });
         cur = pe;
       }
       if (eEnd > cur) { segs.push([mins(cur, ws), mins(eEnd, ws), 'w']); worked += eEnd - cur; entryWorked += eEnd - cur; }

@@ -65,24 +65,24 @@ export function breaksList(breaks, tz, { note = true } = {}) {
   if (!breaks.length) return empty('No breaks yet', 'Every pause, with its reason and length, will be listed here.');
   return html`<ul class="blist">${breaks.map((b) => html`<li data-k="b${b.id}">
       <i class="dotbox" style="background:${b.type === 'idle' ? 'var(--idle)' : b.type === 'away' ? 'var(--line)' : 'var(--brk)'}"></i>
-      <span class="what">${b.type === 'idle' ? 'Idle: no keyboard or mouse activity' : b.type === 'away' ? 'Computer asleep or off' : reasonLabel(b.reason)}${b.type === 'idle' ? html` <span class="faint small">${b.counted ? '(timer kept running, counted as work, no screenshots)' : '(timer paused itself)'}</span>` : b.type === 'away' ? html` <span class="faint small">(not counted; the timer carried on afterwards)</span>` : ''}</span>
+      <span class="what">${b.type === 'idle' ? 'Idle: no keyboard or mouse activity' : b.type === 'away' ? `Idle: computer asleep or off${b.counted ? ' (counted as work)' : ''}` : reasonLabel(b.reason)}${b.type === 'idle' ? html` <span class="faint small">${b.counted ? '(timer kept running, counted as work, no screenshots)' : '(timer paused itself)'}</span>` : b.type === 'away' ? html` <span class="faint small">(not counted; the timer carried on afterwards)</span>` : ''}</span>
       <span class="len num">${b.open ? html`<span data-since="${b.started_at}"></span>` : dur(b.secs)}</span>
       <span class="when num">${tod(b.started_at, tz)} to ${b.open ? 'now' : tod(b.ended_at, tz)}</span></li>`)}</ul>
-    ${note ? html`<p class="small muted" style="padding:10px 18px 14px;border-top:1px solid var(--line-2)">No screenshots are taken during a pause or while idle. Paused time is not counted as work; idle time is counted but shown separately.</p>` : ''}`;
+    ${note ? html`<p class="small muted" style="padding:10px 18px 14px;border-top:1px solid var(--line-2)">No screenshots are taken during a pause or while idle. Breaks are not counted as work. Idle time, and a computer asleep or off during the shift, is counted but shown separately.</p>` : ''}`;
 }
 
 // ---------- Breaks and pauses, readable even on a messy day ----------
-// Three kinds: breaks the person took (Pause), the computer asleep or off (not counted), and idle
-// stretches (counted, no screenshots). Automatic ones that come in quick succession (a laptop that keeps
+// Three kinds: breaks the person took (Pause, not counted), the computer asleep or off during the shift, and
+// idle stretches. The last two count as work and show as idle (no screenshots). Automatic ones that come in quick succession (a laptop that keeps
 // dozing off) are folded into one row that opens to show each one.
 const KIND = (b) => (b.type === 'idle' ? 'idle' : b.type === 'away' ? 'away' : 'break');
-const KIND_LABEL = { break: 'Break', away: 'Computer asleep or off', idle: 'Idle' };
+const KIND_LABEL = { break: 'Break', away: 'Idle: computer asleep or off', idle: 'Idle' };
 const FOLD_GAP_MS = 5 * 60000;
 const VISIBLE_ROWS = 8;
 
 function pauseRow(b, tz, day, sub = false) {
   const k = KIND(b);
-  const label = k === 'break' ? reasonLabel(b.reason) : k === 'idle' && !b.counted ? 'Idle (timer paused itself)' : KIND_LABEL[k];
+  const label = k === 'break' ? reasonLabel(b.reason) : k === 'idle' && !b.counted ? 'Idle (timer paused itself)' : k === 'away' && !b.counted ? 'Computer asleep or off' : KIND_LABEL[k];
   return html`<li class="pz${sub ? ' sub' : ''}" data-k="b${b.id}"><i class="pz-dot ${k}"></i>
     <span class="pz-what">${label}</span>
     <span class="pz-when num">${todOn(b.started_at, tz, day)} – ${b.open ? 'now' : todOn(b.ended_at, tz, day)}</span>
@@ -120,8 +120,8 @@ export function breaksPanel(breaks, tz, day) {
   const render = (r) => (r.items.length > 1 ? foldRow(r.items, tz, day) : pauseRow(r.items[0], tz, day));
   const shown = rows.length > VISIBLE_ROWS + 2 ? rows.slice(0, VISIBLE_ROWS) : rows;
   const rest = rows.slice(shown.length);
-  const stat = (k, note) => html`<div class="pz-stat ${tot[k][0] ? '' : 'none'}"><i class="pz-dot ${k}"></i><span><b class="num">${tot[k][0] ? dur(tot[k][1]) : 'None'}</b><span class="muted">${k === 'break' ? 'Breaks' : k === 'away' ? 'Asleep or off' : 'Idle'}${tot[k][0] ? ' · ' + tot[k][0] : ''}</span><span class="faint">${note}</span></span></div>`;
-  return html`<div class="pzc"><div class="pz-sum">${stat('break', 'Not counted')}${stat('away', 'Not counted')}${stat('idle', 'Counted as work')}</div>
+  const stat = (k, note) => html`<div class="pz-stat ${tot[k][0] ? '' : 'none'}"><i class="pz-dot ${k}"></i><span><b class="num">${tot[k][0] ? dur(tot[k][1]) : 'None'}</b><span class="muted">${k === 'break' ? 'Breaks' : k === 'away' ? 'Idle: asleep or off' : 'Idle'}${tot[k][0] ? ' · ' + tot[k][0] : ''}</span><span class="faint">${note}</span></span></div>`;
+  return html`<div class="pzc"><div class="pz-sum">${stat('break', 'Not counted')}${stat('away', 'Counted as work')}${stat('idle', 'Counted as work')}</div>
     <ul class="pz-rows">${shown.map(render)}</ul>
     ${rest.length ? html`<details class="pz-more" data-k="pzmore"><summary>Show ${plural(rest.length, 'more row')}</summary><ul class="pz-rows">${rest.map(render)}</ul></details>` : ''}
     <p class="pz-foot small muted">No screenshots are taken during any of these. Rows marked “on and off” group pauses that came within 5 minutes of each other; open one to see each.</p></div>`;

@@ -173,7 +173,7 @@ module.exports = (ctx) => {
     const ph = ids.map(() => '?').join(',');
     const entries = db.prepare(`SELECT id, task_id, started_at, ended_at FROM time_entries WHERE task_id IN (${ph})`).all(...ids);
     if (!entries.length) return out;
-    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')})`).all(...entries.map((e) => e.id));
+    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')}) AND reason != 'away'`).all(...entries.map((e) => e.id));
     const now = clockNow();
     for (const e of entries) {
       const s = Date.parse(e.started_at), en = e.ended_at ? Date.parse(e.ended_at) : now;
@@ -804,7 +804,7 @@ module.exports = (ctx) => {
     if (!(e.user_id === user.id || canSee(user, e.user_id) || canApprove(user, t))) return null;
     const now = clockNow(), s = Date.parse(e.started_at);
     let ms = now - s;
-    for (const p of db.prepare('SELECT started_at, ended_at FROM pauses WHERE entry_id = ?').all(e.id)) ms -= Math.max(0, Math.min(now, p.ended_at ? Date.parse(p.ended_at) : now) - Math.max(s, Date.parse(p.started_at)));
+    for (const p of db.prepare("SELECT started_at, ended_at FROM pauses WHERE entry_id = ? AND reason != 'away'").all(e.id)) ms -= Math.max(0, Math.min(now, p.ended_at ? Date.parse(p.ended_at) : now) - Math.max(s, Date.parse(p.started_at)));
     const paused = !!db.prepare('SELECT 1 FROM pauses WHERE entry_id = ? AND ended_at IS NULL').get(e.id);
     return { user_id: e.user_id, name: nameOf(e.user_id), since: e.started_at, session_secs: Math.max(0, Math.round(ms / 1000)), paused };
   }

@@ -311,7 +311,7 @@ test('Tracker: walking away does NOT pause the timer; the stretch is marked idle
   assert.ok(r.calls.filter((c) => c[0] === 'shot').some((c) => c[1] >= '2026-10-23T08:50:00.000Z'), 'screenshots resume after input returns');
 });
 
-test('Tracker: a sleeping computer is recorded as away (not counted) and the timer carries on by itself', async () => {
+test('Tracker: a sleeping computer is recorded as away (counted as work, shown as idle) and the timer carries on by itself', async () => {
   const r = rig();
   await r.tracker.start(null);
   await r.run(60);
@@ -323,9 +323,11 @@ test('Tracker: a sleeping computer is recorded as away (not counted) and the tim
   await r.run(60);
   await r.tracker.sync();
   const sum = r.tracker.summary();
-  assert.equal(sum.worked_secs, 120, 'the two hours asleep are not work');
-  assert.equal(sum.break_secs, 0, 'and not a break either');
+  assert.equal(sum.worked_secs, 120 + 7200, 'the two hours asleep count as work');
+  assert.equal(sum.idle_secs, 7200, 'and show as idle');
+  assert.equal(sum.break_secs, 0, 'not as a break');
   assert.equal(sum.away_secs, 7200);
+  assert.ok(sum.breaks.some((b) => b.type === 'away' && b.counted));
   const p = r.calls.find((c) => c[0] === 'pause');
   assert.deepEqual([p[1], p[2]], ['away', new Date(sleptAt).toISOString()]);
   assert.ok(r.calls.some((c) => c[0] === 'resume'));
@@ -354,7 +356,8 @@ test('Tracker: relaunch within a minute carries on; a long-closed app ends the s
   assert.equal(back.status().mode, 'running', 'the timer continues after a restart on the same day');
   assert.equal(back.status().recovered.continued, true);
   assert.equal(back.status().recovered.endedAtMs, lastAlive);
-  assert.equal(back.summary().worked_secs, 15 * 60, 'the 40 minutes it was off are not counted');
+  assert.equal(back.summary().worked_secs, 55 * 60, 'the 40 minutes it was off count as work');
+  assert.equal(back.summary().idle_secs, 40 * 60, 'and show as idle');
   assert.equal(back.summary().away_secs, 40 * 60);
   const items = r2.queue.items.filter((x) => x.type === 'pause' || x.type === 'resume');
   assert.deepEqual(items.map((x) => [x.type, x.reason || null, x.at]), [['pause', 'away', new Date(lastAlive).toISOString()], ['resume', null, new Date(r2.clock).toISOString()]]);

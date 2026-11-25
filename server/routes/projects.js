@@ -54,7 +54,7 @@ module.exports = (ctx) => {
       .all(...ids, ...(sinceIso ? [sinceIso] : []));
     const perUser = new Map();
     if (!entries.length) return Object.assign(out, { perUser });
-    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')})`).all(...entries.map((e) => e.id));
+    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')}) AND reason != 'away'`).all(...entries.map((e) => e.id));
     const byEntry = new Map();
     for (const p of pauses) { if (!byEntry.has(p.entry_id)) byEntry.set(p.entry_id, []); byEntry.get(p.entry_id).push(p); }
     const now = clockNow(), since = sinceIso ? Date.parse(sinceIso) : 0;

@@ -203,7 +203,7 @@ module.exports = (ctx) => {
     const now = clockNow(), end = Math.min(s.ended_at ? Date.parse(s.ended_at) : now, e.ended_at ? Date.parse(e.ended_at) : now), start = Date.parse(s.started_at);
     if (end <= start) return 0;
     let ms = end - start;
-    for (const p of db.prepare('SELECT started_at, ended_at FROM pauses WHERE entry_id = ?').all(e.id)) {
+    for (const p of db.prepare("SELECT started_at, ended_at FROM pauses WHERE entry_id = ? AND reason != 'away'").all(e.id)) {
       const a = Math.max(start, Date.parse(p.started_at)), b = Math.min(end, p.ended_at ? Date.parse(p.ended_at) : now);
       if (b > a) ms -= b - a;
     }

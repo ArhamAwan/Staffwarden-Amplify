@@ -20,10 +20,10 @@ const iso = (ms) => new Date(ms).toISOString();
 //
 // Idle (no keyboard or mouse for the idle limit) does NOT pause the timer: the time keeps counting, is
 // marked idle, and no screenshots are taken until input returns. A sleeping or restarted computer is
-// recorded as "away" (not counted) and the timer carries on by itself when the computer is back, as
-// long as it is still the same day.
+// recorded as "away" (counted as work, shown as idle) and the timer carries on by itself when the computer
+// is back, as long as it is still the same day and the shift (a long sleep or one after the shift ends it).
 //
-// Ledger segment types: 'w' working, 'iw' idle while running (counted), 'b' break, 'o' away (not counted),
+// Ledger segment types: 'w' working, 'iw' idle while running (counted), 'b' break, 'o' away (counted, shown idle),
 // 'i' idle pause (older versions, not counted).
 class Tracker {
   constructor({
@@ -98,16 +98,16 @@ class Tracker {
     for (const g of all) {
       const s = Math.max(g.s, ws), e = Math.min(g.e, we);
       if (e <= s) continue;
-      if (g.t !== 'o') segments.push({ t: g.t === 'iw' ? 'i' : g.t, s: iso(s), e: iso(e) });
+      segments.push({ t: g.t === 'iw' || g.t === 'o' ? 'i' : g.t, s: iso(s), e: iso(e) });
       if (g.t === 'w') { worked += e - s; if (g.begin && g.s >= ws) sessions++; }
       else if (g.t === 'iw') { worked += e - s; idle += e - s; }
       else if (g.t === 'i') idle += e - s;
-      else if (g.t === 'o') away += e - s;
+      else if (g.t === 'o') { worked += e - s; idle += e - s; away += e - s; }   // asleep or off in the shift: counted, shown as idle
       else brk += e - s;
       if (g.t !== 'w') {
         const open = !!this.cur && g === all[all.length - 1] && this.cur.s === g.s;
         const type = g.t === 'i' || g.t === 'iw' ? 'idle' : g.t === 'o' ? 'away' : 'break';
-        breaks.push({ started_at: iso(s), ended_at: open ? null : iso(e), secs: Math.round((e - s) / 1000), reason: g.t === 'iw' ? 'idle' : g.reason || 'break', type, counted: g.t === 'iw', open, auto: !!g.auto });
+        breaks.push({ started_at: iso(s), ended_at: open ? null : iso(e), secs: Math.round((e - s) / 1000), reason: g.t === 'iw' ? 'idle' : g.reason || 'break', type, counted: g.t === 'iw' || g.t === 'o', open, auto: !!g.auto });
       }
       first = first == null ? s : Math.min(first, s);
       last = Math.max(last ?? 0, e);

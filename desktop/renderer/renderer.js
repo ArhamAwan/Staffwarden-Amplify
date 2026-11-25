@@ -222,7 +222,7 @@ function wizardSteps(review) {
     { scene: 'pauses', title: 'You are in control', text: 'Nothing is recorded until you press Start.', points: [
       'Pause any time and pick why: a short break, lunch, prayer or something personal.',
       'Every pause is saved with its start and end, so your day adds up.',
-      'If your computer sleeps or restarts during your shift, the timer carries on when it is back; the time it was off is not counted. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.',
+      'If your computer sleeps or restarts during your shift, the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.',
       'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.',
       'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks "are you sure?" first.'] },
     shotsN() === 0
@@ -622,8 +622,8 @@ async function showSummary(sum, justStopped = false) {
       el('h2', {}, breaks.length ? `Breaks and pauses (${breaks.length})` : 'Breaks and pauses'),
       breaks.length
         ? el('ul', { class: 'blist' }, breaks.map((b) => el('li', {},
-          el('span', { class: 'what' }, b.type === 'away' ? 'Computer asleep or off' : reasonLabel(b.reason),
-            b.type === 'idle' ? el('span', { class: 'pill i' }, b.counted ? 'Timer kept running' : 'Paused itself') : b.type === 'away' ? el('span', { class: 'pill i' }, 'Not counted') : null),
+          el('span', { class: 'what' }, b.type === 'away' ? 'Idle: computer asleep or off' : reasonLabel(b.reason),
+            b.type === 'idle' ? el('span', { class: 'pill i' }, b.counted ? 'Timer kept running' : 'Paused itself') : b.type === 'away' ? el('span', { class: 'pill i' }, b.counted ? 'Counted as work' : 'Not counted') : null),
           el('span', { class: 'when' }, `${tod(b.started_at)} to ${b.ended_at ? tod(b.ended_at) : 'now'}`),
           el('span', { class: 'len' }, dur(b.secs)))))
         : el('div', { class: 'empty' }, 'You did not pause today.')),

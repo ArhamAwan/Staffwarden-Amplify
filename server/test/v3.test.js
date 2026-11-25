@@ -105,7 +105,7 @@ test('a pause ends idle; idle that began after a backdated pause is dropped', as
   assert.equal(s.break_secs, 25 * 60);
 });
 
-test('away (computer asleep or restarting) is not counted as work or as a break, and screenshots inside it are refused', async () => {
+test('away (computer asleep or restarting) counts as work and shows as idle, not as a break, and screenshots inside it are refused', async () => {
   const { ok, api, tokens, set, advance } = env;
   set(T0 + 7 * 60 * MIN);
   const t0 = env.clock.t;
@@ -117,10 +117,11 @@ test('away (computer asleep or restarting) is not counted as work or as a break,
   assert.equal(inside.status, 409);
   advance(10 * MIN);
   const s = (await ok('POST', '/api/timer/stop', { token: tokens.gus, body: {} })).summary;
-  assert.equal(s.worked_secs, 20 * 60);
+  assert.equal(s.worked_secs, 30 * 60, 'the 10 minutes asleep count');
+  assert.equal(s.idle_secs, 10 * 60, 'and show as idle');
   assert.equal(s.break_secs, 0);
   assert.equal(s.break_count, 0);
-  assert.deepEqual(s.breaks.map((b) => [b.type, b.secs]), [['away', 600]]);
+  assert.deepEqual(s.breaks.map((b) => [b.type, b.secs, b.counted]), [['away', 600, true]]);
 });
 
 test('screenshots carry their privacy mark to the dashboard', async () => {

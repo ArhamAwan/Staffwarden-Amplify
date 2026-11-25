@@ -112,7 +112,7 @@ export default {
         <li>Activity is the share of your time with keyboard or mouse use in the last ${s.active_window_secs || 30} ${(s.active_window_secs || 30) === 1 ? 'second' : 'seconds'}, so reading and thinking count too. What you type is never recorded.</li>
         <li>Which apps or websites you use is not recorded.</li>
         <li>If you are idle for ${s.idle_limit_min} minutes your timer keeps running, but that time is shown as idle.</li>
-        <li>If your computer sleeps or restarts, the timer carries on when it is back. The time it was off is not counted.</li>
+        <li>If your computer sleeps or restarts during your shift, the timer carries on when it is back. The time it was off counts as work and is shown as idle.</li>
         <li>${s.team_visibility === 'off' ? 'Only your managers see whether you are working.' : html`${s.team_visibility === 'team' ? 'People in your team' : 'Everyone in the company'} can see whether you are working, on a break, idle or not started, and your hours today. Never your screenshots${(S.me.leaderboard_public || []).includes('activity') ? '' : ', activity'} or why you are on a break.`}</li>
         ${(S.me.leaderboard_public || []).length ? html`<li>Everyone can see the leaderboard, which shows each person’s ${S.me.leaderboard_public.map((c) => ({ hours: 'hours', activity: 'activity', tasks: 'tasks done', points: 'points' })[c]).join(', ').replace(/, ([^,]*)$/, ' and $1')} for this week, month and year.</li>` : ''}
         <li>You are told whenever anyone changes your schedule, what is captured, or your time. Each change is listed below.</li>
