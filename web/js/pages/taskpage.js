@@ -87,6 +87,15 @@ const pageMod = {
     return page(t, projects);
   },
   after(view) {
+    // the conversation opens at the newest message, and follows new ones unless you scrolled up to read
+    const feed = view.querySelector('.tk-rail .tk-feed');
+    if (feed) {
+      const key = `${T() && T().id}|${ui.tab}`, n = feed.children.length;
+      const fresh = feedAt.key !== key, grew = n > feedAt.n, near = feedAt.near !== false;
+      if (fresh || (grew && near)) feed.scrollTop = feed.scrollHeight;
+      feedAt.key = key; feedAt.n = n;
+      if (!feed.dataset.watch) { feed.dataset.watch = '1'; feed.addEventListener('scroll', () => { feedAt.near = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40; }, { passive: true }); }
+    }
     // pictures behind sign-in: fetched once with the login, then kept
     for (const img of view.querySelectorAll('img[data-tkimg]')) {
       const p = img.dataset.tkimg;
@@ -777,6 +786,7 @@ actions['tk-cfile'] = run(async (el) => download(el.dataset.url, el.dataset.name
 actions['tk-delfile'] = run(async (el) => { if (!(await confirmBox({ title: Number(el.dataset.v) > 1 ? 'Remove this version?' : 'Remove this file?', message: Number(el.dataset.v) > 1 ? 'Only the latest version goes. Its pins go with it; earlier versions stay.' : 'It is deleted from the task, with any pins on it.', confirm: 'Remove', danger: true }))) return; await del(`/api/tasks/${T().id}/files/${el.dataset.id}`); done('File removed'); });
 actions['tk-dellink'] = run(async (el) => { await del(`/api/tasks/${T().id}/links/${el.dataset.id}`); done(); });
 actions['tk-delc'] = run(async (el) => { if (!(await confirmBox({ title: 'Delete this comment?', message: 'It is removed for everyone.', confirm: 'Delete', danger: true }))) return; await del(`/api/tasks/${T().id}/comments/${el.dataset.id}`); done(); });
+const feedAt = { key: null, n: 0, near: true };
 actions['tk-tab'] = (el) => { ui.tab = el.dataset.v; redraw(); };
 actions['tk-mode'] = (el) => { ui.mode = el.dataset.v; closeMenus(); redraw(); setTimeout(() => document.getElementById('tk-c')?.focus(), 60); };
 actions['tk-view'] = (el) => { ui.view = el.dataset.v; redraw(); };

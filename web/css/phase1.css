@@ -87,3 +87,20 @@ body::before, body::after { display: none !important; }
 .set-tiles .sset { background: var(--glass) !important; }
 /* the running timer under an avatar, in light */
 :root[data-mode="light"] .sto-pill.p-working { background: #DCF2E5; color: #14532D; }
+/* task page: the comments panel is as tall as what's in it. It stays in view while the page scrolls, and a
+   long conversation scrolls inside it (the box to write in stays at the bottom). */
+@media (min-width: 981px) {
+  .tkp > .tk-rail { align-self: flex-start; position: sticky; top: 16px; max-height: calc(100vh - 32px); }
+  .tkp > .tk-rail .tk-feed { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .tkp > .tk-rail .tk-comp { margin-top: 0; }
+}
+.tk-feedtext { color: var(--ink); }
+/* sidebar brand: the company name stays inside the sidebar (up to two lines, "…" past that; the full name on hover)
+   with the same 12px inset on the right as the search box below it */
+.rail > .brand { padding-right: 12px !important; min-width: 0; }
+.rail > .brand > div { flex: 1 1 auto !important; width: auto !important; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rail > .brand { height: auto !important; min-height: 46px; }
+.rail > .brand > div > span { display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal !important; overflow: hidden !important; font-size: 12.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.rail > .brand > div > b.wordmark { line-height: 1.05; }
+.rail-search span { overflow: hidden; text-overflow: ellipsis; }
+.rail-search kbd { font-size: 12px; }

@@ -279,7 +279,7 @@ def dark(c):
             return (25, 29, 39, 1)                # a see-through glass card: a solid #191D27 card
         if l < 0.35:                              # surfaces: neutral blue-grey, same brightness
             return (*rgb_of(NEUTRAL_H, l, min(s, 0.2) if k == 'violet' else 0.16), a)
-        if s >= 0.55 and l < 0.93:                # the accent: one purple
+        if s >= 0.55 and l < 0.85:                # the accent: one purple (near-white lilac is text, not accent)
             return (*rgb_of(ACCENT_H, l, s), a)
         nl = l + 0.04 if 0.5 <= l < 0.82 else l   # ink: neutral grey, secondary text a touch lighter
         return (*rgb_of(NEUTRAL_H, nl, min(s, 0.12)), a)
