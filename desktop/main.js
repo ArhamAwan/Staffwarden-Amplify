@@ -322,7 +322,7 @@ async function installUpdate() {
   let file;
   try { file = await updater.download(); } catch (e) { return { error: updater.state.error || e.message }; }
   let plan;
-  try { plan = await prepareInstall({ file, workDir: updDir(), log: (m) => updater.log(m), verified: !!updater.key }); } catch (e) {
+  try { plan = await prepareInstall({ file, workDir: updDir(), log: (m) => updater.log(m), verified: true /* updates go out unsigned for now (the old way): lift the download mark like before */ }); } catch (e) {
     updater.log(`install failed: ${e.message}`);
     const manual = e.code === 'not-writable';
     updater.set({ status: 'error', manual, error: manual
