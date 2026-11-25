@@ -171,8 +171,8 @@ body.portal { background: var(--c-111); }
 .pt { min-height: 100vh; display: flex; flex-direction: column; }
 .pin { max-width: 1368px; margin: 0 auto; width: 100%; position: relative; }
 .pbr { position: relative; overflow: hidden; background: var(--navy); color: var(--ink-strong); padding: 20px 36px 84px; }
-.pglow { position: absolute; left: 78%; top: 30%; width: 560px; height: 560px; border-radius: 999px; background: var(--c-252); filter: blur(120px); transform: translate(-50%, -50%); pointer-events: none; }
-.pglow2 { position: absolute; left: 20%; top: 90%; width: 420px; height: 420px; border-radius: 999px; background: var(--c-253); filter: blur(110px); transform: translate(-50%, -50%); pointer-events: none; }
+.pglow { position: absolute; left: 78%; top: 30%; width: 560px; height: 560px; border-radius: 999px; background: var(--c-252); filter: none; transform: translate(-50%, -50%); pointer-events: none; ;visibility:hidden !important}
+.pglow2 { position: absolute; left: 20%; top: 90%; width: 420px; height: 420px; border-radius: 999px; background: var(--c-253); filter: none; transform: translate(-50%, -50%); pointer-events: none; ;visibility:hidden !important}
 .pt.violet .pglow { background: var(--c-254); }
 .ptop { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; justify-content: space-between; }
 .pbrand { display: flex; align-items: center; gap: 11px; min-width: 0; color: var(--ink-strong); }

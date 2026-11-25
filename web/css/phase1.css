@@ -104,3 +104,13 @@ body::before, body::after { display: none !important; }
 .rail > .brand > div > b.wordmark { line-height: 1.05; }
 .rail-search span { overflow: hidden; text-overflow: ellipsis; }
 .rail-search kbd { font-size: 12px; }
+/* sign-in screen inside the app: no stars or glow, one purple for Sign in */
+.si-stars, .si-glow { display: none !important; }
+.si-sky { background: none !important; }
+.si-go { background: #6B52E0 !important; border-color: #6B52E0 !important; color: #FFFFFF !important; box-shadow: none !important; }
+.si-go:hover { background: #5B43CF !important; }
+/* Boost: a normal action, not an amber status colour */
+.boost-top { background: var(--glass) !important; border: 1px solid var(--glass-edge) !important; border-radius: 8px; box-shadow: none !important; }
+.boost-top .bt-go { background: #6B52E0 !important; color: #FFFFFF !important; border: 0 !important; box-shadow: none !important; border-radius: 7px; }
+.boost-top .bt-go:hover { background: #5B43CF !important; }
+.boost-top .bt-st { background: transparent !important; color: var(--muted) !important; border: 0 !important; box-shadow: none !important; }

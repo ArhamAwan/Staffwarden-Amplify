@@ -20,6 +20,11 @@ ROOT = os.path.join(os.path.dirname(__file__), '..', 'web')
 MARK = '/* phase1: calm, two-mode */'
 FILES = re.findall(r'href="/css/([^"]+)"', open(os.path.join(ROOT, 'index.html')).read())
 FILES = [f for f in FILES if f not in ('palette.css', 'phase1.css')]
+# the pages outside the app (marketing, sign-up, legal, developer console): same colours and type, but a
+# marketing headline may stay bigger than an app page title
+PUBLIC = ['welcome.css', 'start.css', 'legal.css', 'console.css']
+FILES += PUBLIC
+CAP = {'default': 32, 'welcome.css': 60, 'start.css': 44, 'legal.css': 44, 'console.css': 32}
 
 HEX = re.compile(r'#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})(?![0-9A-Fa-f\w-])')
 VRGB = re.compile(r'rgb\(\s*var\(--v-[0-9a-f]{6}\s*,\s*(\d+)\s+(\d+)\s+(\d+)\s*\)\s*(?:/\s*([\d.]+%?)\s*)?\)')
@@ -205,6 +210,7 @@ def process(css):
         sel, body = m.group(1), m.group(2)
         decls = split_top(body, ';')
         nd = []
+        glow = False
         for d in decls:
             if ':' not in d:
                 nd.append(d)
@@ -223,6 +229,9 @@ def process(css):
                 v = ' none'
             if p in ('backdrop-filter', '-webkit-backdrop-filter'):
                 v = ' none'
+            if p in ('filter', '-webkit-filter') and re.search(r'blur\(\s*([2-9]\d|1\d\d)px', v):
+                v = ' none'                        # a big blur is a glow: hide the whole thing
+                glow = True
             if p in ('filter', '-webkit-filter') and 'drop-shadow' in v:
                 v = re.sub(r'drop-shadow\((?:[^()]|\([^()]*\))*\)', '', v)
                 if not v.strip():
@@ -238,6 +247,8 @@ def process(css):
             v = recolor(v, role_of(p))
             nd.append(f'{prop}:{v}')
         out.append(css[i:m.start()])
+        if glow:
+            nd.append('visibility:hidden !important')
         out.append(f'{sel}{{{";".join(nd)}}}')
         i = m.end()
     out.append(css[i:])
@@ -346,12 +357,18 @@ SERIF = re.compile(r"var\(--serif\)|Instrument Serif|Warden Serif")
 LOGO = re.compile(r'wordmark|lk-st-mark|\.brand\b')
 
 
-def type_pass(css):
+def type_pass(css, cap_px=32):
     """Display serif and the old sans become the app font (Inter, via the font variables); headings set in
     the serif become 600 and no bigger than 32px. The logo keeps its own type (phase1.css)."""
     # the old serif becomes var(--serif) (Inter, bolder: below); the old sans becomes var(--sans) and keeps its weight
-    css = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Serif|Warden Serif)\1[^;}]*""", 'font-family:var(--serif)', css)
-    css = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Sans|Instrument|Bricolage)\1[^;}]*""", 'font-family:var(--sans)', css)
+    def fam(m):
+        sel, b = m.group(1), m.group(2)
+        if '@font-face' in sel:
+            return m.group(0)     # a font's own name stays as it is
+        b = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Serif)\1[^;}]*""", 'font-family:var(--serif)', b)
+        b = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Sans|Instrument|Bricolage)\1[^;}]*""", 'font-family:var(--sans)', b)
+        return sel + '{' + b + '}'
+    css = re.sub(r'([^{}]*)\{([^{}]*)\}', fam, css)
 
     def blk(m):
         sel, b = m.group(1), m.group(2)
@@ -362,11 +379,11 @@ def type_pass(css):
         b = re.sub(r'font-style\s*:\s*italic', 'font-style:normal', b)
         if 'font-weight' not in b and not re.search(r'font\s*:', b):
             b = b.rstrip().rstrip(';') + ';font-weight:600'
-        cap = lambda mm: '32px' if float(mm.group(1)) > 32 else mm.group(0)
+        cap = lambda mm: f'{cap_px}px' if float(mm.group(1)) > cap_px else mm.group(0)
         def sized(dm):
             t = dm.group(0)
-            if re.search(r'clamp\([^)]*\)', t) and max(map(float, re.findall(r'([\d.]+)px', t) or [0])) > 32:
-                t = re.sub(r'clamp\([^)]*\)', '32px', t)
+            if re.search(r'clamp\([^)]*\)', t) and max(map(float, re.findall(r'([\d.]+)px', t) or [0])) > cap_px:
+                t = re.sub(r'clamp\(([^,]*),([^,]*),[^)]*\)', lambda c: f'clamp({c.group(1)},{c.group(2)},{cap_px}px)' if cap_px > 32 else f'{cap_px}px', t)
             return re.sub(r'([\d.]+)px', cap, t)
         b = re.sub(r'font(-size)?\s*:[^;]+', sized, b)
         return sel + '{' + b + '}'
@@ -412,7 +429,7 @@ def main():
         s = open(p).read()
         if s.startswith(MARK):
             continue
-        changed[f] = type_pass(process(s))
+        changed[f] = type_pass(process(s), CAP.get(f, 32))
     pal = os.path.join(ROOT, 'css', 'palette.json')
     if not changed and os.path.exists(pal):    # already converted: rebuild the palette only
         for k, v in json.load(open(pal)).items():

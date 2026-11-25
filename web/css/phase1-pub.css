@@ -1,0 +1,41 @@
+/* Phase 1 for the pages outside the app (homepage, sign-up, sign-in, legal, 404, developer console).
+   Colours come from palette.css (dark, and light when this person chose light in the app). */
+@font-face { font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+:root {
+  --serif: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --sans: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --display: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --logo: "Warden Serif", Georgia, serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --focus: #8B76F2;
+  color-scheme: dark;
+}
+:root[data-mode="light"] { --focus: #6B52E0; color-scheme: light; }
+html { background: #0F1117; }
+:root[data-mode="light"] html, html[data-mode="light"] { background: #F5F6F8; }
+body { font-family: var(--sans); }
+h1, h2, h3 { letter-spacing: -.02em; }
+/* no drifting glows behind the page */
+body::before, body::after { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+/* one purple for the main action, in dark and light, everywhere */
+.btn.primary, .btn.pri, .cn-btn.pri, .st-btn, .btn.brass, .si-go {
+  background: #6B52E0 !important; border-color: #6B52E0 !important; color: #FFFFFF !important; box-shadow: none !important; border-radius: 8px;
+}
+.btn.primary:hover, .btn.pri:hover, .cn-btn.pri:hover, .st-btn:hover, .btn.brass:hover, .si-go:hover { background: #5B43CF !important; border-color: #5B43CF !important; }
+/* the logo keeps its own type */
+.st-mark b, .si-brand .wordmark, .lg-brand b, .brand .wordmark { font-family: var(--logo) !important; font-style: italic !important; font-weight: 400 !important; letter-spacing: 0 !important; }
+/* no stars or glows in the sky: a flat, quiet ground */
+.stars, .si-stars, .si-glow, .sky-dawn, .sky-dusk { display: none !important; }
+.sky, .si-sky { background: none !important; }
+
+/* homepage feature tiles: one neutral card (green, amber and red are kept for status); the first one in the brand tint */
+.bento .tile:not(.t-hours) { background: #191D27 !important; border-color: #292F3D !important; }
+:root[data-mode="light"] .bento .tile:not(.t-hours) { background: #FFFFFF !important; border-color: #E2E5EA !important; }
+/* the big shift clock: solid text, not a see-through fill */
+.big-clock b { background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; -webkit-text-fill-color: currentColor !important; color: #E8EAF0; }
+:root[data-mode="light"] .big-clock b { color: #14171F; }

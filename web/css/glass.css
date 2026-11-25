@@ -18,7 +18,7 @@ html { background: var(--ground); }
 body { background: transparent; color: var(--ink); }
 
 /* the drifting glow behind everything */
-body::before, body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; filter: blur(80px); opacity: .28; will-change: transform; }
+body::before, body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; border-radius: 50%; filter: none; opacity: .28; will-change: transform; ;visibility:hidden !important}
 body::before { width: 70vw; height: 70vw; left: -18vw; top: -24vw; background: transparent; animation: glowA 60s ease-in-out infinite; }
 body::after { width: 64vw; height: 64vw; right: -20vw; bottom: -26vw; background: transparent; animation: glowB 70s ease-in-out infinite; opacity: .22; }
 @keyframes glowA { 50% { transform: translate(18vw, 14vh) scale(1.15); } }
@@ -818,7 +818,7 @@ a { color: var(--c-10); }
   background-size: 300px 220px; opacity: .55; animation: siDrift 180s linear infinite; }
 .si-stars.s2 { background-size: 460px 340px; opacity: .35; animation-duration: 260s; animation-direction: reverse; }
 @keyframes siDrift { to { transform: translate(300px, 220px); } }
-.si-glow { position: absolute; width: 60vw; height: 60vw; right: -22vw; bottom: -30vw; border-radius: 50%; background: transparent; filter: blur(30px); }
+.si-glow { position: absolute; width: 60vw; height: 60vw; right: -22vw; bottom: -30vw; border-radius: 50%; background: transparent; filter: none; ;visibility:hidden !important}
 .si-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; }
 .si-brand { display: inline-flex; align-items: center; gap: 12px; }
 .si-brand .mark { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; }

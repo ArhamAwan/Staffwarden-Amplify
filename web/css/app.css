@@ -1,10 +1,10 @@
 /* phase1: calm, two-mode */
 /* themeable: violet colours are --v-* variables */
 /* night-glass: converted */
-@font-face { font-family:var(--sans); src: url("/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
-@font-face { font-family:var(--sans); src: url("/fonts/instrument.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
-@font-face { font-family:var(--serif); src: url("/fonts/serif.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family:var(--serif); src: url("/fonts/serif-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Bricolage"; src: url("/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Instrument"; src: url("/fonts/instrument.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Warden Serif"; src: url("/fonts/serif.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Warden Serif"; src: url("/fonts/serif-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 
 :root {
   color-scheme: inherit;
@@ -830,7 +830,7 @@ body { background: var(--c-111); }
 .main { padding: 0 0 60px; max-width: none; }
 .topstrip { position: relative; margin: 0; padding: 16px var(--band-x) 0; background: var(--helm); min-height: 48px; }
 #view > .page-h { position: relative; isolation: isolate; overflow: hidden; margin: 0 0 0; padding: 10px var(--band-x) 78px; background: var(--helm); color: var(--ink-strong); align-items: flex-end; }
-#view > .page-h::before, #view > .page-h::after { content: ""; position: absolute; z-index: -1; border-radius: 999px; pointer-events: none; filter: blur(100px); }
+#view > .page-h::before, #view > .page-h::after { content: ""; position: absolute; z-index: -1; border-radius: 999px; pointer-events: none; filter: none; ;visibility:hidden !important}
 #view > .page-h::before { width: 520px; height: 520px; right: 4%; top: -60%; background: var(--c-114); animation: bandDrift 16s ease-in-out infinite; }
 #view > .page-h::after { width: 420px; height: 420px; left: 6%; bottom: -70%; background: var(--c-115); animation: bandDrift 20s ease-in-out infinite reverse; }
 @keyframes bandDrift { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-40px, 26px); } }
@@ -947,7 +947,7 @@ tr.link { transition: background-color .18s; }
 /* v2 sign in: the helm on the left, the form on the right */
 .login-split { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); background: var(--page); }
 .login-art { position: relative; overflow: hidden; background: var(--helm); color: var(--ink-strong); padding: 40px 56px; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; }
-.login-art::before { content: ""; position: absolute; left: 50%; top: 52%; width: 560px; height: 560px; border-radius: 999px; background: var(--c-114); filter: blur(120px); transform: translate(-50%, -50%); animation: loginGlow 9s ease-in-out infinite; pointer-events: none; }
+.login-art::before { content: ""; position: absolute; left: 50%; top: 52%; width: 560px; height: 560px; border-radius: 999px; background: var(--c-114); filter: none; transform: translate(-50%, -50%); animation: loginGlow 9s ease-in-out infinite; pointer-events: none; ;visibility:hidden !important}
 @keyframes loginGlow { 0%, 100% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -50%) scale(1.12); } }
 .login-art > * { position: relative; }
 .login-art .login-brand b { color: var(--ink-strong); } .login-art .login-brand span { color: var(--c-79); }
