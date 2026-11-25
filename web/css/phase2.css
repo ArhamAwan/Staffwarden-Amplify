@@ -1,0 +1,101 @@
+/* Phase 2: the same floating menu card and look, tightened. Nine links under the same five groups, the pages
+   behind each one as tabs in the top strip, a slim menu you can choose, and one spacing scale (4/8/12/16/24/32).
+   Loaded last. Colours come from the theme variables, so both modes and every theme work. */
+
+/* ---------- the full menu on a wide screen: 216px card, 12px from the edges ---------- */
+@media (min-width: 1100px) {
+  html:not(.rail-c) { --rail-w: 216px !important; --rail-open: 216px !important; }
+  :where(html:not(.rail-c)) .shell { grid-template-columns: calc(var(--rail-w) + 12px) minmax(0, 1fr) !important; }
+}
+@media (min-width: 901px) {
+  :root { --rail-open: 256px; }
+  .shell { grid-template-columns: calc(var(--rail-w) + 12px) minmax(0, 1fr) !important; }
+  .rail { top: 12px !important; margin: 12px 0 12px 12px !important; height: calc(100dvh - 24px) !important; padding: 12px !important; }
+  .rail > .brand { position: relative; min-height: 44px !important; padding: 0 0 0 4px !important; gap: 8px !important; }
+  .rail > .brand .mark { width: 38px !important; height: 38px !important; }
+  .rail > .brand > div { padding-right: 28px; box-sizing: border-box; }
+  .rail .rail-search { height: 36px !important; margin: 12px 0 8px !important; }
+  /* groups are plain labels, always open */
+  .rail .nav-h:not(.nav-ht) { height: 24px !important; margin: 8px 0 0 !important; padding: 0 0 0 12px !important; }
+  .rail .nav-g:first-child > .nav-h { margin-top: 0 !important; }
+  .rail .nav { height: 36px !important; gap: 12px !important; padding: 0 8px 0 12px !important; border-radius: 12px !important; }
+  .rail .nav .ic { width: 18px !important; height: 18px !important; }
+  .rail .nav .badge { left: 24px !important; top: 1px !important; }
+  .rail #nav { gap: 2px !important; padding-bottom: 12px !important; }
+  .rail .rail-clock { margin: 8px 0 0 !important; }
+  .rail .who { margin: 8px 0 0 !important; }
+  .rail .who .me-link .avatar { width: 32px !important; height: 32px !important; }
+  .rail .who > .btn.icon { width: 32px !important; height: 32px !important; }
+  /* the slim switch: top right of the card */
+  .rail .rail-fold { position: absolute !important; right: 0; top: 50%; transform: translateY(-50%); width: 28px !important; height: 28px !important; min-height: 0 !important; padding: 0 !important;
+    display: grid !important; place-items: center; border-radius: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--faint) !important; }
+  .rail .rail-fold:hover { background: var(--c-74) !important; color: var(--ink-strong) !important; }
+  .rail .rail-fold .ic { width: 16px !important; height: 16px !important; }
+  .rail .rail-fold[aria-pressed="true"] { color: var(--c-521) !important; }
+}
+/* wide screen: the brand text and the switch share the row */
+@media (min-width: 1100px) {
+  :where(html:not(.rail-c)) .rail > .brand > div { width: auto !important; flex: 1 1 auto !important; }
+  :where(html:not(.rail-c)) .rail .nav .badge { position: static !important; }
+}
+/* the slim menu (chosen, or by itself under 1100px): the switch appears with the words when it opens */
+@media (min-width: 901px) {
+  .rail > .brand > div { width: 168px; }
+  html.rail-c .rail .rail-fold { opacity: 0; transition: opacity .16s ease; }
+  html.rail-c .rail:hover .rail-fold, html.rail-c .rail:has(:focus-visible) .rail-fold { opacity: 1; transition: opacity .2s ease .14s; }
+  html.rail-c .rail .rail-fold { right: 0; left: auto; }
+  html.rail-c .rail > .brand { width: calc(var(--rail-open) - 24px); }
+}
+@media (min-width: 901px) and (max-width: 1099px) { .rail .rail-fold { display: none !important; } }
+@media (max-width: 900px) { .rail .rail-fold { display: none !important; } }
+
+/* ---------- the top strip: this section's pages on the left; Live, the bell and ? on the right ---------- */
+.mtabs-slot { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; }
+.mtabs-slot[hidden] { display: none; }
+.mtabs { display: flex; align-items: stretch; gap: 4px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.mtabs::-webkit-scrollbar { display: none; }
+.mtab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 8px;
+  font-size: 14px; font-weight: 500; line-height: 1; color: var(--c-255, var(--faint)); white-space: nowrap; text-decoration: none !important; transition: background .12s ease, color .12s ease; }
+.mtab:hover { background: var(--c-74); color: var(--ink-strong); }
+.mtab[aria-current="page"] { color: var(--ink-strong); font-weight: 600; }
+.mtab[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px; background: var(--c-237); }
+.mtab .badge { position: static !important; margin: 0 !important; min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; display: inline-grid; place-items: center; border-radius: 99px;
+  background: var(--c-289) !important; color: var(--c-290) !important; font-weight: 700; box-sizing: border-box; }
+.mtab .badge.soft { background: var(--c-74) !important; color: var(--ink) !important; }
+.mtab:focus-visible { outline: 2px solid var(--pk-ring); outline-offset: -2px; }
+.topstrip { gap: 8px !important; }
+.topstrip .helpm { position: relative; flex: none; display: inline-flex; }
+.topstrip .helpbtn { width: 36px; height: 36px; padding: 0 !important; display: grid; place-items: center; }
+.topstrip .helpbtn .ic { width: 18px; height: 18px; }
+.topstrip .bell { flex: none; }
+
+/* the ? menu */
+.help-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 80; min-width: 232px; padding: 4px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--pk-bg); border: 1px solid var(--pk-edge); border-radius: 12px; box-shadow: var(--pk-shadow); color: var(--pk-ink);
+  transform-origin: top right; animation: pkIn 160ms cubic-bezier(.2, .8, .2, 1) both; }
+.help-pop button { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: inherit;
+  font: 500 14px/1 var(--sans, Inter, system-ui, sans-serif); text-align: left; cursor: pointer; }
+.help-pop button:hover, .help-pop button:focus-visible { background: var(--pk-hov); outline: none; }
+.help-pop button .ic { width: 16px; height: 16px; color: var(--pk-faint); flex: none; }
+.help-pop button span { flex: 1; }
+.help-pop kbd { font: 500 12px/1 var(--sans, Inter, system-ui, sans-serif); color: var(--pk-faint); }
+@media (prefers-reduced-motion: reduce) { .help-pop { animation: none; } }
+
+/* the announcement gets its own row under the strip */
+.main > .annbar { margin: 0 var(--band-x, 32px) 8px !important; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.main > .annbar[hidden] { display: none !important; }
+
+/* the search list says which section a page is in */
+.jump-sub { margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--faint); white-space: nowrap; }
+
+/* ---------- project tabs: they scroll sideways only, never up and down ---------- */
+.tabs { overflow-y: hidden !important; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs > .tab { flex: none; }
+
+/* ---------- phone and small tablet: the section's tabs get their own row ---------- */
+@media (max-width: 900px) {
+  .topstrip { flex-wrap: wrap !important; row-gap: 4px !important; }
+  .mtabs-slot { order: 10; flex: 1 0 100%; margin: 0 -4px; }
+  .mtab { height: 36px; padding: 0 12px; font-size: 13.5px; }
+}

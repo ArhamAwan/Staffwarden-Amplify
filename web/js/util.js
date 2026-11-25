@@ -193,6 +193,7 @@ ICON.download = '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>';
 ICON.up = '<path d="M7 14l5-5 5 5"/>';
 ICON.dn = '<path d="M7 10l5 5 5-5"/>';
 ICON.trophy = '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4.5v1.5A3.5 3.5 0 0 0 8 11M17 6h2.5v1.5A3.5 3.5 0 0 1 16 11M12 14v3.5M8.5 20.5h7M9.5 17.5h5"/>';
+ICON.side = '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>';
 ICON.code = '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>';
 ICON.laptop = '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>';
 ICON.alert = '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5v.1"/>';
