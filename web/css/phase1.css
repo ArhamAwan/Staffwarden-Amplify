@@ -120,3 +120,6 @@ body::before, body::after { display: none !important; }
 /* task page, finished or in review: the summary tiles share the row (two tiles take half each, not a quarter) */
 .tk-g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important; }
 .v5-gdot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: 1px; }
+/* Team activity, "Everyone, right now": the time axis sits clear of the header (and its Find a person box) */
+.panel.sh-people > header.sh-ph { padding-bottom: 14px; }
+.panel.sh-people > .sh-axrow { padding-top: 4px; }
