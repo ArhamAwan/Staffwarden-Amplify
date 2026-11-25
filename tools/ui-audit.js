@@ -84,13 +84,13 @@ const { chromium } = require('playwright');
     await p.screenshot({ path: `${out}/schedule-${w}.png` });
     // the redesigned pages: nothing sideways, nothing sticking out of its card
     const v5 = [];
-    for (const [route, name] of [['/#/', 'home'], ['/#/me', 'day'], ['/#/tasks?who=all', 'tasks'], ['/#/projects', 'projects'], [`/#/project?id=${pj.id}`, 'project'], ['/#/clients', 'clients'], [`/#/clients?id=${cl.id}`, 'client']]) {
+    for (const [route, name] of [['/#/', 'home'], ['/#/me', 'day'], ['/#/tasks?who=all', 'tasks'], ['/#/projects', 'projects'], [`/#/project?id=${pj.id}`, 'project'], ['/#/clients', 'clients'], [`/#/clients?id=${cl.id}`, 'client'], ['/#/remote', 'remote'], ['/#/locations', 'locations']]) {
       await p.goto(base + route); await p.waitForTimeout(1800);
       await p.evaluate(() => { document.querySelectorAll('.ngate').forEach((x) => { let e = x; while (e.parentElement && e.parentElement !== document.body) e = e.parentElement; e.remove(); }); });
       await p.screenshot({ path: `${out}/v5-${name}-${w}.png`, fullPage: true });
       const side = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (side > 0) v5.push(`${name} sideways ${side}px`);
-      for (const sc of ['.dash-clean > .kpi', '.v5-need', '.v5-num', '.v5-wcard', '.v5-trow', '.v5-review', '.v5-preset', '.sh-hero', '.sh-tile', '.sh-need', '.sh-read', '.sh-people', '.sh-rail .panel', '.sh-mrow .panel']) for (const x of await overflow(p, sc)) v5.push(`${name}: ${x}`);
+      for (const sc of ['.dash-clean > .kpi', '.v5-need', '.v5-num', '.v5-wcard', '.v5-trow', '.v5-review', '.v5-preset', '.sh-hero', '.sh-tile', '.sh-need', '.sh-read', '.sh-people', '.sh-rail .panel', '.sh-mrow .panel', '.gf-now', '.gf-ask', '.gf-loc', '.gf-part', '.gf-rules']) for (const x of await overflow(p, sc)) v5.push(`${name}: ${x}`);
     }
     if (pageOver > 0 || cards.length || dlg.length || priv.length || person.length || errs.length || v5.length) problems++;
     console.log(`${w}: redesigned pages ${v5.length ? v5.join(' ; ') : 'ok'}`);

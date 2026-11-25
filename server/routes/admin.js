@@ -32,6 +32,9 @@ module.exports = (ctx) => {
     paid_leave_per_month: ['paidLeavePerMonth', (v) => int(v, 'paid_leave_per_month', 0, 31)],
     no_sandwich_leave: ['noSandwichLeave', (v) => B(v, 'no_sandwich_leave')],
     managers_approve_leave: ['managersApproveLeave', (v) => B(v, 'managers_approve_leave')],
+    geofence_mode: ['geofenceMode', (v) => { need(['off', 'flag', 'block'].includes(v), 400, 'geofence_mode must be off, flag or block'); return v; }],
+    geofence_grace_min: ['geofenceGraceMin', (v) => int(v, 'geofence_grace_min', 0, 120)],
+    remote_days_per_month: ['remoteDaysPerMonth', (v) => int(v, 'remote_days_per_month', 0, 31)],
     no_signal_min: ['noSignalMin', (v) => int(v, 'no_signal_min', 1, 60)],
     stale_min: ['staleMin', (v) => int(v, 'stale_min', 5, 240)],
     employees_can_delete_shots: ['employeesCanDeleteShots', (v) => B(v, 'employees_can_delete_shots')],
@@ -66,8 +69,10 @@ module.exports = (ctx) => {
     need(!bs === !be, 400, 'Give the break both a start and an end, or neither');
     const noSig = next.noSignalMin ?? cfg.noSignalMin, stale = next.staleMin ?? cfg.staleMin;
     need(stale > noSig, 400, 'The auto-close time must be longer than the no-signal time');
+    need(!next.geofenceMode || next.geofenceMode === 'off' || ctx.geofenceReady(), 409, 'Add a work location with an office network or a pin first. Without one, everybody would count as outside.');
     // everyone whose tracking or schedule this changes is told what changed
     ctx.changes.track(ctx.changes.trackingPeople(), user, () => { for (const [k, v] of Object.entries(next)) saveSetting(k, v); });
+    if (next.geofenceMode === 'off') ctx.geofenceStopped();
     audit(user, 'settings.changed', null, changed.join(', '));
     emit('settings');
     return { ok: true, changed };

@@ -123,6 +123,7 @@ module.exports = (ctx) => {
   route('POST', '/api/timer/start', ({ user, body, req }) => {
     needConsentNow(user);
     needLatestApp(req);
+    const loc = ctx.geofence.onStart(user, req);   // in "stop the timer" mode, refuses a start away from a work location
     let projectId = null, taskId = null;
     if (body.project_id != null) {
       projectId = int(body.project_id, 'project_id', 1, 1e9);
@@ -146,9 +147,10 @@ module.exports = (ctx) => {
     // Starting work on a task that was waiting moves it to In progress.
     if (task && task.status === 'todo' && (task.assignee_id === user.id || (task.assignee_id == null && task.created_by === user.id))) ctx.changeTaskStatus(task, 'in_progress', user);
     if (!user.tracks_time) { db.prepare('UPDATE users SET tracks_time = 1 WHERE id = ?').run(user.id); audit(user, 'user.tracking_on', user.id, 'Started a timer'); }
+    ctx.geofence.afterStart(user, id, loc, startedAt);
     touch(user.id);
     emit('timer', user.id);
-    return { entry_id: id, started_at: startedAt, project_id: projectId, task_id: taskId };
+    return { entry_id: id, started_at: startedAt, project_id: projectId, task_id: taskId, location: { state: loc.state, place: loc.place || null } };
   });
 
   route('POST', '/api/timer/pause', ({ user, body }) => {
@@ -231,10 +233,11 @@ module.exports = (ctx) => {
   });
 
   // Lightweight "still here" signal from the desktop app, also used to detect a timer that was closed elsewhere.
-  route('POST', '/api/timer/ping', ({ user }) => {
+  route('POST', '/api/timer/ping', ({ user, req }) => {
     reviveLost(user);
     const s = shape(user);
     if (s.active) touch(user.id);
+    s.location = ctx.geofence.onPing(user, req);   // inside or outside a work location, when the company checks
     return s;
   });
 

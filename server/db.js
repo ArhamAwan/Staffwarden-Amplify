@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 39;
+const SCHEMA_VERSION = 40;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -83,6 +83,7 @@ function openDb(file = ':memory:') {
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
+  if (version === 39) return migrateV40(db);
   if (version === 38) return migrateV39(db);
   if (version === 37) return migrateV38(db);
   if (version === 36) return migrateV37(db);
@@ -1341,6 +1342,43 @@ function migrateV39(db) {
   db.exec('BEGIN');
   try {
     addColumn(db, 'teams', 'settings', 'TEXT');
+    db.exec('PRAGMA user_version = 39');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV40(db);
+}
+
+// v40: work locations (a place, how far its fence reaches, and the office networks that count as being
+// there), requests to work remotely (each with its days), who works remotely all the time, the stretches of
+// a session spent outside a work location or waiting for a remote request, and "I'm here" checks from a
+// browser. Where someone is is never kept: only inside or outside, and for how long.
+function migrateV40(db) {
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS work_locations (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, address TEXT, lat REAL, lng REAL,
+      radius_m INTEGER NOT NULL DEFAULT 200, networks TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL)`);
+    db.exec(`CREATE TABLE IF NOT EXISTS remote_requests (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, place TEXT, reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','denied','cancelled')),
+      decided_by INTEGER, decided_at TEXT, decision_note TEXT, created_at TEXT NOT NULL, created_by INTEGER,
+      cancelled_by INTEGER, cancelled_at TEXT, cancel_note TEXT)`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_remote_requests_user ON remote_requests(user_id, status)');
+    db.exec(`CREATE TABLE IF NOT EXISTS remote_days (
+      request_id INTEGER NOT NULL, user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (request_id, day))`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_remote_days_user ON remote_days(user_id, day)');
+    db.exec(`CREATE TABLE IF NOT EXISTS loc_spans (
+      id INTEGER PRIMARY KEY, entry_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('outside','held')), started_at TEXT NOT NULL, ended_at TEXT, told INTEGER NOT NULL DEFAULT 0)`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_loc_spans_entry ON loc_spans(entry_id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_loc_spans_user ON loc_spans(user_id, started_at)');
+    db.exec(`CREATE TABLE IF NOT EXISTS loc_passes (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, location_id INTEGER NOT NULL, at TEXT NOT NULL, expires_at TEXT NOT NULL)`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_loc_passes_user ON loc_passes(user_id, expires_at)');
+    addColumn(db, 'users', 'work_mode', "TEXT NOT NULL DEFAULT 'office'");
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {

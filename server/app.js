@@ -68,6 +68,11 @@ function createApp(opts = {}) {
     paidLeavePerMonth: opts.paidLeavePerMonth ?? 1,
     noSandwichLeave: opts.noSandwichLeave ?? true,
     managersApproveLeave: opts.managersApproveLeave ?? true,   // managers decide time off for the people they manage, not only the owner
+    // work locations: 'off' (nobody's location is checked), 'flag' (time outside is marked) or 'block' (the timer only
+    // starts at a work location); how long someone may step out before it counts; remote days a month (0: no limit)
+    geofenceMode: opts.geofenceMode ?? 'off',
+    geofenceGraceMin: opts.geofenceGraceMin ?? 10,
+    remoteDaysPerMonth: opts.remoteDaysPerMonth ?? 4,
     retentionDays: opts.retentionDays ?? 60,
     captureIntervalMin: Math.min(60, Math.max(1, Number(opts.captureIntervalMin) || 2)),
     idleLimitMin: Math.min(120, Math.max(1, Number(opts.idleLimitMin) || 10)),
@@ -542,7 +547,7 @@ function createApp(opts = {}) {
   ctx.pnotify = createPortalNotify(ctx);
   ctx.changes = createChanges(ctx);
   ctx.payroll = createPayroll(ctx);
-  for (const f of ['auth', 'people', 'projects', 'tasks', 'performance', 'timer', 'capture', 'views', 'timeoff', 'admin', 'notifications', 'explain', 'hr', 'payroll', 'clients', 'portal', 'chat', 'portal2', 'team', 'shift', 'gifs', 'dev', 'leaderboard', 'shiftreport', 'assets', 'company', 'plans', 'themes', 'notes', 'account']) require(`./routes/${f}`)(ctx);
+  for (const f of ['auth', 'people', 'projects', 'tasks', 'performance', 'timer', 'capture', 'views', 'timeoff', 'admin', 'notifications', 'explain', 'hr', 'payroll', 'clients', 'portal', 'chat', 'portal2', 'team', 'shift', 'gifs', 'dev', 'leaderboard', 'shiftreport', 'assets', 'company', 'plans', 'themes', 'notes', 'account', 'geofence']) require(`./routes/${f}`)(ctx);
 
   // ---------- server ----------
   // a file sent as it is (not as JSON), for uploads bigger than a JSON body allows

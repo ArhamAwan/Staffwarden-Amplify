@@ -29,7 +29,8 @@ const shotsText = (n) => (n === 0 ? 'Off' : `${n} every 10 minutes`);
 
 // What a person agreed to be captured. Compared with today's to show what changed since they agreed,
 // and they are asked to agree again only when more would be captured than before.
-const TERM_KEYS = ['shots', 'screens', 'blur', 'retention', 'del', 'hidden', 'device', 'seen'];
+const TERM_KEYS = ['shots', 'screens', 'blur', 'retention', 'del', 'hidden', 'device', 'seen', 'loc'];
+const locChecked = (v) => v === 'flag' || v === 'block';
 const SEEN_RANK = { off: 0, team: 1, everyone: 2 };
 function moreThan(old, cur) {
   const reasons = [];
@@ -42,6 +43,7 @@ function moreThan(old, cur) {
   const covered = (a) => (cur.hidden || []).some((b) => b.toLowerCase() === a.toLowerCase()) || (a.toLowerCase() === 'whatsapp' && (cur.hidden || []).includes('Messaging apps'));
   if ((old.hidden || []).some((a) => !covered(a))) reasons.push('hidden');
   if (old.device && !cur.device) reasons.push('device');
+  if (!locChecked(old.loc) && locChecked(cur.loc)) reasons.push('loc');
   if ((SEEN_RANK[cur.seen] ?? 2) > (SEEN_RANK[old.seen] ?? 2)) reasons.push('seen');
   return reasons;
 }
@@ -62,6 +64,8 @@ function createChanges(ctx) {
       retention: cfg.retentionDays, del: e.employees_can_delete_shots,
       hidden: [...Object.keys(BLACKOUT_NAMES).filter((k) => e.blackout_categories[k]).map((k) => BLACKOUT_NAMES[k]), ...ctx.extraBlackout()], device: !!u.other_device,
       seen: ['off', 'team', 'everyone'].includes(cfg.teamVisibility) ? cfg.teamVisibility : 'everyone',
+      // whether this person's location is checked while their timer runs (never for someone who works remotely)
+      loc: !locChecked(cfg.geofenceMode) ? 'off' : u.work_mode === 'remote' ? 'remote' : cfg.geofenceMode,
     };
   }
   const termText = {
@@ -70,11 +74,14 @@ function createChanges(ctx) {
     del: (t) => (t.del ? 'Allowed' : 'Not allowed'), hidden: (t) => (t.hidden || []).join(', ') || 'None',
     device: (t) => (t.device ? 'Yes: activity is not measured' : 'No'),
     seen: (t) => (t.seen === 'off' ? 'Only managers' : t.seen === 'team' ? 'Managers and people in your team' : 'Managers and everyone in the company'),
+    loc: (t) => (t.loc === 'block' ? 'Checked while your timer runs: the timer only starts at a work location (inside or outside is kept, never where you are)'
+      : t.loc === 'flag' ? 'Checked while your timer runs: time away from a work location is marked Outside (inside or outside is kept, never where you are)'
+        : t.loc === 'remote' ? 'Not checked: you work remotely' : 'Not checked'),
   };
   const LABEL = {
     shots: 'Screenshots', screens: 'Screens captured', blur: 'Screenshot blur', retention: 'Screenshots kept for',
     del: 'Deleting your own screenshots', hidden: 'Always blacked out', device: 'Works on another device',
-    seen: 'Who can see your status and hours today',
+    seen: 'Who can see your status and hours today', loc: 'Your location',
     idle: 'Marked idle after', shift: 'Shift', brk: 'Scheduled break', days: 'Working days', target: 'Weekly target',
     grace: 'Counted late after', tz: 'Time zone', team: 'Team',
   };

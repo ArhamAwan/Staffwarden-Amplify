@@ -13,7 +13,8 @@ const KINDS = {
   task_review: 'reviews', task_approved: 'results', task_sent_back: 'results',
   task_comment: 'comments', task_file: 'comments', task_mention: 'mentions', note_mention: 'mentions', note_shared: 'mentions', task_plan: 'tasks', task_from_message: 'tasks',
   project_added: 'projects', project_lead: 'projects',
-  timeoff_request: 'timeoff', timeoff_decision: 'timeoff',
+  timeoff_request: 'timeoff', timeoff_decision: 'timeoff', remote_request: 'timeoff', remote_decision: 'timeoff',
+  location_outside: 'account', location_alert: 'team',
   no_signal: 'team', policy: 'account', app_update: 'account', app_remind: 'account',
   note_added: 'explain', time_request: 'explain',
   changed: 'account', time_request_decision: 'account',   // about the person themself: always delivered

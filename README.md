@@ -78,6 +78,16 @@ These are rules in the code, not settings.
 </details>
 
 <details open>
+<summary><b>📍 Work locations and remote work</b></summary>
+
+- Work locations the owner sets: an office network (nothing to install or allow on anyone's computer) and, optionally, a pin with a fence for "I'm at the office" from a phone or browser
+- Three choices for time away from a work location: don't check, mark the time as Outside, or stop the timer from starting
+- Remote work requests: pick the days, give a reason; a manager, HR or the owner answers and the request shows who. On approved days nobody is checked, and checking comes back by itself
+- People who work remotely all the time are never checked; a short trip out mid-shift leaves no mark
+- Only inside or outside is kept, and for how long, never where someone was. Switching checking on asks everyone to agree again
+</details>
+
+<details open>
 <summary><b>📸 Screenshots and activity</b></summary>
 
 - 0 to 3 random screenshots per 10 minutes, set by the owner per company, team or person

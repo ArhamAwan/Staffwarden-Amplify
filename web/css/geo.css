@@ -1,0 +1,146 @@
+/* work locations and remote work: where you stand right now, requests, who is where, and the owner's setup */
+.gf-now { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 18px 20px; margin: 0 0 18px; border-radius: var(--r-panel); border: 1px solid var(--line); background: var(--card); }
+.gf-pin { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--idle-wash); color: var(--idle-ink); }
+.gf-pin .ic { width: 22px; height: 22px; }
+.gf-now.in .gf-pin { background: var(--work-wash); color: var(--work-ink); }
+.gf-now.out .gf-pin { background: var(--late-wash); color: var(--late-ink); }
+.gf-now.wait .gf-pin { background: var(--brk-wash); color: var(--brk-ink); }
+.gf-now.rem .gf-pin { background: var(--leave-wash); color: var(--leave-ink); }
+.gf-now.out { border-color: var(--late); }
+.gf-kick { display: block; font-size: 12.5px; font-weight: 650; color: var(--muted); }
+.gf-now h2 { margin: 2px 0 4px; font-size: 20px; line-height: 1.25; color: var(--ink); }
+.gf-now-t p { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); max-width: 68ch; }
+.gf-now-t .gf-marks { margin-top: 6px; font-weight: 650; color: var(--late-ink); }
+.gf-now-a { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.gf-now-a .btn { min-height: 44px; }
+.gf-priv { grid-column: 2 / -1; margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+.gf-asks { margin: 0 0 18px; display: grid; gap: 12px; }
+.gf-asks > h2 { margin: 0; font-size: 18px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.gf-n { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 12.5px; font-weight: 700; background: var(--brk-wash); color: var(--brk-ink); }
+.gf-ask { display: grid; gap: 14px; padding: 18px 20px; border-radius: var(--r-panel); border: 1px solid var(--brk); background: var(--card); }
+.gf-ask > header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.gf-facts { margin: 0; display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.gf-facts dt { font-size: 12.5px; color: var(--muted); }
+.gf-facts dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; color: var(--ink); }
+.gf-over { margin-left: 6px; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 650; background: var(--late-wash); color: var(--late-ink); }
+.gf-why { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); }
+.gf-why span { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+.gf-why p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.gf-ask .lv-msg { margin: 0; }
+.gf-ask > footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.gf-ask > footer p { margin: 0; flex: 1 1 280px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.gf-ask > footer div { display: flex; gap: 8px; }
+.gf-ask > footer .btn { min-height: 44px; min-width: 96px; }
+
+.gf-grid { width: 100%; border-collapse: separate; border-spacing: 6px 4px; padding: 0 12px 12px; }
+.gf-grid th { font-size: 12.5px; font-weight: 650; color: var(--muted); text-align: center; padding: 4px 2px; }
+.gf-grid thead th small { display: block; font-weight: 500; font-size: 12px; }
+.gf-grid thead th.now { color: var(--ink); }
+.gf-grid thead th.who { text-align: left; }
+.gf-grid th[scope=row] { text-align: left; font-size: 14px; color: var(--ink); white-space: nowrap; padding-right: 10px; }
+.gf-grid th[scope=row] small { font-weight: 500; color: var(--muted); }
+.gf-grid td { padding: 0; min-width: 62px; }
+.gf-grid td span { display: grid; place-items: center; height: 34px; border-radius: 9px; font-size: 12.5px; font-weight: 650; }
+.gf-grid td.ofc span { background: var(--idle-wash); color: var(--idle-ink); box-shadow: inset 0 0 0 1px var(--line); }
+.gf-grid td.rem span { background: var(--leave-wash); color: var(--leave-ink); box-shadow: inset 0 0 0 1px var(--leave); }
+.gf-grid td.ask span { border: 1px dashed var(--brk); color: var(--brk-ink); }
+.gf-grid td.off span { color: var(--faint); font-weight: 500; }
+.gf-sw { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 44px; cursor: pointer; font-size: 13px; font-weight: 650; color: var(--ink-2); }
+
+/* the request form */
+.gf-days, .gf-places, .gf-pinf, .gf-modes { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.gf-days legend, .gf-places legend, .gf-pinf legend, .gf-modes legend { padding: 0; margin-bottom: 8px; }
+.gf-hint { font-weight: 500; font-size: 12.5px; color: var(--muted); margin-left: 4px; }
+.gf-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.gf-quick button { min-height: 36px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.gf-quick button:hover { border-color: var(--blue); color: var(--ink); }
+.gf-chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.gf-day { position: relative; cursor: pointer; }
+.gf-day input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.gf-day span { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 4px; min-height: 56px; box-sizing: border-box; border-radius: 12px; border: 2px solid var(--line); color: var(--ink-2); }
+.gf-day small { font-size: 12.5px; color: var(--muted); }
+.gf-day b { font-size: 15px; white-space: nowrap; }
+.gf-day input:checked + span { border-color: var(--blue); background: var(--blue-wash); color: var(--ink); }
+.gf-day input:checked + span small { color: var(--ink-2); }
+.gf-day input:focus-visible + span, .gf-place input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+.gf-count { margin: 10px 0 0; font-size: 13.5px; color: var(--ink-2); }
+.gf-places { display: flex; flex-wrap: wrap; gap: 8px; }
+.gf-places legend { width: 100%; }
+.gf-place { position: relative; cursor: pointer; }
+.gf-place input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.gf-place span { display: grid; place-items: center; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 2px solid var(--line); font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.gf-place input:checked + span { border-color: var(--blue); background: var(--blue-wash); color: var(--ink); }
+.gf-effects { display: grid; gap: 8px; }
+.gf-effects:empty { display: none; }
+.gf-effects h3 { margin: 0; font-size: 13px; color: var(--muted); }
+.gf-effects ul { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.gf-allow { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+/* the owner's setup */
+.gf-tip { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; padding: 16px 20px; margin: 0 0 18px; border-radius: var(--r-panel); border: 1px solid var(--brk); background: var(--brk-wash); }
+.gf-tip b { color: var(--brk-ink); font-size: 15px; } .gf-tip p { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); }
+.gf-tip .btn { min-height: 44px; }
+.gf-loc { padding: 16px 0; border-top: 1px solid var(--line); display: grid; gap: 14px; }
+.gf-loc:first-child { border-top: 0; padding-top: 0; }
+.gf-loc > header { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.gf-loc h3 { margin: 0; font-size: 17px; color: var(--ink); } .gf-loc > header p { margin: 3px 0 0; font-size: 13.5px; color: var(--muted); }
+.gf-loc-a, .gf-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.gf-loc-a .btn, .gf-btns .btn { min-height: 36px; }
+.gf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.gf-part { padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); display: grid; gap: 10px; align-content: start; }
+.gf-part h4 { margin: 0; font-size: 14px; color: var(--ink); }
+.gf-help { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.gf-none { margin: 0; font-size: 14px; color: var(--ink-2); }
+.gf-nets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gf-nets li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--idle-wash); }
+.gf-nets li span { display: flex; flex-direction: column; min-width: 0; } .gf-nets b { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; } .gf-nets small { font-size: 12.5px; color: var(--muted); }
+.gf-x { flex: none; width: 36px; height: 36px; border-radius: 9px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.gf-x:hover { color: var(--bad); background: var(--bad-wash); }
+.gf-x svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.gf-ok { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 650; color: var(--work-ink); } .gf-ok .ic { width: 16px; height: 16px; }
+.gf-fence { display: flex; gap: 14px; align-items: center; }
+.gf-fence div { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; color: var(--muted); } .gf-fence b { font-size: 15px; color: var(--ink); }
+.gf-fence a { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; } .gf-fence a .ic { width: 14px; height: 14px; }
+.gf-ring { flex: none; width: 58px; height: 58px; border-radius: 50%; border: 2px dashed var(--blue); background: var(--blue-wash); display: grid; place-items: center; }
+.gf-ring i { width: 10px; height: 10px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 3px var(--card); }
+.gf-rules { display: grid; gap: 14px; }
+.gf-modes { display: grid; gap: 8px; margin: 0; }
+.gf-modes .lv-opt input { width: 18px; height: 18px; }
+.gf-modes .lv-opt b { font-size: 15px; } .gf-modes .lv-opt small { font-size: 13px; }
+.gf-modes .lv-opt:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.gf-rules .lv-msg { margin: 0; }
+.gf-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 200px); gap: 8px 20px; align-items: center; padding-top: 14px; border-top: 1px solid var(--line); }
+.gf-row label { font-size: 15px; font-weight: 650; color: var(--ink); } .gf-row p { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.gf-row select, .gf-row .unit-in { width: 100%; }
+.gf-save { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
+.gf-save .btn { min-height: 44px; min-width: 110px; }
+.gf-err { flex: 1 1 200px; font-size: 13.5px; color: var(--bad); }
+.gf-cdn { margin: 0 0 18px; }
+.gf-foot { margin: 0 2px 18px; font-size: 13.5px; color: var(--muted); }
+.gf-mine { margin-bottom: 14px; }
+.gf-pinf { display: grid; gap: 10px; }
+.gf-pinf .field { margin: 0; }
+.gf-pinf output { float: right; font-weight: 700; color: var(--ink); }
+.gf-pinf input[type=range] { width: 100%; min-height: 32px; accent-color: var(--blue); padding: 0; }
+
+@media (max-width: 900px) {
+  .gf-grid { border-spacing: 4px; padding: 0 8px 10px; }
+  .gf-grid td { min-width: 52px; }
+  .gf-grid th[scope=row] { white-space: normal; max-width: 150px; min-width: 96px; }
+  .gf-now { grid-template-columns: auto minmax(0, 1fr); }
+  .gf-now-a { grid-column: 2 / -1; justify-content: flex-start; margin-top: 6px; }
+  .gf-priv { grid-column: 2 / -1; }
+}
+@media (max-width: 600px) {
+  /* the week scrolls sideways on a phone: the names stay put */
+  .gf-grid th[scope=row], .gf-grid thead th.who { position: sticky; left: 0; z-index: 1; background: var(--card); }
+}
+@media (max-width: 760px) {
+  .gf-now-a { grid-column: 1 / -1; justify-content: stretch; } .gf-now-a .btn { flex: 1 1 160px; }
+  .gf-priv { grid-column: 1 / -1; }
+  .gf-ask > footer div { width: 100%; } .gf-ask > footer .btn { flex: 1; }
+  .gf-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gf-row { grid-template-columns: minmax(0, 1fr); }
+  .gf-save .btn { flex: 1; }
+}

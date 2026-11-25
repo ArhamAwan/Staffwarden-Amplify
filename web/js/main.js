@@ -23,6 +23,7 @@ import screenshots from './pages/screenshots.js';
 import timesheets from './pages/timesheets.js';
 import attendance from './pages/attendance.js';
 import timeoff from './pages/timeoff.js';
+import { remotePage, locationsPage } from './pages/remote.js';
 import reports from './pages/reports.js';
 import shiftReport from './pages/shiftreport.js';
 import people from './pages/people.js';
@@ -58,20 +59,20 @@ let seq = 0, loading = false, again = false, lastStart = 0, wake = null;
 // the last data each page was shown with, so going back to a page shows it at once while it reloads
 const pageCache = new Map();
 let taskBadge = 0, chatBadge = 0, chatMention = 0, inboxBadge = 0, inboxLate = false, hasClients = false;
-let liveState = 'connecting', lastOk = 0, lastErr = null, pendingBadge = 0, reqBadge = 0, badgeAt = 0, hiddenStale = false;
+let liveState = 'connecting', lastOk = 0, lastErr = null, pendingBadge = 0, remoteBadge = 0, reqBadge = 0, badgeAt = 0, hiddenStale = false;
 let current = { name: null, key: null };
 let openedTask = null;
 
-const MGR = { '': teamPage, me: mePage, chat: teamChatPage, checkin: checkinPage, checkins: checkinsPage, announcements: announcementsPage, tasks, task: taskPage, review, notes, project, clients: clientsPage, inbox: inboxPage, performance, productivity: performance, timeline, screenshots, timesheets, attendance, timeoff, requests: requestsPage, reports, 'shift-report': shiftReport, people, projects, audit: auditPage, profile };
+const MGR = { '': teamPage, me: mePage, chat: teamChatPage, checkin: checkinPage, checkins: checkinsPage, announcements: announcementsPage, tasks, task: taskPage, review, notes, project, clients: clientsPage, inbox: inboxPage, performance, productivity: performance, timeline, screenshots, timesheets, attendance, timeoff, remote: remotePage, requests: requestsPage, reports, 'shift-report': shiftReport, people, projects, audit: auditPage, profile };
 const MGR_NAV = [
   ['', 'Team activity', 'dash'], ['projects', 'Projects', 'folder'], ['tasks', 'Tasks', 'tasks'], ['performance', 'Performance', 'bolt'], ['timeline', 'Activity', 'pulse'], ['screenshots', 'Screenshots', 'camera'],
-  ['timesheets', 'Timesheets', 'clock'], ['attendance', 'Attendance', 'cal'], ['timeoff', 'Time off', 'sun'], ['requests', 'Missing time', 'plus'], ['reports', 'Reports', 'chart'], ['shift-report', 'Shift reports', 'file'],
+  ['timesheets', 'Timesheets', 'clock'], ['attendance', 'Attendance', 'cal'], ['timeoff', 'Time off', 'sun'], ['remote', 'Remote work', 'home'], ['requests', 'Missing time', 'plus'], ['reports', 'Reports', 'chart'], ['shift-report', 'Shift reports', 'file'],
 ];
-const MGR_NAV2 = [['people', 'People', 'users'], ['settings', 'Settings', 'gear'], ['audit', 'Audit log', 'log']];
-const EMP = { '': mePage, me: mePage, chat: teamChatPage, checkin: checkinPage, checkins: checkinsPage, announcements: announcementsPage, projects, project, tasks, task: taskPage, review, notes, inbox: inboxPage, performance, productivity: performance, timeline, screenshots, timesheets, attendance, timeoff, profile };
+const MGR_NAV2 = [['people', 'People', 'users'], ['locations', 'Work locations', 'pin'], ['settings', 'Settings', 'gear'], ['audit', 'Audit log', 'log']];
+const EMP = { '': mePage, me: mePage, chat: teamChatPage, checkin: checkinPage, checkins: checkinsPage, announcements: announcementsPage, projects, project, tasks, task: taskPage, review, notes, inbox: inboxPage, performance, productivity: performance, timeline, screenshots, timesheets, attendance, timeoff, remote: remotePage, profile };
 const EMP_NAV = [
   ['', 'Your shift', 'dash'], ['projects', 'Projects', 'folder'], ['tasks', 'Tasks', 'tasks'], ['timeline', 'Activity', 'pulse'], ['performance', 'Performance', 'bolt'], ['screenshots', 'Screenshots', 'camera'], ['timesheets', 'Timesheet', 'clock'],
-  ['attendance', 'Attendance', 'cal'], ['timeoff', 'Time off', 'sun'], ['profile', 'Profile', 'user'],
+  ['attendance', 'Attendance', 'cal'], ['timeoff', 'Time off', 'sun'], ['remote', 'Remote work', 'home'], ['profile', 'Profile', 'user'],
 ];
 const isMgr = () => S.me && (S.me.role === 'owner' || S.me.role === 'manager');
 // HR (and the owner) also get payroll and people's records; everyone who is paid gets their own Pay page
@@ -82,7 +83,7 @@ const HR_PAGES = { payroll, hr: hrPage, expenses, 'hr-import': importPage };
 const god = () => !!(S.me && S.me.fun_mode && S.me.kind !== 'client');
 const routes = () => {
   const base = isMgr()
-    ? { ...MGR, team: teamPage, expenses, ...(S.me.role === 'owner' ? { settings: settingsPage } : {}), ...(S.me.role !== 'owner' || S.me.dev_owner ? { pay } : {}), ...(isHR() ? HR_PAGES : {}) }
+    ? { ...MGR, team: teamPage, expenses, ...(S.me.role === 'owner' ? { settings: settingsPage, locations: locationsPage } : {}), ...(S.me.role !== 'owner' || S.me.dev_owner ? { pay } : {}), ...(isHR() ? HR_PAGES : {}) }
     : { ...EMP, pay, ...(isHR() ? HR_PAGES : {}) };
   const lb = S.me.leaderboard ? { leaderboard } : {};
   const dev = S.me.is_dev ? { dev: devHome, 'dev-apps': devApps, 'dev-errors': devErrors, 'dev-tools': devTools } : {};
@@ -299,7 +300,7 @@ actions['nav-g'] = (el) => {
 function navHtml() {
   const { name: raw } = parseHash();
   const name = raw === 'project' ? 'projects' : raw === 'task' || raw === 'review' ? 'tasks' : raw === 'inbox' && isMgr() ? 'clients' : /^dev-/.test(raw) ? 'dev' : raw;   // one project highlights Projects; every developer page highlights Developer
-  const link = ([r, label, ic]) => `<a class="nav" data-ic="${ic}" href="#/${r}" ${(name === 'hr-import' ? 'hr' : name || '') === r ? 'aria-current="page"' : ''} data-k="n${r}">${icon(ic)}<span>${esc(label)}</span>${r === 'timeoff' && isMgr() && pendingBadge ? `<span class="badge" aria-label="${pendingBadge} waiting">${pendingBadge}</span>` : ''}${r === 'tasks' && taskBadge ? `<span class="badge" aria-label="${taskBadge} need attention">${taskBadge}</span>` : ''}${r === 'requests' && reqBadge ? `<span class="badge" aria-label="${reqBadge} waiting">${reqBadge}</span>` : ''}${r === 'chat' && chatBadge ? `<span class="badge${chatMention ? '' : ' soft'}" aria-label="${chatBadge} unread">${chatBadge > 99 ? '99+' : chatBadge}</span>` : ''}${(r === 'inbox' || r === 'clients') && inboxBadge ? `<span class="badge${inboxLate ? '' : ' soft'}" aria-label="${inboxBadge} waiting">${inboxBadge}</span>` : ''}</a>`;
+  const link = ([r, label, ic]) => `<a class="nav" data-ic="${ic}" href="#/${r}" ${(name === 'hr-import' ? 'hr' : name || '') === r ? 'aria-current="page"' : ''} data-k="n${r}">${icon(ic)}<span>${esc(label)}</span>${r === 'timeoff' && isMgr() && pendingBadge ? `<span class="badge" aria-label="${pendingBadge} waiting">${pendingBadge}</span>` : ''}${r === 'remote' && remoteBadge ? `<span class="badge" aria-label="${remoteBadge} waiting">${remoteBadge}</span>` : ''}${r === 'tasks' && taskBadge ? `<span class="badge" aria-label="${taskBadge} need attention">${taskBadge}</span>` : ''}${r === 'requests' && reqBadge ? `<span class="badge" aria-label="${reqBadge} waiting">${reqBadge}</span>` : ''}${r === 'chat' && chatBadge ? `<span class="badge${chatMention ? '' : ' soft'}" aria-label="${chatBadge} unread">${chatBadge > 99 ? '99+' : chatBadge}</span>` : ''}${(r === 'inbox' || r === 'clients') && inboxBadge ? `<span class="badge${inboxLate ? '' : ' soft'}" aria-label="${inboxBadge} waiting">${inboxBadge}</span>` : ''}</a>`;
   // grouped like the work: what is happening today, the work itself, time, and running the company
   // groups fold away so the menu fits on one screen: Today and the group you are in stay open, the rest
   // show as one row with their count and any badges; you can open or close any of them
@@ -330,11 +331,11 @@ function navHtml() {
   if (isMgr()) {
     const money = isHR() ? HR_NAV : [HR_NAV[2]];
     return grp('Today', [...(god() ? [['', 'Home', 'dash'], ['team', 'Team', 'users']] : pick(MGR_NAV, [''])), ...(S.me.tracks_time || S.me.fun_mode ? [['me', 'Your shift', 'user']] : []), CHAT_NAV, ['checkins', 'Check-ins', 'checkin'], ...LB_NAV(), ...pick(MGR_NAV, ['timeline', 'screenshots'])]) + grp('Work', [...pick(MGR_NAV, ['tasks', 'projects']), ['clients', 'Clients', 'building'], ['notes', 'Notes', 'note'], ...pick(MGR_NAV, ['performance'])])
-      + grp('Time', pick(MGR_NAV, ['timesheets', 'attendance', 'timeoff', 'requests', 'reports', 'shift-report'])) + grp(isHR() ? 'HR' : 'Money', [...money, ...(S.me.role === 'owner' && !S.me.dev_owner ? [] : [payNav])])
-      + grp('Manage', [['announcements', 'Announcements', 'mega'], ...MGR_NAV2.filter((n) => n[0] !== 'settings' || S.me.role === 'owner'), ...DEV_NAV()]);
+      + grp('Time', pick(MGR_NAV, ['timesheets', 'attendance', 'timeoff', 'remote', 'requests', 'reports', 'shift-report'])) + grp(isHR() ? 'HR' : 'Money', [...money, ...(S.me.role === 'owner' && !S.me.dev_owner ? [] : [payNav])])
+      + grp('Manage', [['announcements', 'Announcements', 'mega'], ...MGR_NAV2.filter((n) => (n[0] !== 'settings' && n[0] !== 'locations') || S.me.role === 'owner'), ...DEV_NAV()]);
   }
   return grp('Today', [...(god() ? [['', 'Home', 'dash'], ['me', 'Your shift', 'user']] : pick(EMP_NAV, [''])), CHAT_NAV, ...(S.me.tracks_time ? [['checkin', 'Check-in', 'checkin']] : []), ...LB_NAV(), ...pick(EMP_NAV, ['timeline', 'screenshots'])]) + grp('Work', [...pick(EMP_NAV, ['tasks', 'projects']), ...(hasClients ? [['inbox', 'Clients', 'building']] : []), ['notes', 'Notes', 'note'], ...pick(EMP_NAV, ['performance'])])
-    + grp('Time', pick(EMP_NAV, ['timesheets', 'attendance', 'timeoff'])) + (isHR() ? grp('HR', HR_NAV) : '') + grp('You', [['announcements', 'Announcements', 'mega'], payNav, ...pick(EMP_NAV, ['profile'])]) + (S.me.is_dev ? grp('Build', DEV_NAV()) : '');
+    + grp('Time', pick(EMP_NAV, ['timesheets', 'attendance', 'timeoff', 'remote'])) + (isHR() ? grp('HR', HR_NAV) : '') + grp('You', [['announcements', 'Announcements', 'mega'], payNav, ...pick(EMP_NAV, ['profile'])]) + (S.me.is_dev ? grp('Build', DEV_NAV()) : '');
 }
 function buildShell() {
   const u = S.me;
@@ -555,6 +556,10 @@ async function refreshBadge() {
     const had = hasClients; hasClients = hasClients || ib.items.length > 0 || isMgr();
     if (mine.length !== inboxBadge || late !== inboxLate || had !== hasClients) { inboxBadge = mine.length; inboxLate = late; updateNav(); }
   } catch { /* badge is optional */ }
+  // remote work requests waiting for this person's answer (managers, HR and the owner)
+  if (isMgr() || isHR()) {
+    try { const n = (await get('/api/remote?status=pending')).filter((r) => r.can_decide).length; if (n !== remoteBadge) { remoteBadge = n; updateNav(); } } catch { /* badge is optional */ }
+  }
   if (!isMgr()) return;
   try {
     const list = await get('/api/timeoff?status=pending');
@@ -588,7 +593,7 @@ async function onEvent(ev) {
   if (ev.type === 'users') invalidatePeople();
   if (ev.type === 'users' && ev.user_id === S.me.id) { try { S.me = await get('/api/me'); } catch { /* keep old */ } }
   if (['me', 'settings', 'users', 'fun', 'leaderboard'].includes(ev.type)) syncTheme();
-  if (ev.type === 'timeoff' || ev.type === 'tasks' || ev.type === 'requests') badgeAt = 0;
+  if (ev.type === 'timeoff' || ev.type === 'remote' || ev.type === 'tasks' || ev.type === 'requests') badgeAt = 0;
   if ((ev.type === 'timer' || ev.type === 'pause') && S.me && ev.user_id === S.me.id) { clockAt = 0; refreshClock(); }
   schedule();
 }
