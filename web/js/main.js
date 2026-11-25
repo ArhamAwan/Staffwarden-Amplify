@@ -297,149 +297,61 @@ actions['nav-g'] = (el) => {
   try { localStorage.setItem('sw-nav-open', JSON.stringify(navOpen)); } catch { /* private window */ }
   if (navEl) morph(navEl, navHtml());
 };
-// the slim menu: icons only, names on hover; remembered on this computer
-function railSlim() { try { return localStorage.getItem('sw-rail-slim') === '1'; } catch { return false; } }
-function applyRail() { document.documentElement.classList.toggle('rail-c', railSlim()); }
-applyRail();
-actions['rail-fold'] = (el) => {
-  const on = !railSlim();
-  try { localStorage.setItem('sw-rail-slim', on ? '1' : '0'); } catch { /* private window */ }
-  applyRail();
-  const say = on ? 'Show the full menu' : 'Make the menu slim';
-  el.setAttribute('aria-pressed', on ? 'true' : 'false'); el.setAttribute('aria-label', say); el.title = say;
-};
-// the ? menu: the tour, a refresh and the keyboard shortcuts
-actions['help-menu'] = (btn) => {
-  const open = document.querySelector('.help-pop');
-  if (open) { open.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
-  const mac = /Mac|iP/.test(navigator.platform);
-  const pop = document.createElement('div');
-  pop.className = 'help-pop'; pop.setAttribute('role', 'menu');
-  pop.innerHTML = `<button type="button" role="menuitem" data-h="tour">${icon('help')}<span>Take the tour</span></button>
-    <button type="button" role="menuitem" data-h="refresh">${icon('refresh')}<span>Refresh now</span></button>
-    <button type="button" role="menuitem" data-h="jump">${icon('search')}<span>Search and jump</span><kbd>${mac ? '⌘K' : 'Ctrl K'}</kbd></button>`;
-  btn.parentNode.appendChild(pop);
-  btn.setAttribute('aria-expanded', 'true');
-  const close = () => { pop.remove(); btn.setAttribute('aria-expanded', 'false'); window.removeEventListener('pointerdown', out, true); window.removeEventListener('keydown', esc_, true); };
-  const out = (e) => { if (!pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
-  const esc_ = (e) => {
-    const items = [...pop.querySelectorAll('[role="menuitem"]')], i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.stopImmediatePropagation(); close(); btn.focus(); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
-  };
-  setTimeout(() => { window.addEventListener('pointerdown', out, true); window.addEventListener('keydown', esc_, true); });
-  pop.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-h]'); if (!b) return;
-    close();
-    if (b.dataset.h === 'refresh') actions.refresh(); else actions[b.dataset.h] && actions[b.dataset.h](btn);
-  });
-  pop.querySelector('button').focus();
-};
-// ---------------- the menu: nine doors under the same five groups, each opening its pages as tabs ----------------
-// Each module is one link in the sidebar; the pages behind it are tabs in the top strip. Pages keep their
-// addresses (#/timesheets, #/attendance…), so links, bookmarks and the search all still work.
-const T = (r, label) => [r, label];
-function modules() {
-  const table = routes();
-  const ok = ([r]) => (r === '' || !!table[r]) && (!PAGE_FEATURE[r] || hasFeature(PAGE_FEATURE[r]) || (account() && account().billing));
-  const mod = (id, label, ic, tabs) => ({ id, label, ic, tabs: tabs.filter(ok) });
-  const lb = S.me.leaderboard ? [T('leaderboard', 'Leaderboard')] : [];
-  const dev = S.me.is_dev ? [T('dev', 'Developer')] : [];
-  const groups = [];
-  if (isMgr()) {
-    const hr = isHR(), owner = S.me.role === 'owner';
-    groups.push(['Today', [
-      mod('team', 'Team activity', 'dash', [...(god() ? [T('', 'Home'), T('team', 'Team')] : [T('', 'Right now')]), ...(S.me.tracks_time || S.me.fun_mode ? [T('me', 'Your shift')] : []), T('timeline', 'Activity'), T('screenshots', 'Screenshots'), T('shift-report', 'Shift reports')]),
-      mod('chat', 'Chat', 'chats', [T('chat', 'Chat'), T('checkins', 'Check-ins'), T('announcements', 'Announcements')])]]);
-    groups.push(['Work', [
-      mod('tasks', 'Tasks', 'tasks', [T('tasks', 'Tasks'), T('notes', 'Notes')]),
-      mod('projects', 'Projects', 'folder', [T('projects', 'Projects'), T('clients', 'Clients')]),
-      mod('performance', 'Performance', 'bolt', [T('performance', 'Performance'), ...lb, T('reports', 'Reports')])]]);
-    groups.push(['Time', [mod('time', 'Time', 'clock', [T('timesheets', 'Timesheets'), T('attendance', 'Attendance'), T('timeoff', 'Time off'), T('remote', 'Remote work'), T('requests', 'Missing time')])]]);
-    groups.push([hr ? 'HR' : 'Money', [
-      mod('people', 'People', 'users', [T('people', 'People'), ...(hr ? [T('hr', 'Records')] : [])]),
-      mod('payroll', hr ? 'Payroll' : 'Expenses', 'wallet', [...(hr ? [T('payroll', 'Payroll')] : []), T('expenses', 'Expenses'), ...(owner && !S.me.dev_owner ? [] : [T('pay', 'My pay')])])]]);
-    groups.push(['Manage', [mod('settings', 'Settings', 'gear', [T('settings', 'Settings'), T('locations', 'Work locations'), T('audit', 'Audit log'), ...dev])]]);
-  } else {
-    groups.push(['Today', [
-      mod('shift', 'Your shift', 'dash', [god() ? T('', 'Home') : T('', 'Your shift'), ...(god() ? [T('me', 'Your shift')] : []), T('timeline', 'Activity'), T('screenshots', 'Screenshots')]),
-      mod('chat', 'Chat', 'chats', [T('chat', 'Chat'), ...(S.me.tracks_time ? [T('checkin', 'Check-in')] : []), T('announcements', 'Announcements')])]]);
-    groups.push(['Work', [
-      mod('tasks', 'Tasks', 'tasks', [T('tasks', 'Tasks'), T('notes', 'Notes')]),
-      mod('projects', 'Projects', 'folder', [T('projects', 'Projects'), ...(hasClients ? [T('inbox', 'Clients')] : [])]),
-      mod('performance', 'Performance', 'bolt', [T('performance', 'Performance'), ...lb])]]);
-    groups.push(['Time', [mod('time', 'Time', 'clock', [T('timesheets', 'Timesheet'), T('attendance', 'Attendance'), T('timeoff', 'Time off'), T('remote', 'Remote work')])]]);
-    if (isHR()) groups.push(['HR', [mod('people', 'People', 'users', [T('hr', 'Records')]), mod('payroll', 'Payroll', 'wallet', [T('payroll', 'Payroll'), T('expenses', 'Expenses')])]]);
-    groups.push(['You', [mod('you', 'Pay and profile', 'wallet', [T('pay', 'Pay'), T('profile', 'Profile')])]]);
-    if (dev.length) groups.push(['Build', [mod('dev', 'Developer', 'code', dev)]]);
-  }
-  return groups.map(([g, mods]) => [g, mods.filter((m) => m.tabs.length)]).filter(([, mods]) => mods.length);
-}
-// the page a route belongs to in the menu (a project highlights Projects, a task Tasks, and so on)
-function tabRoute(raw) {
-  if (raw === 'project') return 'projects';
-  if (raw === 'task' || raw === 'review') return 'tasks';
-  if (raw === 'inbox' && isMgr()) return 'clients';
-  if (/^dev-/.test(raw)) return 'dev';
-  if (raw === 'hr-import') return 'hr';
-  return raw || '';
-}
-function moduleOf(raw, groups = modules()) {
-  const r = tabRoute(raw);
-  for (const [, mods] of groups) for (const m of mods) if (m.tabs.some(([t]) => t === r)) return m;
-  return null;
-}
-// each link opens the page you last had open behind it
-const lastTab = (id) => { try { return sessionStorage.getItem(`sw-tab-${id}`); } catch { return null; } };
-const keepTab = (id, r) => { try { sessionStorage.setItem(`sw-tab-${id}`, r); } catch { /* private window */ } };
-function badgeFor(r) {
-  const b = (n, label, soft = false) => (n ? `<span class="badge${soft ? ' soft' : ''}" aria-label="${n} ${label}">${n > 99 ? '99+' : n}</span>` : '');
-  if (r === 'timeoff' && isMgr()) return b(pendingBadge, 'waiting');
-  if (r === 'remote') return b(remoteBadge, 'waiting');
-  if (r === 'tasks') return b(taskBadge, 'need attention');
-  if (r === 'requests') return b(reqBadge, 'waiting');
-  if (r === 'chat') return b(chatBadge, 'unread', !chatMention);
-  if (r === 'inbox' || r === 'clients') return b(inboxBadge, 'waiting', !inboxLate);
-  return '';
-}
-const badgeCount = (r) => { const m = /aria-label="(\d+)/.exec(badgeFor(r)); return m ? Number(m[1]) : 0; };
 function navHtml() {
   const { name: raw } = parseHash();
-  const groups = modules();
-  const cur = moduleOf(raw, groups);
-  if (cur) keepTab(cur.id, tabRoute(raw));
-  return groups.map(([g, mods]) => `<div class="nav-g" data-g="${g}"><div class="nav-h">${g}</div>${mods.map((m) => {
-    const last = lastTab(m.id);
-    const to = m.tabs.some(([t]) => t === last) ? last : m.tabs[0][0];
-    const n = m.tabs.reduce((a, [t]) => a + badgeCount(t), 0);
-    const soft = n && m.tabs.every(([t]) => !badgeCount(t) || /class="badge soft"/.test(badgeFor(t)));
-    return `<a class="nav" data-ic="${m.ic}" href="#/${to}" ${cur && cur.id === m.id ? 'aria-current="page"' : ''} data-k="n${m.id}" title="${esc(m.label)}">${icon(m.ic)}<span>${esc(m.label)}</span>${n ? `<span class="badge${soft ? ' soft' : ''}" aria-label="${n} waiting">${n > 99 ? '99+' : n}</span>` : ''}</a>`;
-  }).join('')}</div>`).join('');
-}
-// the tabs of the page you're on, in the top strip
-function tabsHtml() {
-  const { name: raw } = parseHash();
-  const m = moduleOf(raw);
-  if (!m || m.tabs.length < 2) return '';
-  const here = tabRoute(raw);
-  return `<nav class="mtabs" aria-label="${esc(m.label)}">${m.tabs.map(([r, label]) => `<a href="#/${r}" class="mtab" ${r === here ? 'aria-current="page"' : ''} data-k="t${r}">${esc(label)}${badgeFor(r)}</a>`).join('')}</nav>`;
+  const name = raw === 'project' ? 'projects' : raw === 'task' || raw === 'review' ? 'tasks' : raw === 'inbox' && isMgr() ? 'clients' : /^dev-/.test(raw) ? 'dev' : raw;   // one project highlights Projects; every developer page highlights Developer
+  const link = ([r, label, ic]) => `<a class="nav" data-ic="${ic}" href="#/${r}" ${(name === 'hr-import' ? 'hr' : name || '') === r ? 'aria-current="page"' : ''} data-k="n${r}">${icon(ic)}<span>${esc(label)}</span>${r === 'timeoff' && isMgr() && pendingBadge ? `<span class="badge" aria-label="${pendingBadge} waiting">${pendingBadge}</span>` : ''}${r === 'remote' && remoteBadge ? `<span class="badge" aria-label="${remoteBadge} waiting">${remoteBadge}</span>` : ''}${r === 'tasks' && taskBadge ? `<span class="badge" aria-label="${taskBadge} need attention">${taskBadge}</span>` : ''}${r === 'requests' && reqBadge ? `<span class="badge" aria-label="${reqBadge} waiting">${reqBadge}</span>` : ''}${r === 'chat' && chatBadge ? `<span class="badge${chatMention ? '' : ' soft'}" aria-label="${chatBadge} unread">${chatBadge > 99 ? '99+' : chatBadge}</span>` : ''}${(r === 'inbox' || r === 'clients') && inboxBadge ? `<span class="badge${inboxLate ? '' : ' soft'}" aria-label="${inboxBadge} waiting">${inboxBadge}</span>` : ''}</a>`;
+  // grouped like the work: what is happening today, the work itself, time, and running the company
+  // groups fold away so the menu fits on one screen: Today and the group you are in stay open, the rest
+  // show as one row with their count and any badges; you can open or close any of them
+  const GI = { Today: 'dash', Work: 'client', Time: 'clock', HR: 'wallet', Money: 'wallet', Manage: 'gear', You: 'user', Build: 'code' };
+  const routeOf = (n) => (n[0] === '' ? '' : n[0]);
+  const here = name === 'hr-import' ? 'hr' : name || '';
+  const grp = (t, list) => {
+    // pages outside the plan: hidden, except for the owner (who can change the plan)
+    list = list.filter(([r]) => !PAGE_FEATURE[r] || hasFeature(PAGE_FEATURE[r]) || (account() && account().billing));
+    if (!list.length) return '';
+    const mine = list.some((n) => routeOf(n) === here);
+    // going to a page in another group opens that group; after that it stays as you leave it, open or closed
+    if (mine) navGroupNow = t;
+    if (mine && t !== navGroup && navOpen[t] === false) delete navOpen[t];
+    const pref = navOpen[t];
+    const open = t === 'Today' || (pref === undefined ? mine : pref);
+    const items = list.map(link).join('');
+    const bad = (items.match(/class="badge[^"]*"[^>]*>(\d+)/g) || []).reduce((a, m) => a + Number(m.replace(/.*>/, '')), 0);
+    // a section is a small label, never an icon row like a page; closed, it shows only what waits inside it
+    // (on the slim rail, a closed section is a labelled tile with a dashed edge, so it never reads as a page)
+    const say = `${t}${open ? '' : `, ${list.length} pages`}${!open && bad ? `, ${bad} waiting` : ''}`;
+    return `<div class="nav-g${open ? '' : ' shut'}" data-g="${t}">${t === 'Today' ? `<div class="nav-h">${t}</div>`
+      : `<button type="button" class="nav-h nav-ht" data-act="nav-g" data-g="${t}" aria-expanded="${open}" aria-label="${esc(say)}" title="${esc(say)}"><span class="nav-tile" aria-hidden="true">${icon(GI[t] || 'folder')}<span>${t}</span>${!open && bad ? `<span class="nav-tc">${bad}</span>` : ''}</span><span class="nav-ht-t">${t}</span><span class="nav-ht-end">${!open && bad ? `<span class="nav-dot">${bad}</span>` : ''}<svg class="ic nav-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span></button>`}${t === 'Today' ? items : `<div class="nav-gi"><div>${items}</div></div>`}</div>`;
+  };
+  const pick = (nav, keys) => keys.map((k) => nav.find((n) => n[0] === k)).filter(Boolean);
+  const payNav = ['pay', 'Pay', 'wallet'];
+  queueMicrotask(() => { navGroup = navGroupNow; });
+  if (isMgr()) {
+    const money = isHR() ? HR_NAV : [HR_NAV[2]];
+    return grp('Today', [...(god() ? [['', 'Home', 'dash'], ['team', 'Team', 'users']] : pick(MGR_NAV, [''])), ...(S.me.tracks_time || S.me.fun_mode ? [['me', 'Your shift', 'user']] : []), CHAT_NAV, ['checkins', 'Check-ins', 'checkin'], ...LB_NAV(), ...pick(MGR_NAV, ['timeline', 'screenshots'])]) + grp('Work', [...pick(MGR_NAV, ['tasks', 'projects']), ['clients', 'Clients', 'building'], ['notes', 'Notes', 'note'], ...pick(MGR_NAV, ['performance'])])
+      + grp('Time', pick(MGR_NAV, ['timesheets', 'attendance', 'timeoff', 'remote', 'requests', 'reports', 'shift-report'])) + grp(isHR() ? 'HR' : 'Money', [...money, ...(S.me.role === 'owner' && !S.me.dev_owner ? [] : [payNav])])
+      + grp('Manage', [['announcements', 'Announcements', 'mega'], ...MGR_NAV2.filter((n) => (n[0] !== 'settings' && n[0] !== 'locations') || S.me.role === 'owner'), ...DEV_NAV()]);
+  }
+  return grp('Today', [...(god() ? [['', 'Home', 'dash'], ['me', 'Your shift', 'user']] : pick(EMP_NAV, [''])), CHAT_NAV, ...(S.me.tracks_time ? [['checkin', 'Check-in', 'checkin']] : []), ...LB_NAV(), ...pick(EMP_NAV, ['timeline', 'screenshots'])]) + grp('Work', [...pick(EMP_NAV, ['tasks', 'projects']), ...(hasClients ? [['inbox', 'Clients', 'building']] : []), ['notes', 'Notes', 'note'], ...pick(EMP_NAV, ['performance'])])
+    + grp('Time', pick(EMP_NAV, ['timesheets', 'attendance', 'timeoff', 'remote'])) + (isHR() ? grp('HR', HR_NAV) : '') + grp('You', [['announcements', 'Announcements', 'mega'], payNav, ...pick(EMP_NAV, ['profile'])]) + (S.me.is_dev ? grp('Build', DEV_NAV()) : '');
 }
 function buildShell() {
   const u = S.me;
   app.innerHTML = `<a class="skip" href="#view">Skip to content</a><div class="shell">
-    <nav class="rail" aria-label="Main"><div class="brand"><span class="mark">${owl('watch', 'Staffwarden')}</span><div><b class="wordmark">Staffwarden</b><span title="${esc(S.settings.org_name)}">${esc(S.settings.org_name)}</span></div><button type="button" class="btn icon rail-fold" data-act="rail-fold" aria-pressed="${railSlim() ? 'true' : 'false'}" aria-label="${railSlim() ? 'Show the full menu' : 'Make the menu slim'}" title="${railSlim() ? 'Show the full menu' : 'Make the menu slim'}">${icon('side').toString()}</button></div>
+    <nav class="rail" aria-label="Main"><div class="brand"><span class="mark">${owl('watch', 'Staffwarden')}</span><div><b class="wordmark">Staffwarden</b><span title="${esc(S.settings.org_name)}">${esc(S.settings.org_name)}</span></div></div>
       <button type="button" class="rail-search" data-act="jump" aria-label="Search or jump to a page (Ctrl+K)">${icon('search')}<span>Search</span><kbd>${/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
       <div id="nav" style="display:flex;flex-direction:column;gap:2px"></div>
       <a class="rail-clock" id="clock" href="#/me" hidden><i></i><span class="rc-t"></span><b class="rc-v num"></b></a>
       <div class="who"><a href="#/profile" class="me-link" id="melink" aria-label="Your profile: settings, sign-ins and the desktop app"><span class="avatar" style="background:${avColor(u.id)}">${esc(initials(u.name))}</span><span class="me-txt"><span class="nm">${esc(u.name)}</span><span class="rl me-cta">Open profile</span></span><svg class="me-chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
       <button class="btn icon" data-act="logout" aria-label="Sign out" title="Sign out">${icon('out').toString()}</button></div></nav>
-    <main class="main" id="main"><div class="topstrip"><div class="mtabs-slot" id="ptabs"></div><span class="livepill" id="pill" role="status"><i></i><span id="pilltxt">Connecting…</span></span>
-      ${bellHtml()}<span class="helpm"><button class="btn sm icon helpbtn" id="refbtn" data-act="help-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Help, tour and refresh" title="Help">${icon('help').toString()}</button></span></div><div class="annbar" id="annbar" role="status" hidden></div><div class="acct-note" id="acctbar" role="status" hidden></div><div id="view" tabindex="-1"></div></main></div>`;
+    <main class="main" id="main"><div class="topstrip"><div class="annbar" id="annbar" role="status" hidden></div><span class="livepill" id="pill" role="status"><i></i><span id="pilltxt">Connecting…</span></span>
+      ${bellHtml()}<button class="btn sm" data-act="tour" aria-label="How Staffwarden works">${icon('help').toString()} Tour</button><button class="btn sm" id="refbtn" data-act="refresh" aria-label="Refresh now">${icon('refresh').toString()} Refresh</button></div><div class="acct-note" id="acctbar" role="status" hidden></div><div id="view" tabindex="-1"></div></main></div>`;
   view = document.getElementById('view');
   watchClutter(view);
   navEl = document.getElementById('nav');
   morph(navEl, navHtml());
-  paintTabs();
   clockAt = 0; refreshClock();
 }
 // on a phone the menu is a strip that scrolls sideways: the page you're on is always in it
@@ -448,19 +360,8 @@ function navInView(strip, item) {
   const sr = strip.getBoundingClientRect(), ir = item.getBoundingClientRect();
   if (ir.left < sr.left + 8 || ir.right > sr.right - 8) strip.scrollLeft += ir.left - sr.left - (sr.width - ir.width) / 2;
 }
-function paintTabs() {
-  const box = document.getElementById('ptabs');
-  if (!box) return;
-  const h = tabsHtml();
-  morph(box, h);
-  box.hidden = !h;
-  document.documentElement.classList.toggle('has-ptabs', !!h);
-  const strip = box.querySelector('.mtabs');
-  if (strip) navInView(strip, strip.querySelector('[aria-current="page"]'));
-}
 function updateNav() {
   if (navEl) { morph(navEl, navHtml()); navInView(navEl, navEl.querySelector('[aria-current="page"]')); }
-  paintTabs();
   const me = document.getElementById('melink');
   if (me) { if (/^#\/profile/.test(location.hash)) me.setAttribute('aria-current', 'page'); else me.removeAttribute('aria-current'); }
 }
@@ -619,18 +520,16 @@ setInterval(paintClock, 30000);
 // Search or jump to: every page in your menu, filtered as you type
 actions.jump = () => {
   if (document.querySelector('.jump')) return;
-  // every page, not only the nine menu links: each tab is findable by its own name (and by its section)
-  const pages = modules().flatMap(([, mods]) => mods.flatMap((m) => m.tabs.map(([r, label]) => ({ href: `#/${r}`, label: m.tabs.length > 1 && label !== m.label ? `${label}` : label, sub: m.tabs.length > 1 ? m.label : '', ic: m.ic }))));
-  if (!pages.some((p) => p.href === '#/profile')) pages.push({ href: '#/profile', label: 'Your profile', sub: '', ic: 'user' });
+  const pages = [...document.querySelectorAll('#nav a.nav')].map((a) => ({ href: a.getAttribute('href'), label: a.textContent.trim().replace(/\d+$/, ''), ic: a.dataset.ic }));
   const box = document.createElement('div');
   box.className = 'scrim top jump';
   box.innerHTML = `<div class="jump-p" role="dialog" aria-label="Jump to a page"><label class="jump-f">${icon('search')}<input type="text" placeholder="Jump to a page" aria-label="Jump to a page" autocomplete="off"></label><ul class="jump-l"></ul></div>`;
   document.body.appendChild(box);
   const input = box.querySelector('input'), list = box.querySelector('.jump-l');
   let sel = 0, shown = pages;
-  const paint = () => { list.innerHTML = shown.map((p, i) => `<li><a href="${esc(p.href)}" class="${i === sel ? 'on' : ''}">${icon(p.ic)}<span>${esc(p.label)}</span>${p.sub ? `<small class="jump-sub">${esc(p.sub)}</small>` : ''}</a></li>`).join('') || '<li class="jump-none">No page with that name</li>'; };
+  const paint = () => { list.innerHTML = shown.map((p, i) => `<li><a href="${esc(p.href)}" class="${i === sel ? 'on' : ''}">${icon(p.ic)}<span>${esc(p.label)}</span></a></li>`).join('') || '<li class="jump-none">No page with that name</li>'; };
   const close = () => box.remove();
-  input.addEventListener('input', () => { const q = input.value.trim().toLowerCase(); shown = pages.filter((p) => `${p.label} ${p.sub}`.toLowerCase().includes(q)); sel = 0; paint(); });
+  input.addEventListener('input', () => { const q = input.value.trim().toLowerCase(); shown = pages.filter((p) => p.label.toLowerCase().includes(q)); sel = 0; paint(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); paint(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); paint(); e.preventDefault(); }

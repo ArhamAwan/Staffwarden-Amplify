@@ -4,19 +4,20 @@
 
 /* ---------- the sidebar: names always showing on a wide screen ---------- */
 @media (min-width: 1100px) {
-  html:not(.rail-c) { --rail-w: 236px !important; --rail-open: 236px !important; }
-  :where(html:not(.rail-c)) .shell { grid-template-columns: calc(var(--rail-w) + 14px) minmax(0, 1fr) !important; }
-  :where(html:not(.rail-c)) .rail, :where(html:not(.rail-c)) .rail:hover, :where(html:not(.rail-c)) .rail:has(:focus-visible) { width: var(--rail-w) !important; box-shadow: inset 0 1px 0 var(--c-259) !important; transition: none !important; }
-  :where(html:not(.rail-c)) .rail > .brand > div, :where(html:not(.rail-c)) .rail .nav > span:not(.badge), :where(html:not(.rail-c)) .rail .nav-ht .nav-ht-t, :where(html:not(.rail-c)) .rail .nav-ht .nav-ht-n, :where(html:not(.rail-c)) .rail .nav-ht .nav-chev, :where(html:not(.rail-c)) .rail .nav-h:not(.nav-ht), :where(html:not(.rail-c)) .rail .rail-search span, :where(html:not(.rail-c)) .rail .rail-search kbd, :where(html:not(.rail-c)) .rail .rail-clock .rc-t, :where(html:not(.rail-c)) .rail .rail-clock .rc-v, :where(html:not(.rail-c)) .rail .who .me-txt, :where(html:not(.rail-c)) .rail .who > .btn.icon, :where(html:not(.rail-c)) .rail .who .me-link .me-txt { opacity: 1 !important; transition: none !important; }
-  :where(html:not(.rail-c)) .rail .nav-h, :where(html:not(.rail-c)) .rail:hover .nav-h { color: var(--faint) !important; }
-  :where(html:not(.rail-c)) .rail .nav-h::before, :where(html:not(.rail-c)) .rail .nav-ht::before { display: none !important; }
-  :where(html:not(.rail-c)) .rail .nav-tile { display: none !important; }
-  :where(html:not(.rail-c)) .rail .nav .badge, :where(html:not(.rail-c)) .rail:hover .nav .badge, :where(html:not(.rail-c)) .rail:has(:focus-visible) .nav .badge { position: static !important; left: auto !important; top: auto !important; transform: none !important; margin-left: auto !important; box-shadow: none !important; transition: none !important; }
-  :where(html:not(.rail-c)) .rail .nav { gap: 12px !important; padding: 0 10px 0 14px !important; }
-  :where(html:not(.rail-c)) .rail .nav-g.shut > .nav-ht { height: 32px !important; }
-  :where(html:not(.rail-c)) .rail .nav-ht .nav-ht-end { position: static !important; transform: none !important; margin-left: auto !important; }
-  :where(html:not(.rail-c)) .rail .nav-g.shut .nav-dot { display: grid !important; }
-  :where(html:not(.rail-c)) .rail-search span, :where(html:not(.rail-c)) .rail-search kbd { opacity: 1 !important; }
+  :root { --rail-w: 236px !important; --rail-open: 236px !important; }
+  .shell { grid-template-columns: calc(var(--rail-w) + 14px) minmax(0, 1fr) !important; }
+  .rail, .rail:hover, .rail:has(:focus-visible) { width: var(--rail-w) !important; box-shadow: inset 0 1px 0 var(--c-259) !important; transition: none !important; }
+  .rail > .brand > div, .rail .nav > span:not(.badge), .rail .nav-ht .nav-ht-t, .rail .nav-ht .nav-ht-n, .rail .nav-ht .nav-chev, .rail .nav-h:not(.nav-ht),
+  .rail .rail-search span, .rail .rail-search kbd, .rail .rail-clock .rc-t, .rail .rail-clock .rc-v, .rail .who .me-txt, .rail .who > .btn.icon, .rail .who .me-link .me-txt { opacity: 1 !important; transition: none !important; }
+  .rail .nav-h, .rail:hover .nav-h { color: var(--faint) !important; }
+  .rail .nav-h::before, .rail .nav-ht::before { display: none !important; }
+  .rail .nav-tile { display: none !important; }
+  .rail .nav .badge, .rail:hover .nav .badge, .rail:has(:focus-visible) .nav .badge { position: static !important; left: auto !important; top: auto !important; transform: none !important; margin-left: auto !important; box-shadow: none !important; transition: none !important; }
+  .rail .nav { gap: 12px !important; padding: 0 10px 0 14px !important; }
+  .rail .nav-g.shut > .nav-ht { height: 32px !important; }
+  .rail .nav-ht .nav-ht-end { position: static !important; transform: none !important; margin-left: auto !important; }
+  .rail .nav-g.shut .nav-dot { display: grid !important; }
+  .rail-search span, .rail-search kbd { opacity: 1 !important; }
 }
 
 /* ---------- shared pieces ---------- */
