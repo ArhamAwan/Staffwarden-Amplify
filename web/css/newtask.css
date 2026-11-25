@@ -116,7 +116,8 @@
 .ntk-pop.out { animation: pkOut 120ms ease-in both; pointer-events: none; }
 .ntk-pop.up.out { animation-name: pkOutUp; }
 .ntk-pop button { font: inherit; color: inherit; cursor: pointer; }
-.ntk-pop.k-project { width: 340px; }
+.ntk-pop.k-project { width: 360px; padding: 0; overflow: hidden; }
+.ntk-pop.k-project .ntk-openrow { padding: 10px 16px; }
 .ntk-pop.k-status { width: 240px; }
 .ntk-pop.k-pri { width: 260px; }
 .ntk-pop.k-est { width: 272px; padding: 10px; }

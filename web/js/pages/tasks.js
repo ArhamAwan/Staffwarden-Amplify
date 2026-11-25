@@ -52,6 +52,36 @@ function whenOf(t, today) {
   if (t.due_day <= addDays(today, 6)) return 'week';
   return 'later';
 }
+// Group the list by project or by team (the team of the person doing it). The choice is kept in this browser.
+function groupOf(q, { mgr, mineView, pid }) {
+  let g = q.get('group');
+  if (g == null) { try { g = localStorage.getItem('sw-task-group') || ''; } catch { g = ''; } }
+  else { try { localStorage.setItem('sw-task-group', g); } catch { /* private window */ } }
+  if (g === 'team' && (!mgr || mineView)) return '';
+  if (g === 'project' && pid) return '';
+  return g === 'project' || g === 'team' ? g : '';
+}
+function sections(open, group, projects) {
+  const map = new Map();
+  const add = (key, label, extra, t) => { if (!map.has(key)) map.set(key, { key, label, list: [], ...extra }); map.get(key).list.push(t); };
+  if (group === 'project') {
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    for (const t of open) {
+      const p = t.project_id != null ? byId.get(t.project_id) : null;
+      if (p) add(`p${p.id}`, p.name, { color: p.color || null, order: 0 }, t); else add('none', 'No project', { order: 1 }, t);
+    }
+  } else {
+    const people = new Map((S.staff || S.people || []).map((u) => [u.id, u]));
+    const teams = new Map((S.teams || []).map((x) => [x.id, x.name]));
+    for (const t of open) {
+      if (t.assignee_id == null) { add('open', 'Not assigned yet', { order: 2 }, t); continue; }
+      const u = people.get(t.assignee_id) || (t.assignee_id === S.me.id ? S.me : null);
+      const tid = u && u.team_id;
+      if (tid && teams.has(tid)) add(`t${tid}`, teams.get(tid), { order: 0 }, t); else add('noteam', 'No team', { order: 1 }, t);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+}
 const WHEN = [['over', 'Overdue', 'bad'], ['today', 'Today', 'warn'], ['week', 'This week', ''], ['later', 'Later', ''], ['none', 'No due date', '']];
 function dueWords(t, today) {
   if (!t.due_day) return '';
@@ -81,13 +111,15 @@ export default {
   title: 'Tasks',
   async load(q) {
     const mgr = isMgr();
-    const assignee = q.get('who') || 'me';
+    // managers and the owner start on everyone's tasks; everyone else on their own
+    const assignee = q.get('who') || (mgr ? 'all' : 'me');
     const [tasks, projects, , day, sum] = await Promise.all([
       get(`/api/tasks${qs({ assignee, project: q.get('project') || null, q: q.get('q') })}`),
       get('/api/projects'),
       mgr ? loadPeople() : Promise.resolve([]),
       loadMyDay(),
       get('/api/tasks/summary').catch(() => ({})),
+      mgr ? get('/api/teams').then((t) => { S.teams = t; }).catch(() => {}) : null,
     ]);
     // work waiting for me to approve, right at the top
     const review = sum.to_review ? (await get('/api/tasks?assignee=all&status=in_review').catch(() => [])).filter((t) => t.review_mine) : [];
@@ -101,6 +133,7 @@ export default {
     const pid = /^\d+$/.test(q.get('project') || '') ? Number(q.get('project')) : null;
     const proj = pid && projects.find((p) => p.id === pid);
     const mineView = assignee === 'me';
+    const group = groupOf(q, { mgr, mineView, pid });
     const person = !mineView && assignee !== 'all' && cache.people.find((p) => String(p.id) === String(assignee));
     const by = (w) => open.filter((t) => whenOf(t, today) === w);
     const over = by('over').length, dueToday = by('today').length;
@@ -109,12 +142,13 @@ export default {
     const summary = !open.length ? (mineView ? 'Nothing open. Add something below to keep track of it.' : 'Nothing open here.') : `${who ? who + say : say.charAt(0).toUpperCase() + say.slice(1)}.`;
     const scopes = mgr ? [['me', 'Mine'], ['all', 'Everyone']] : [];
     const tools = html`
-      ${scopes.length ? html`<div class="seg" role="group" aria-label="Whose tasks">${scopes.map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('who', v === 'me' ? '' : v))} aria-pressed="${String(assignee === v)}">${t}</button>`)}</div>` : ''}
+      ${scopes.length ? html`<div class="seg" role="group" aria-label="Whose tasks">${scopes.map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('who', v === 'all' ? '' : v))} aria-pressed="${String(assignee === v)}">${t}</button>`)}</div>` : ''}
       <div class="seg" role="group" aria-label="View">${[['list', 'List'], ['board', 'Board']].map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('view', v === 'list' ? '' : v))} aria-pressed="${String(view === v)}">${t}</button>`)}</div>
       <button class="btn primary" data-act="task-new" data-project="${pid || ''}">${raw('+')} New task</button>`;
     const filters = html`<div class="v5-filters">
-      ${mgr && cache.people.length ? select({ q: 'who', value: mineView ? '' : String(assignee), label: 'Person', options: [['', 'Just me'], ['all', 'Everyone'], ['unassigned', 'Not assigned'], ...cache.people.filter((p) => p.id !== S.me.id).map((p) => [p.id, p.name])] }) : ''}
+      ${mgr && cache.people.length ? select({ q: 'who', value: assignee === 'all' ? '' : String(assignee), label: 'Person', options: [['', 'Everyone'], ['me', 'Just me'], ['unassigned', 'Not assigned'], ...cache.people.filter((p) => p.id !== S.me.id).map((p) => [p.id, p.name])] }) : ''}
       ${projects.length ? select({ q: 'project', value: q.get('project') || '', label: 'Project', options: [['', 'All projects'], ['none', 'No project'], ...projects.filter((p) => !p.archived).map((p) => [p.id, p.name])] }) : ''}
+      ${view === 'list' ? select({ q: 'group', value: group, label: 'Group by', options: [['', 'Group by due date'], ['project', 'Group by project'], ...(mgr && !mineView ? [['team', 'Group by team']] : [])] }) : ''}
       <label class="sr" for="tq">Search tasks</label><input id="tq" class="search" type="search" placeholder="Search tasks" value="${q.get('q') || ''}" data-q="q"></div>`;
     const reviewHtml = review.length ? html`<section class="v5-review" aria-labelledby="rv5-h"><h2 id="rv5-h">Waiting for your review</h2>
       ${review.map((t) => html`<div class="v5-rvrow" data-k="rv${t.id}">${t.assignee ? html`<span class="avatar" style="background:${avColor(t.assignee_id)}">${initials(t.assignee)}</span>` : ''}
@@ -128,7 +162,13 @@ export default {
       const showWho = !mineView;
       const groups = WHEN.map(([w, label, tone]) => [w, label, tone, by(w).sort((a, b) => (a.due_day || '').localeCompare(b.due_day || '') || ['urgent', 'high', 'normal', 'low'].indexOf(a.priority) - ['urgent', 'high', 'normal', 'low'].indexOf(b.priority))]).filter(([, , , l]) => l.length);
       const done = tasks.filter((t) => t.status === 'done');
-      body = html`${groups.length ? groups.map(([w, label, tone, list]) => html`<section class="v5-tg" data-k="g${w}" aria-label="${label}"><h2 class="v5-gh ${tone}">${label} <span>${list.length}</span></h2><ul class="v5-tlist">${list.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></section>`)
+      const sorted = (list) => list.sort((a, b) => ['over', 'today', 'week', 'later', 'none'].indexOf(whenOf(a, today)) - ['over', 'today', 'week', 'later', 'none'].indexOf(whenOf(b, today)) || (a.due_day || '9999').localeCompare(b.due_day || '9999') || ['urgent', 'high', 'normal', 'low'].indexOf(a.priority) - ['urgent', 'high', 'normal', 'low'].indexOf(b.priority));
+      const byKey = group ? sections(open, group, projects) : null;
+      if (byKey) {
+        body = html`${byKey.length ? byKey.map((g) => html`<section class="v5-tg" data-k="g-${g.key}" aria-label="${g.label}"><h2 class="v5-gh">${g.color ? raw(`<i class="v5-gdot" style="background:${esc(g.color)}"></i>`) : ''}${g.label} <span>${g.list.length}</span></h2><ul class="v5-tlist">${sorted(g.list).map((t) => taskRow(t, { today, showWho, showProject: group !== 'project' && !pid }))}</ul></section>`)
+          : html`<p class="v5-ok">${q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
+          ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
+      } else body = html`${groups.length ? groups.map(([w, label, tone, list]) => html`<section class="v5-tg" data-k="g${w}" aria-label="${label}"><h2 class="v5-gh ${tone}">${label} <span>${list.length}</span></h2><ul class="v5-tlist">${list.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></section>`)
         : html`<p class="v5-ok">${q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
         ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
     }

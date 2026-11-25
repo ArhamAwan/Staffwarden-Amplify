@@ -311,8 +311,13 @@ function popHtml(k) {
   const { st } = live;
   const e = eff(st);
   if (k === 'project') {
-    return `<div class="ntk-ph">Projects you can add to</div>${st.projects.map((p) => `<button type="button" class="ntk-row${p.id === st.pid ? ' sel' : ''}" data-proj="${p.id}"><i class="ntk-dot" style="background:${esc(p.color || '#6B52E0')}"></i><b class="ntk-pk">${esc(p.key)}</b><span class="ntk-grow">${esc(p.name)}</span><small>${esc(p.client || '')}</small></button>`).join('')}
-      <div class="ntk-hr"></div><button type="button" class="ntk-row${st.pid == null ? ' sel' : ''}" data-proj=""><i class="ntk-dot none"></i><span class="ntk-grow">No project, just a task</span></button>`;
+    // a search box at the top: by name, key or client
+    const q = st.query.trim().toLowerCase();
+    const hits = st.projects.filter((p) => !q || [p.name, p.key, p.client].some((x) => x && String(x).toLowerCase().includes(q)));
+    return `<div class="ntk-find">${svg('search', 15)}<input class="ntk-q" placeholder="Find a project" aria-label="Find a project" value="${esc(st.query)}" autocomplete="off"></div>
+      <div class="ntk-scroll">${hits.length ? `<div class="ntk-ph">${q ? `${hits.length} of ${st.projects.length} projects` : 'Projects you can add to'}</div>` : '<div class="ntk-pn">No project matches</div>'}
+      ${hits.map((p) => `<button type="button" class="ntk-row${p.id === st.pid ? ' sel' : ''}" data-proj="${p.id}"><i class="ntk-dot" style="background:${esc(p.color || '#6B52E0')}"></i><b class="ntk-pk">${esc(p.key)}</b><span class="ntk-grow">${esc(p.name)}</span><small>${esc(p.client || '')}</small></button>`).join('')}</div>
+      <button type="button" class="ntk-row ntk-openrow${st.pid == null ? ' sel' : ''}" data-proj=""><i class="ntk-dot none"></i><span class="ntk-grow">No project, just a task</span></button>`;
   }
   if (k === 'status') {
     return Object.entries(STAT).map(([v, l]) => `<button type="button" class="ntk-row${st.status === v ? ' sel' : ''}" data-status="${v}">${statusIcon(v, 16)}<span class="ntk-grow">${l}</span></button>`).join('')
@@ -388,7 +393,7 @@ function openPop(k) {
   closePop(true);
   st.open = k;
   if (k === 'due' || k === 'due2') { const e = eff(st); st.month = (e.due || st.today).slice(0, 7); st.dateText = null; }
-  if (k === 'who') st.query = '';
+  if (k === 'who' || k === 'project') st.query = '';
   const pop = document.createElement('div');
   pop.className = `ntk-pop k-${k}`;
   pop.setAttribute('role', k === 'menu' ? 'menu' : 'dialog');
@@ -546,7 +551,7 @@ function onPopKey(e) {
     return;
   }
   if (e.key === 'Enter' && document.activeElement.classList.contains('ntk-dq')) { e.preventDefault(); if (eff(st).due) shut(); return; }
-  if (e.key === 'Enter' && document.activeElement.classList.contains('ntk-q')) { e.preventDefault(); const first = pop.querySelector('.ntk-person'); if (first) first.click(); return; }
+  if (e.key === 'Enter' && document.activeElement.classList.contains('ntk-q')) { e.preventDefault(); const first = pop.querySelector('.ntk-scroll [data-proj], .ntk-scroll [data-who]'); if (first) first.click(); return; }
   if (st.open === 'pri' && /^[1-4]$/.test(e.key)) { e.preventDefault(); st.pri = Object.keys(PRI)[Number(e.key) - 1]; st.priTouched = true; renderParse(); shut(); }
 }
 

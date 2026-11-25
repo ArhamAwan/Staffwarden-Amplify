@@ -119,3 +119,4 @@ body::before, body::after { display: none !important; }
 .sh-top > .sh-tiles > .sh-tile { flex: 1 1 0; min-width: 120px; }
 /* task page, finished or in review: the summary tiles share the row (two tiles take half each, not a quarter) */
 .tk-g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important; }
+.v5-gdot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: 1px; }
