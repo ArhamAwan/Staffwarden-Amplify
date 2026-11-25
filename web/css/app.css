@@ -21,7 +21,8 @@
   --serif: "Warden Serif", "Instrument Serif", Georgia, serif;
   --lilac: var(--c-31); --owl: var(--c-32); --moon: var(--c-33);
   --body: Instrument, -apple-system, "Segoe UI", system-ui, sans-serif;
-  --r-panel: 12px; --r-ctl: 8px;font-weight:600}
+  --r-panel: 12px; --r-ctl: 8px;
+}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 /* a dialog, panel or list is open: the page behind it does not scroll (see lock.js) */

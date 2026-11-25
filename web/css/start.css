@@ -10,11 +10,12 @@
   --line: var(--c-834); --line2: var(--c-94);
   --violet: var(--c-9); --violet2: var(--c-673); --lilac: var(--c-10); --amber: var(--c-13); --green: var(--c-835); --red: var(--c-296);
   --serif: "Instrument Serif", Georgia, serif;
-  color-scheme: inherit;font-weight:600}
+  color-scheme: inherit;
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body.st-body {
-  color: var(--ink); font: 400 14px/1.45 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); font: 400 14px/1.45 var(--sans);
   background: var(--c-836);
   background-attachment: fixed; -webkit-font-smoothing: antialiased;
 }

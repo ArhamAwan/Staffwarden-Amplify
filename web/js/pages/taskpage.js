@@ -121,7 +121,7 @@ const pageMod = {
     const fit = () => { if (ti && ti.isConnected) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } };
     fit();
     // again once the title font has loaded, since it changes how many lines the title takes
-    if (ti && document.fonts && document.fonts.load) document.fonts.load(`400 ${getComputedStyle(ti).fontSize} 'Instrument Serif'`).then(fit, () => {});
+    if (ti && document.fonts && document.fonts.load) document.fonts.load(`600 ${getComputedStyle(ti).fontSize} Inter`).then(fit, () => {});
   },
 };
 mod = pageMod;

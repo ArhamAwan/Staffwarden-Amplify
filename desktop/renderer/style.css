@@ -14,7 +14,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 Instrument, -apple-system, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-y: auto; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; overflow-y: auto; }
 main { min-height: 100%; display: flex; flex-direction: column; padding: 16px; gap: 12px; }
 h1, h2 { font-family:var(--sans); margin: 0; letter-spacing: -.01em; }
 h1 { font-size: 20px; font-weight: 650; }

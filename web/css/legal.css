@@ -3,7 +3,7 @@
 @font-face { font-family: "Instrument Sans"; src: url("/fonts/instrument.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: "Instrument Serif"; src: url("/fonts/serif.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Instrument Serif"; src: url("/fonts/serif-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
-:root { --ground: var(--c-872); --ink: var(--c-1); --ink-2: var(--c-525); --muted: var(--c-3); --faint: var(--c-873); --lilac: var(--c-31); --purple-2: var(--c-32); --edge: var(--c-78); --serif: "Instrument Serif", Georgia, serif; --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; --pad: clamp(18px, 4vw, 56px); color-scheme: inherit;font-weight:600}
+:root { --ground: var(--c-872); --ink: var(--c-1); --ink-2: var(--c-525); --muted: var(--c-3); --faint: var(--c-873); --lilac: var(--c-31); --purple-2: var(--c-32); --edge: var(--c-78); --serif: "Instrument Serif", Georgia, serif; --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; --pad: clamp(18px, 4vw, 56px); color-scheme: inherit; }
 * { box-sizing: border-box; }
 html { background: var(--ground); -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 body { margin: 0; color: var(--ink); font: 400 17px/1.65 var(--sans); -webkit-font-smoothing: antialiased; background: var(--ground); min-height: 100vh; }

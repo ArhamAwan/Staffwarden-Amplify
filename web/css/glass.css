@@ -13,7 +13,8 @@
   --night: linear-gradient(var(--c-500),var(--c-500));
   --night-edge: var(--c-501);
   --r-panel: 20px; --r-ctl: 11px;
-  --serif: "Warden Serif", "Instrument Serif", Georgia, serif;font-weight:600}
+  --serif: "Warden Serif", "Instrument Serif", Georgia, serif;
+}
 html { background: var(--ground); }
 body { background: transparent; color: var(--ink); }
 

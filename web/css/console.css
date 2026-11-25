@@ -39,7 +39,7 @@
 .cn-ic { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--c-718); color: var(--lilac); flex: none; }
 .kp .cn-ic.g { background: var(--c-916); color: var(--ok); } .kp .cn-ic.a { background: var(--c-917); color: var(--warn); } .kp .cn-ic.b { background: var(--c-918); color: var(--c-919); }
 .kp b { font: 600 32px/1 var(--serif); letter-spacing: -.01em; margin-top: 6px; }
-.kp b.w { font: 650 22px/1.25 "Instrument Sans", system-ui, sans-serif; margin-top: 8px; }
+.kp b.w { font: 650 22px/1.25 var(--sans); margin-top: 8px; }
 .kp .kp-s { color: var(--muted); font-size: 13px; } .kp .up { color: var(--ok); font-weight: 650; } .kp .down { color: var(--bad); font-weight: 650; }
 .kp .money { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: end; }
 .bars { display: flex; align-items: flex-end; gap: 6px; height: 64px; }
@@ -110,7 +110,7 @@ table.t tr.go:hover td.ch svg { transform: translateX(3px); color: var(--lilac);
 .hero::after { content: ''; position: absolute; right: -80px; top: -120px; width: 320px; height: 320px; border-radius: 50%; background: transparent; pointer-events: none; }
 .hero .lg { width: 68px; height: 68px; border-radius: 12px; font-size: 28px; }
 .hero .t { flex: 1; min-width: 240px; position: relative; z-index: 1; }
-.hero h1 .pill { font: 650 12.5px/1 "Instrument Sans", system-ui, sans-serif; letter-spacing: 0; }
+.hero h1 .pill { font: 650 12.5px/1 var(--sans); letter-spacing: 0; }
 .hero h1 { margin: 0; font: 600 32px/1 var(--serif); letter-spacing: -.015em; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .hero .meta { margin: 10px 0 0; display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--muted); font-size: 14px; }
 .hero .meta a { color: var(--lilac); text-decoration: none; font-weight: 600; } .hero .meta a:hover { text-decoration: underline; }
@@ -240,7 +240,7 @@ table.t tr.go:hover td.ch svg { transform: translateX(3px); color: var(--lilac);
 /* demo companies */
 .dm-cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .dm-form, .dm-ready { flex: 1 1 600px; padding: 28px 30px; gap: 22px; background: linear-gradient(var(--c-930),var(--c-930)); border-color: var(--line); }
-.dm-h h1, .dm-rh h1 { margin: 0; font: 600 32px/1.05 'Instrument Serif', Georgia, serif; }
+.dm-h h1, .dm-rh h1 { margin: 0; font: 600 32px/1.05 var(--serif); }
 .dm-h p, .dm-rh p { margin: 8px 0 0; color: var(--ink2); font-size: 15px; line-height: 1.5; max-width: 60ch; }
 .dm-form fieldset { border: 0; margin: 0; padding: 18px 0 0; border-top: 1px solid var(--line2); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .dm-form legend { padding: 0; margin-bottom: 4px; font-size: 15px; font-weight: 650; float: left; width: 100%; }

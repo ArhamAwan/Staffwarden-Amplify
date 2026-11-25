@@ -15,7 +15,8 @@
   --ease: cubic-bezier(.2,.7,.15,1);
   --pad: clamp(18px, 4vw, 56px);
   --page: 0;                       /* how far down the page, 0 to 1 (set by the script) */
-  color-scheme: dark;font-weight:600}
+  color-scheme: dark;
+}
 * { box-sizing: border-box; }
 html { background: var(--ground); scroll-behavior: smooth; overflow-x: hidden; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: transparent; color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: hidden; overflow-x: clip; position: relative; -webkit-font-smoothing: antialiased; }

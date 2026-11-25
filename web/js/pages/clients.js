@@ -666,7 +666,7 @@ export const inboxPage = {
       ${shown.length ? html`<ul class="cq-l">${shown.map(card)}</ul>` : html`<p class="cq-ok">${icon('check')}${items.length ? 'Nothing here with this filter.' : 'Every client has an answer. New messages, requests and comments land here.'}</p>`}
       <p class="ibx2-foot">Amber after 2 hours, red after 4.</p></section>`;
     // ---------- middle ----------
-    let center = html`<div class="ibx2-none">${icon('check')}<h2>All caught up</h2><p>Nothing from a client is waiting on ${String(S.settings.org_name || 'you').split(' ')[0]}.</p></div>`;
+    let center = html`<div class="ibx2-none">${icon('check')}<h2>All caught up</h2><p>Nothing from a client is waiting on you.</p></div>`;
     let rail = '';
     if (it) {
       const cs = short(it.client), first = it.from ? it.from.name.split(' ')[0] : cs;

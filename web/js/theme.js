@@ -38,5 +38,5 @@ export function applyTheme(id) {
 }
 // following the computer: change along with it
 if (media && media.addEventListener) media.addEventListener('change', () => { if (current === 'system') applyTheme('system'); });
-// a client (or nobody signed in) sees dark
-export function clearTheme() { applyTheme('dark'); }
+// a client (or nobody signed in) sees what their computer is set to
+export function clearTheme() { applyTheme('system'); }

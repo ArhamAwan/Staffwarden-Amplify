@@ -11,7 +11,7 @@
 @media (prefers-color-scheme: dark) { :root { --bg: var(--c-62); --bg-2: var(--c-76); --ink: var(--c-63); --muted: var(--c-65); --line: var(--c-66); --blue: var(--c-231); } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
-body { color: var(--ink); font: 13.5px/1.4 Instrument, -apple-system, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; overflow: hidden; }
+body { color: var(--ink); font: 13.5px/1.4 var(--sans); -webkit-font-smoothing: antialiased; user-select: none; overflow: hidden; }
 .card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .num { font-variant-numeric: tabular-nums; }
 button { font: inherit; cursor: pointer; }

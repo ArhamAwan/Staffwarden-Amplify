@@ -16,7 +16,9 @@ let root = null;
 const hrs = (secs) => { const h = (secs || 0) / 3600; const r = Math.round(h * 10) / 10; return `${String(r).replace(/\.0$/, '')}h`; };
 const av = (p, size = 36, client = false) => html`<em class="pav" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;background:${avColor(client ? 1000 + p.id : p.id)}" aria-hidden="true">${initials(p.name)}</em>`;
 const clientShort = () => { const n = String(P.home.client.name).replace(/\s+(Realty|Inc\.?|LLC|Ltd\.?|Limited|Group|Company|Co\.?)$/i, ''); return n.length > 18 ? n.split(' ')[0] : n; };
-const orgShort = () => String(P.home.org_name || 'The team').split(' ')[0];
+// the company's name as people say it; the placeholder name ("Your company") reads as "the team"
+const orgShort = () => { const n = String(P.home.org_name || '').trim(); return !n || /^your company$/i.test(n) ? 'the team' : n; };
+const OrgShort = () => { const n = orgShort(); return n.charAt(0).toUpperCase() + n.slice(1); };   // at the start of a sentence
 const first = (n) => String(n || '').split(' ')[0];
 const pill = (tone, text) => html`<span class="ppill ${tone}"><i></i>${text}</span>`;
 const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -606,7 +608,7 @@ function notesCard(m, { head = true } = {}) {
       ${n.decided.length ? col('Decided', 'work', html`<ul class="pdots work">${n.decided.map((d) => html`<li>${d}</li>`)}</ul>`) : ''}
       ${n.next.length ? col('Next steps', 'blue', html`<div class="pmn-steps">${n.next.map((s) => (s.task ? html`<a class="pmn-s" href="#/tasks?p=${pidNow()}&task=${s.task.id}">${icon('tasks')}<span>${s.task.title}</span>${pill(ST_LABEL[s.task.status][0], ST_LABEL[s.task.status][1])}</a>` : html`<span class="pmn-s">${icon('tasks')}<span>${s.text}</span></span>`))}</div>`) : ''}
       ${n.from_client.length ? col('From you', 'brass', html`<ul class="pdots brass">${n.from_client.map((d) => html`<li>${d}</li>`)}</ul>`) : ''}</div>`
-    : html`<p class="pmuted">Notes from this call aren’t up yet. ${orgShort()} adds them after the call.</p>`}</section>`;
+    : html`<p class="pmuted">Notes from this call aren’t up yet. ${OrgShort()} adds them after the call.</p>`}</section>`;
 }
 function meetingsPage({ m }) {
   const next = m.upcoming[0], later = m.upcoming.slice(1), lastWithNotes = m.past.find((x) => x.notes) || m.past[0];
@@ -615,7 +617,7 @@ function meetingsPage({ m }) {
   const hist = card('pmh', html`${cardH('Earlier calls')}${earlier.length ? html`<ul class="pmh-l">${earlier.map((x) => html`<li><details><summary><span class="pmh-ic">${ix('video', 16)}</span><span><b>${timeIn(x.starts_at, { weekday: 'long', month: 'short', day: 'numeric' })}: ${x.title}</b><span class="pmuted">${x.notes ? [x.notes.decided.length ? plural(x.notes.decided.length, 'decision') : '', x.notes.next.length ? plural(x.notes.next.length, 'next step') : ''].filter(Boolean).join(' · ') || 'Notes' : 'No notes'}</span></span>${icon('right')}</summary>${notesCard(x, { head: false })}</details></li>`)}</ul>` : html`<p class="pmuted">Past calls and their notes stay here.</p>`}`);
   const up = later.length ? card('', html`${cardH('Coming up')}<ul class="pmh-l">${later.map((x) => html`<li class="pmh-up"><span class="pmh-ic">${ix('cal', 16)}</span><span><b>${x.title}</b><span class="pmuted">${timeIn(x.starts_at, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ${zoneWord()}</span></span><button type="button" class="pbtn sm" data-pa="ics" data-id="${x.id}">${ix('cal', 14)}Add</button></li>`)}</ul>`) : '';
   return frame('meetings', { title: 'Meetings', sub: 'Your calls with the team, what was agreed, and what happens next.', right },
-    html`<div class="pgr"><div class="pcol">${next ? callCard(next, { big: true }) : card('', emptyBox('No call booked', `${orgShort()} books calls here, with an agenda you can add to. Want one sooner?`, preview() ? '' : html`<button type="button" class="pbtn ink" data-pa="call">${icon('plus')}Ask for a call</button>`))}${lastWithNotes ? notesCard(lastWithNotes) : ''}</div><div class="pcol side">${up}${hist}</div></div>`);
+    html`<div class="pgr"><div class="pcol">${next ? callCard(next, { big: true }) : card('', emptyBox('No call booked', `${OrgShort()} books calls here, with an agenda you can add to. Want one sooner?`, preview() ? '' : html`<button type="button" class="pbtn ink" data-pa="call">${icon('plus')}Ask for a call</button>`))}${lastWithNotes ? notesCard(lastWithNotes) : ''}</div><div class="pcol side">${up}${hist}</div></div>`);
 }
 
 // ================= Hours =================

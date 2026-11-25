@@ -114,3 +114,6 @@ body::before, body::after { display: none !important; }
 .boost-top .bt-go { background: #6B52E0 !important; color: #FFFFFF !important; border: 0 !important; box-shadow: none !important; border-radius: 7px; }
 .boost-top .bt-go:hover { background: #5B43CF !important; }
 .boost-top .bt-st { background: transparent !important; color: var(--muted) !important; border: 0 !important; box-shadow: none !important; }
+/* the summary tiles fill their row, whether they sit beside the headline or wrap under it */
+.sh-top > .sh-tiles { flex: 1 1 520px; }
+.sh-top > .sh-tiles > .sh-tile { flex: 1 1 0; min-width: 120px; }

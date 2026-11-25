@@ -61,7 +61,8 @@ const avatarOf = (m, ring) => html`<span class="avatar sh-av" style="background:
 const segAt = (segs, x) => { for (const [s, e, t] of segs) if (x >= s && x < e) return t; return null; };
 
 // what stays between refreshes: the moment picked on the chart, the filter, the open person, hidden cards
-const ui = { key: '', at: null, filter: 'all', sel: null, hidden: new Set() };
+// the list opens on who's working; a filter someone picks stays until they change it
+const ui = { key: '', at: null, filter: 'working', picked: false, sel: null, hidden: new Set() };
 let here = null;   // { root, data, q } of the manager page on screen, so a click can redraw it at once
 function redraw(focus) {
   if (!here || !here.root.isConnected) return;
@@ -310,7 +311,8 @@ export const teamPage = {
     const tracked = rowsAll.filter((r) => !['leave', 'off'].includes(r.p.g) || r.p.segs.length);
     const rest = rowsAll.filter((r) => !tracked.includes(r));
     const counts = Object.fromEntries(FILTERS.map(([f]) => [f, tracked.filter((r) => inFilter(f, r.st)).length]));
-    if (ui.filter !== 'all' && !counts[ui.filter]) ui.filter = 'all';
+    if (!ui.picked) ui.filter = counts.working ? 'working' : 'all';
+    else if (ui.filter !== 'all' && !counts[ui.filter]) ui.filter = 'all';
     const shown = findPeople(tracked.filter((r) => inFilter(ui.filter, r.st)).sort((a, b) => ORDER.indexOf(a.st === 'away' ? 'done' : a.st) - ORDER.indexOf(b.st === 'away' ? 'done' : b.st) || a.p.m.name.localeCompare(b.p.m.name)), q, (r) => r.p.m.name);
     const cap = Math.max(LIST_PAGE, Number(q.get('n')) || LIST_PAGE);
     const line = (r) => {
@@ -388,7 +390,7 @@ function boostTop(d, isToday) {
 // ---------- what a click on the manager page does
 let opener = null;
 actions['sh-at'] = (el) => { const i = Number(el.dataset.i); ui.at = ui.at === i ? null : i; redraw(); };
-actions['sh-f'] = (el) => { ui.filter = el.dataset.f; redraw(); };
+actions['sh-f'] = (el) => { ui.filter = el.dataset.f; ui.picked = true; redraw(); };
 actions['sh-person'] = (el) => { if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) loadDetail(ui.sel, here.data.day); };
 actions['sh-close'] = () => {
   ui.sel = null; redraw();

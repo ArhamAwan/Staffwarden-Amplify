@@ -6,7 +6,7 @@
 @font-face { font-family: "Instrument"; src: url("fonts/instrument.woff2") format("woff2"); font-weight: 400 700; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; -webkit-user-select: none; user-select: none; }
-body { font: 14px/1.4 Instrument, -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--c-26); }
+body { font: 14px/1.4 var(--sans); color: var(--c-26); }
 
 .stage { position: absolute; inset: 0; }
 /* the clip has its shadow drawn in, and 24px of room for it on the top and sides */
@@ -38,11 +38,11 @@ body { font: 14px/1.4 Instrument, -apple-system, "Segoe UI", system-ui, sans-ser
 .top { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 0; }
 .who { font: 12px/1.4 Pixel, monospace; color: var(--c-11); letter-spacing: 0; }
 .now { font-size: 12px; color: var(--c-56); }
-.line { margin: 12px 20px 0; font: 600 23px/1.18 Bricolage, Instrument, system-ui, sans-serif; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.line { margin: 12px 20px 0; font: 600 23px/1.18 var(--sans); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .acts { display: flex; align-items: center; gap: 10px; padding: 14px 20px 16px; }
 .back { height: 44px; padding: 0 16px; border: 0; background: var(--c-162); color: var(--c-243); font: 12px Pixel, monospace; box-shadow: 0 4px 0 var(--c-244); cursor: pointer; }
 .back:hover { background: var(--c-245); } .back:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--c-244); }
-.later { height: 44px; padding: 0 14px; border: 1px solid var(--c-157); background: transparent; color: var(--c-246); font: 600 14px Instrument, system-ui, sans-serif; cursor: pointer; }
+.later { height: 44px; padding: 0 14px; border: 1px solid var(--c-157); background: transparent; color: var(--c-246); font: 600 14px var(--sans); cursor: pointer; }
 .later:hover { background: var(--c-142); }
 button:focus-visible { outline: 2px solid var(--c-247); outline-offset: 2px; }
 .esc { margin-left: auto; font-size: 12px; color: var(--c-56); }

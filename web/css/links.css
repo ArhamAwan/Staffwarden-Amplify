@@ -4,7 +4,7 @@
    address (start.css), scoped under .lk so it never touches the app's own styles. */
 .lk { --ink: var(--c-1); --ink2: var(--c-2); --muted: var(--c-3); --faint: var(--c-4); --line: var(--c-834); --line2: var(--c-94);
   --violet2: var(--c-673); --lilac: var(--c-10); --amber: var(--c-13); --green: var(--c-835); --red: var(--c-296); --serif: "Warden Serif", "Instrument Serif", Georgia, serif;
-  position: fixed; inset: 0; overflow-y: auto; z-index: 5; color: var(--ink); font: 600 14px/1.45 "Instrument", "Instrument Sans", system-ui, sans-serif;
+  position: fixed; inset: 0; overflow-y: auto; z-index: 5; color: var(--ink); font: 400 14px/1.45 var(--sans);
   background: var(--c-836); }
 .lk * { box-sizing: border-box; }
 .lk a { color: var(--lilac); }

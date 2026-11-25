@@ -8,10 +8,15 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
   color-scheme: dark;
 }
-html, body { background: #0F1117; }
+/* only the main window gets a solid ground: the panel and the Boost pop-up are see-through windows */
+html.sw-main, html.sw-main body { background: #0F1117; }
 body { font-family: var(--sans); }
-body::before, body::after { display: none !important; }
+html.sw-main body::before, html.sw-main body::after { display: none !important; }
 :focus-visible { outline: 2px solid #8B76F2; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* the menu-bar panel: a solid card (#191D27 with #292F3D border) instead of glass */
+html:not(.sw-main) .card { background: #191D27 !important; border-color: #292F3D !important; box-shadow: none !important; }
+html:not(.sw-main) .stats > div { background: #0F1117 !important; border-color: #292F3D !important; }

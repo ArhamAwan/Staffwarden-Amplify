@@ -367,12 +367,15 @@ def type_pass(css, cap_px=32):
             return m.group(0)     # a font's own name stays as it is
         b = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Serif)\1[^;}]*""", 'font-family:var(--serif)', b)
         b = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Sans|Instrument|Bricolage)\1[^;}]*""", 'font-family:var(--sans)', b)
+        # the same names inside the font shorthand: "600 13px 'Instrument Sans', sans-serif"
+        b = re.sub(r"""(font\s*:[^;}]*?)(['"]?)Instrument Serif\2(\s*,[^;}]*)?""", r'\1var(--serif)', b)
+        b = re.sub(r"""(font\s*:[^;}]*?)(['"]?)(Instrument Sans|Instrument|Bricolage)\2(\s*,[^;}]*)?""", r'\1var(--sans)', b)
         return sel + '{' + b + '}'
     css = re.sub(r'([^{}]*)\{([^{}]*)\}', fam, css)
 
     def blk(m):
         sel, b = m.group(1), m.group(2)
-        if not SERIF.search(b) or LOGO.search(sel) or '@font-face' in sel:
+        if not re.search(r'font(-family)?\s*:[^;]*(var\(--serif\)|Instrument Serif)', b) or LOGO.search(sel) or '@font-face' in sel:
             return m.group(0)
         b = re.sub(r'(font\s*:\s*)(italic\s+)?400\b', r'\g<1>600', b)
         b = re.sub(r'font-weight\s*:\s*400', 'font-weight:600', b)

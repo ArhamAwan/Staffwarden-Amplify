@@ -6,7 +6,7 @@
 .co-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 26px; }
 .co-sec { display: flex; flex-direction: column; gap: 12px; }
 .co-sec + .co-sec { padding-top: 24px; border-top: 1px solid var(--c-94); }
-.co-sec h3 { margin: 0; font: 650 16px 'Instrument Sans', sans-serif; color: var(--c-1); }
+.co-sec h3 { margin: 0; font: 650 16px var(--sans); color: var(--c-1); }
 .co-sec > .hint { margin: -6px 0 0; }
 .co-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .co-grid .field { margin: 0; min-width: 0; }
@@ -49,7 +49,7 @@
 .co-hex input[type=color] { width: 28px; height: 28px; border: 0; padding: 0; background: none; border-radius: 8px; cursor: pointer; }
 .co-hex input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
 .co-hex input[type=color]::-webkit-color-swatch { border: 0; border-radius: 7px; }
-.co-hex b { font: 600 13.5px 'Instrument Sans', sans-serif; color: var(--c-1); }
+.co-hex b { font: 600 13.5px var(--sans); color: var(--c-1); }
 /* where it shows */
 .co-uses { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .co-uses li { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--c-102); font-size: 13.5px; }
@@ -64,10 +64,10 @@
 .co-pvh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .co-pvh b { font-size: 13px; color: var(--c-3); font-weight: 650; }
 .co-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--c-74); }
-.co-seg button { font: 600 12.5px 'Instrument Sans', sans-serif; height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: var(--c-3); cursor: pointer; }
+.co-seg button { font: 600 12.5px var(--sans); height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: var(--c-3); cursor: pointer; }
 .co-seg button[aria-selected="true"] { background: var(--c-739); color: var(--ink-strong); }
 .co-paper { border-radius: 10px; overflow: hidden; box-shadow: none; }
-.cp { background: var(--c-279); color: var(--c-746); font: 400 10.5px/1.4 'Instrument Sans', system-ui, sans-serif; }
+.cp { background: var(--c-279); color: var(--c-746); font: 400 10.5px/1.4 var(--sans); }
 .cp .r { text-align: right; }
 .cp-band { display: block; height: 6px; background: var(--b); }
 .cp-h { padding: 18px 20px 12px; display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
