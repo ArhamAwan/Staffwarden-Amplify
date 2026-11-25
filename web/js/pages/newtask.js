@@ -223,10 +223,6 @@ function build(st) {
   scrim.addEventListener('click', (e) => { if (e.target === scrim && st.downOnScrim) close(); st.downOnScrim = false; });
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('mousedown', onOutside, true);
-  // once the window has faded in, it drops the animation, so later redraws (a list opening or closing) don't
-  // make the browser repaint the dimmed page behind it
-  root.addEventListener('animationend', () => root.classList.add('ntk-still'), { once: true });
-  scrim.addEventListener('animationend', (e) => { if (e.target === scrim) scrim.classList.add('ntk-still'); }, { once: true });
   addEventListener('resize', placePop);
   renderAll();
   requestAnimationFrame(() => title.focus());

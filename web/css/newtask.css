@@ -4,22 +4,22 @@
   --nk-surface: #191D27; --nk-line: #292F3D; --nk-line2: #3A4152; --nk-ink: #E8EAF0; --nk-ink2: #A6ACBA; --nk-faint: #8D93A3;
   --nk-hov: #232836; --nk-acc: #6B52E0; --nk-acc-t: #AFA2FF; --nk-acc-soft: #2A2550; --nk-inset: #141821;
   --nk-red: #F2555A; --nk-amber: #F0A63A; --nk-ok: #3DD68C; --nk-ok-t: #4ADE94; --nk-warn-t: #F5C27A; --nk-warn-soft: #2B2216; --nk-off: #5A6172;
-  --nk-scrim: rgb(5 6 10 / .62); --nk-shadow: 0 16px 40px rgb(0 0 0 / .45); --nk-ease: cubic-bezier(.2, .8, .2, 1);
+  --nk-scrim: rgb(5 6 10 / .62); --nk-shadow: none; --nk-ease: cubic-bezier(.2, .8, .2, 1);
 }
 :root[data-mode="light"] {
   --nk-surface: #FFFFFF; --nk-line: #E2E5EA; --nk-line2: #C9CED6; --nk-ink: #14171F; --nk-ink2: #4A5263; --nk-faint: #5F6878;
   --nk-hov: #F1F2F5; --nk-acc-t: #5B43CF; --nk-acc-soft: #EEEBFD; --nk-inset: #F1F2F5;
   --nk-red: #C8312F; --nk-amber: #A15C07; --nk-ok: #1F9D5C; --nk-ok-t: #1F7A50; --nk-warn-t: #7C3A06; --nk-warn-soft: #FDF3E3; --nk-off: #9AA1AE;
-  --nk-scrim: rgb(16 24 40 / .32); --nk-shadow: 0 12px 32px rgb(16 24 40 / .14);
+  --nk-scrim: rgb(16 24 40 / .32); --nk-shadow: 0 1px 2px rgb(16 24 40 / .06);
 }
 .ntk-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .ntk-scrim { position: fixed; inset: 0; z-index: 60; background: var(--nk-scrim); display: flex; align-items: flex-start; justify-content: center;
-  padding: 7vh 16px 24px; overflow-y: auto; animation: nkFade 220ms var(--nk-ease) both; }
-.ntk-scrim.out { animation: nkFadeOut 160ms ease-in both; }
+  padding: 7vh 16px 24px; overflow-y: auto; animation: fade .12s ease-out; }
+.ntk-scrim.out { animation: nkFadeOut 160ms ease-in forwards; }
 .ntk { position: relative; width: 100%; max-width: 760px; background: var(--nk-surface); border: 1px solid var(--nk-line); border-radius: 12px;
-  box-shadow: var(--nk-shadow); color: var(--nk-ink); font-family: var(--sans); font-size: 14px; animation: nkWin 220ms var(--nk-ease) both; }
-.ntk-scrim.out .ntk { animation: nkWinOut 160ms ease-in both; }
+  box-shadow: var(--nk-shadow); color: var(--nk-ink); font-family: var(--sans); font-size: 14px; animation: pop .16s ease-out; }
+.ntk-scrim.out .ntk { animation: nkWinOut 160ms ease-in forwards; }
 
 .ntk button { font: inherit; color: inherit; cursor: pointer; }
 .ntk button:focus-visible, .ntk-pop button:focus-visible { outline: 2px solid #8B76F2; outline-offset: 2px; }
@@ -212,6 +212,3 @@
   .ntk-pre { width: auto; border-right: 0; border-bottom: 1px solid var(--pk-edge); display: grid; grid-template-columns: 1fr 1fr; }
 }
 .ntk [hidden], .ntk-pop [hidden] { display: none !important; }
-/* after the window has faded in, no animation stays on it or on the dim background */
-.ntk-scrim.ntk-still:not(.out), .ntk.ntk-still { animation: none; }
-.ntk-scrim.out .ntk.ntk-still { animation: nkWinOut 160ms ease-in both; }
