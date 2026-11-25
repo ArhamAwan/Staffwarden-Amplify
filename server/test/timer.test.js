@@ -120,7 +120,7 @@ test('a backdated idle pause removes the screenshots and activity from the idle 
   const stop = await ok('POST', '/api/timer/stop', { token: tokens.alice, body: {} });
   assert.equal(stop.summary.idle_secs, 6 * 60, 'idle is reported separately from breaks');
   assert.equal(stop.summary.break_secs, 0);
-  assert.equal(stop.summary.worked_secs, 7 * 60);
+  assert.equal(stop.summary.worked_secs, 13 * 60, 'idle counts as work (older apps paused on idle; it counts the same now)');
 });
 
 test('reported times are clamped, never trusted blindly', async () => {

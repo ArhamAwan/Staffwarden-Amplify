@@ -60,7 +60,7 @@ module.exports = (ctx) => {
     const entries = db.prepare(`SELECT e.id, e.user_id, e.task_id, e.started_at, e.ended_at FROM time_entries e WHERE e.project_id = ? AND e.started_at < ? AND (e.ended_at IS NULL OR e.ended_at > ?)`)
       .all(pid, new Date(toMs).toISOString(), new Date(fromMs).toISOString());
     if (!entries.length) return [];
-    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')}) AND reason != 'away'`).all(...entries.map((e) => e.id));
+    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')}) AND reason NOT IN ('away', 'idle')`).all(...entries.map((e) => e.id));
     const now = clockNow();
     return entries.map((e) => {
       const s = Math.max(fromMs, Date.parse(e.started_at)), en = Math.min(toMs, e.ended_at ? Date.parse(e.ended_at) : now);
