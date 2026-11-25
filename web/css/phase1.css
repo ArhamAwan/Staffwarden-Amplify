@@ -117,3 +117,5 @@ body::before, body::after { display: none !important; }
 /* the summary tiles fill their row, whether they sit beside the headline or wrap under it */
 .sh-top > .sh-tiles { flex: 1 1 520px; }
 .sh-top > .sh-tiles > .sh-tile { flex: 1 1 0; min-width: 120px; }
+/* task page, finished or in review: the summary tiles share the row (two tiles take half each, not a quarter) */
+.tk-g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important; }

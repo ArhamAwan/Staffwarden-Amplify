@@ -218,9 +218,15 @@ function build(st) {
     renderSteps();
   });
   root.addEventListener('click', onClick);
-  scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) { st.downOnScrim = true; } });
+  // a click on the dim background closes the window, unless a list was open: then it only closes the list
+  scrim.addEventListener('mousedown', (e) => { st.downOnScrim = e.target === scrim && !st.open && !st.eatScrim; st.eatScrim = false; });
   scrim.addEventListener('click', (e) => { if (e.target === scrim && st.downOnScrim) close(); st.downOnScrim = false; });
   document.addEventListener('keydown', onKey, true);
+  document.addEventListener('mousedown', onOutside, true);
+  // once the window has faded in, it drops the animation, so later redraws (a list opening or closing) don't
+  // make the browser repaint the dimmed page behind it
+  root.addEventListener('animationend', () => root.classList.add('ntk-still'), { once: true });
+  scrim.addEventListener('animationend', (e) => { if (e.target === scrim) scrim.classList.add('ntk-still'); }, { once: true });
   addEventListener('resize', placePop);
   renderAll();
   requestAnimationFrame(() => title.focus());
@@ -391,7 +397,7 @@ function openPop(k) {
   pop.className = `ntk-pop k-${k}`;
   pop.setAttribute('role', k === 'menu' ? 'menu' : 'dialog');
   pop.innerHTML = popHtml(k);
-  scrim.appendChild(pop);
+  document.body.appendChild(pop);
   live.pop = pop;
   root.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.k === k)));
   root.querySelectorAll('.ntk-chip').forEach((b) => b.classList.toggle('open', b.dataset.k === k));
@@ -461,6 +467,18 @@ function shut(refocus = true) {
 }
 
 // ---------------- clicks and keys ----------------
+// a press anywhere outside the open list (and outside the chip that opened it) closes the list
+function onOutside(e) {
+  if (!live || !live.st.open || !live.pop) return;
+  if (live.pop.contains(e.target)) return;
+  const k = live.st.open === 'due2' ? 'due2' : live.st.open;
+  const own = e.target.closest && e.target.closest(`[data-k="${k}"]`);
+  if (own) return; // its own chip toggles it
+  if (e.target.closest && e.target.closest('[data-k]')) { closePop(true); return; } // another chip opens its list next
+  if (e.target === live.scrim) live.st.eatScrim = true; // that press only closes the list
+  shut(false);
+}
+
 function onClick(e) {
   const { st, root } = live;
   const t = e.target.closest('button, [data-close]');
@@ -601,6 +619,7 @@ function close(done = false) {
   const { scrim, opener } = live;
   closePop(true);
   document.removeEventListener('keydown', onKey, true);
+  document.removeEventListener('mousedown', onOutside, true);
   removeEventListener('resize', placePop);
   live = null;
   scrim.classList.add('out');

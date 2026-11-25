@@ -212,3 +212,6 @@
   .ntk-pre { width: auto; border-right: 0; border-bottom: 1px solid var(--pk-edge); display: grid; grid-template-columns: 1fr 1fr; }
 }
 .ntk [hidden], .ntk-pop [hidden] { display: none !important; }
+/* after the window has faded in, no animation stays on it or on the dim background */
+.ntk-scrim.ntk-still:not(.out), .ntk.ntk-still { animation: none; }
+.ntk-scrim.out .ntk.ntk-still { animation: nkWinOut 160ms ease-in both; }

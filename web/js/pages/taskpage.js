@@ -560,7 +560,7 @@ function reviewView(t, r) {
 function reviewExtras(t, r) {
   return html`${t.count ? '' : ''}${stepsCard(t, r)}
   ${!r.approver ? checksCard(t, r) : ''}
-  ${t.description ? html`<section class="tk-card tk-md"><h2>What to do</h2><p class="tk-p" style="white-space:pre-line">${t.description}</p></section>` : ''}`;
+  ${t.description ? html`<section class="tk-card tk-md"><h2>What to do</h2>${briefHtml(t.description)}</section>` : ''}`;
 }
 
 // ---------- changes asked: a to-do list made from the feedback ----------
@@ -596,7 +596,7 @@ function doneView(t, r) {
   ${t.assets && t.assets.saved.length ? savedCard(t) : ''}
   ${t.outcome ? html`<section class="tk-card"><h2>How it went</h2><p class="tk-p" style="white-space:pre-line">${t.outcome}</p></section>` : ''}
   ${chains.length || t.links.length ? html`<section class="tk-card"><div class="tk-ch"><h2>Files and links</h2></div><ul class="tk-list">${t.links.map((w) => linkItem(t, w, { manage: false }))}${chains.map((c) => chainItem(t, c, r, { canAdd: false }))}</ul></section>` : ''}
-  ${t.description ? html`<section class="tk-card tk-md"><h2>What to do</h2><p class="tk-p" style="white-space:pre-line">${t.description}</p></section>` : ''}`;
+  ${t.description ? html`<section class="tk-card tk-md"><h2>What to do</h2>${briefHtml(t.description)}</section>` : ''}`;
 }
 
 function savedCard(t) {
