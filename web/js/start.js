@@ -2,6 +2,8 @@
 // email, and forgot password. Each company lives at its own address, so these pages end by sending the
 // person there: the new owner signed in by a one-time code, everyone else to their company's sign-in.
 import { owl } from './util.js';
+import { initPickers } from './picker.js';
+initPickers();
 
 const root = document.getElementById('st');
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

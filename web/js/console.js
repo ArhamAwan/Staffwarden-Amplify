@@ -2,6 +2,8 @@
 // you. Signing in takes a code sent to an address listed in PLATFORM_ADMINS. It shows accounts and billing
 // only: nothing inside a company (hours, screenshots, pay) is reachable from here.
 import { owl } from './util.js';
+import { initPickers } from './picker.js';
+initPickers();
 
 const root = document.getElementById('st');
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

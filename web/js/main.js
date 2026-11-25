@@ -38,6 +38,8 @@ import { requestsPage } from './pages/explain.js';
 import pay from './pages/pay.js';
 import payroll from './pages/payroll.js';
 import hrPage from './pages/hr.js';
+import { initPickers } from './picker.js';
+initPickers();
 import expenses from './pages/expenses.js';
 import importPage from './pages/import.js';
 import { clientsPage, inboxPage } from './pages/clients.js';

@@ -1,0 +1,48 @@
+/* Staffwarden's own dropdown list (js/picker.js), shared by every <select> on the site:
+   the same card, rows, tick and motion as the pickers in New task. Dark first, light below. */
+:root {
+  --pk-bg: #1F2430; --pk-edge: #292F3D; --pk-ink: #E8EAF0; --pk-faint: #8D93A3; --pk-hov: #262C39;
+  --pk-sel: #2A2550; --pk-tick: #AFA2FF; --pk-shadow: 0 10px 28px rgb(0 0 0 / .5); --pk-ring: #6B52E0;
+}
+:root[data-mode="light"] {
+  --pk-bg: #FFFFFF; --pk-edge: #E2E5EA; --pk-ink: #14171F; --pk-faint: #5F6878; --pk-hov: #F1F2F5;
+  --pk-sel: #EEEBFD; --pk-tick: #5B43CF; --pk-shadow: 0 8px 24px rgb(16 24 40 / .12); --pk-ring: #6B52E0;
+}
+select.pk-open { border-color: var(--pk-ring) !important; box-shadow: 0 0 0 3px rgb(107 82 224 / .18) !important; }
+
+.pk-pop {
+  position: fixed; z-index: 2147483000; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--pk-bg); border: 1px solid var(--pk-edge); border-radius: 12px; box-shadow: var(--pk-shadow);
+  color: var(--pk-ink); font-family: var(--sans, Inter, -apple-system, "Segoe UI", system-ui, sans-serif); font-size: 14px; line-height: 1.35;
+  transform-origin: top left; animation: pkIn 160ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.pk-pop.pk-up { transform-origin: bottom left; animation-name: pkInUp; }
+.pk-pop.pk-out { animation: pkOut 120ms ease-in both; pointer-events: none; }
+.pk-pop.pk-up.pk-out { animation-name: pkOutUp; }
+
+.pk-find { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--pk-edge); color: var(--pk-faint); flex: none; }
+.pk-find input.pk-q { flex: 1; min-width: 0; height: auto; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; color: var(--pk-ink); font: inherit; }
+.pk-find input.pk-q::placeholder { color: var(--pk-faint); opacity: 1; }
+
+.pk-list { overflow-y: auto; overscroll-behavior: contain; padding: 6px; min-height: 0; }
+.pk-head { padding: 10px 10px 4px; font-size: 12px; font-weight: 500; color: var(--pk-faint); }
+.pk-head:first-child { padding-top: 4px; }
+.pk-row {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px; border-radius: 8px; cursor: pointer;
+  transition: background-color 120ms cubic-bezier(.2, .8, .2, 1), color 120ms;
+}
+.pk-row .pk-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pk-row.on { background: var(--pk-hov); }
+.pk-row[aria-selected="true"] { background: var(--pk-sel); font-weight: 500; }
+.pk-row[aria-selected="true"].on { background: var(--pk-sel); box-shadow: inset 0 0 0 1px rgb(107 82 224 / .45); }
+.pk-row[aria-disabled] { color: var(--pk-faint); cursor: default; opacity: .7; }
+.pk-tick { flex: none; color: var(--pk-tick); }
+.pk-none { padding: 14px 10px; color: var(--pk-faint); font-size: 13px; text-align: center; }
+.pk-list:active .pk-row.on { transform: none; }
+
+@keyframes pkIn { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes pkInUp { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes pkOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes pkOutUp { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .pk-pop, .pk-pop.pk-out { animation-duration: .01ms; } .pk-row { transition: none; } }
+.pk-pop [hidden] { display: none !important; }
