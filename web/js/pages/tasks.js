@@ -6,6 +6,7 @@ import { S, actions, empty, toast, errMsg, openModal, confirmBox, qAttr, trap } 
 import { isMgr, loadPeople, select } from '../parts.js';
 import { leave } from '../motion.js';
 import { loadMyDay, myDay } from './pm.js';
+import { openNewTask } from './newtask.js';
 
 export const STATUS = { todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done' };
 // god mode (the owner turns it on for someone): the same board, as a quest board
@@ -276,20 +277,10 @@ const readFields = (fd) => ({
   assignee_id: fd.get('assignee_id') ? Number(fd.get('assignee_id')) : null,
 });
 
+// New task opens its own window (pages/newtask.js): project, steps, and a picker under each chip
 actions["task-new"] = async (el) => {
-  const [projects] = await Promise.all([get('/api/projects'), isMgr() ? loadPeople() : null]);
   const projectId = el && el.dataset && el.dataset.project ? Number(el.dataset.project) : null;
-  const p = projects.find((x) => x.id === projectId);
-  const m = openModal({
-    title: p ? `New task in ${p.name}` : 'New task', submit: 'Create task', wide: true,
-    body: fieldsHtml(null, { projects, projectId }),
-    onSubmit: async (fd) => { const t = await post('/api/tasks', readFields(fd)); toast(`${t.key ? t.key + ' created' : 'Task created'}${t.assignee_id && t.assignee_id !== S.me.id ? ` and assigned to ${t.assignee}` : ''}`); S.refresh(); },
-  });
-  // the people offered follow the project chosen
-  m.form.querySelector('#tpr').addEventListener('change', (e) => {
-    const sel = m.form.querySelector('#ta'), cur = sel.value ? Number(sel.value) : null;
-    sel.innerHTML = assigneeOptions(e.target.value, projects, cur);
-  });
+  try { await openNewTask({ projectId }); } catch (e) { toast(errMsg(e), true); }
 };
 
 // ---------------- the task panel ----------------
