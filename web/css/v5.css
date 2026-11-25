@@ -264,7 +264,7 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
   background: transparent; vertical-align: middle; }
 .v5-ring.t-warn { --c: var(--brk); } .v5-ring.t-bad { --c: var(--late); }
 .v5-ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--page); }
-.v5-ring b { position: relative; font-size: 11px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.v5-ring b { position: relative; font-size: 12px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .roster td.nm { position: relative; }
 .v5-peek { position: absolute; left: 56px; top: calc(100% - 4px); z-index: 30; display: flex; gap: 12px; align-items: center; width: 320px; padding: 10px; box-sizing: border-box;
   border-radius: 12px; background: var(--helm-2, var(--c-864)); border: 1px solid var(--c-109); box-shadow: none;
@@ -354,7 +354,7 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
 .sh-scrub { background: var(--brass-light); }
 .sh-lane { position: relative; height: 26px; margin-top: 8px; }
 .sh-lane::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; border-top: 1px solid var(--line); }
-.sh-pin { position: absolute; top: 1px; transform: translateX(-50%); width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--page); font-size: 11.5px; font-weight: 600; color: var(--c-868); cursor: pointer; transition: transform .15s var(--ease); }
+.sh-pin { position: absolute; top: 1px; transform: translateX(-50%); width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--page); font-size: 12px; font-weight: 600; color: var(--c-868); cursor: pointer; transition: transform .15s var(--ease); }
 .sh-pin:hover { transform: translateX(-50%) translateY(-2px); }
 .c-late { background: var(--late-ink); } .c-brk { background: var(--brk); } .c-idle { background: var(--idle-ink); }
 .sh-ticks { position: relative; height: 22px; margin-top: 4px; font-size: 12px; color: var(--faint); }
@@ -362,13 +362,13 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
 .sh-ticks { container-type: inline-size; }
 @container (max-width: 440px) { .sh-ticks > .odd { display: none; } }
 @container (max-width: 240px) { .sh-ticks > .mid { display: none; } }
-.sh-ticks > .sh-nowtag, .sh-nowtag { position: absolute; top: 0; transform: translateX(-50%); padding: 1px 8px; border-radius: 99px; background: var(--ink); color: var(--page); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.sh-ticks > .sh-nowtag, .sh-nowtag { position: absolute; top: 0; transform: translateX(-50%); padding: 1px 8px; border-radius: 99px; background: var(--ink); color: var(--page); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .sh-evs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; margin-top: 12px; padding-right: 64px; align-items: start; }
 .sh-hint { font-size: 13px; color: var(--faint); }
 .sh-evs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .sh-evs li button { display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; cursor: pointer; text-align: left; }
 .sh-evs li button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.sh-evs li i { width: 18px; height: 18px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 11px; font-weight: 600; color: var(--c-868); }
+.sh-evs li i { width: 18px; height: 18px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; font-weight: 600; color: var(--c-868); }
 .sh-calm { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--work-ink); }
 .sh-calm .ic { width: 16px; height: 16px; }
 /* the people on the same axis */
@@ -432,14 +432,14 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
 .sh-sgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 14px 14px; }
 .sh-sgrid a, .sh-dshot { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: var(--card); border: 1px solid var(--line); text-decoration: none; }
 .sh-sgrid img, .sh-dshot img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sh-sgrid a > span:last-child { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px; background: var(--c-869); color: var(--ink-strong); font-size: 11.5px; font-weight: 600; white-space: nowrap; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; }
+.sh-sgrid a > span:last-child { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px; background: var(--c-869); color: var(--ink-strong); font-size: 12px; font-weight: 600; white-space: nowrap; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; }
 .sh-priv { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .sh-shots > .sh-calm { padding: 0 18px 16px; font-size: 13.5px; }
 .sh-wbars { position: relative; display: flex; gap: 6px; height: 96px; padding: 4px 18px 18px; }
 .sh-wbars span { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; position: relative; min-width: 0; }
 .sh-wbars i { display: block; border-radius: 4px 4px 2px 2px; background: var(--c-59); transform-origin: bottom; animation: shUp .7s var(--ease) both; }
 .sh-wbars span.on i { background: var(--work); }
-.sh-wbars small { position: absolute; left: 0; right: 0; bottom: -18px; text-align: center; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.sh-wbars small { position: absolute; left: 0; right: 0; bottom: -18px; text-align: center; font-size: 12px; color: var(--faint); white-space: nowrap; }
 .sh-wbars span.on small { color: var(--ink); font-weight: 650; }
 .sh-wbars.has-t::after { content: ""; position: absolute; left: 18px; right: 18px; bottom: calc(18px + var(--t) * (96px - 22px) / 100%); border-top: 1px dashed var(--c-340); pointer-events: none; }
 @keyframes shUp { from { transform: scaleY(0); } to { transform: none; } }
@@ -490,7 +490,7 @@ button.v5-tick:hover span, button.v5-tick:focus-visible span { border-color: var
 .sh-dshots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sh-dshots a { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: var(--card); border: 1px solid var(--line); }
 .sh-dshots img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sh-dshots a > span:last-child { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px; background: var(--c-869); color: var(--ink-strong); font-size: 11.5px; font-weight: 600; }
+.sh-dshots a > span:last-child { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px; background: var(--c-869); color: var(--ink-strong); font-size: 12px; font-weight: 600; }
 .sh-dnone { margin: 0; font-size: 13.5px; color: var(--faint); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sh-load { display: flex; flex-direction: column; gap: 8px; } .sh-load i { height: 14px; border-radius: 6px; background:  linear-gradient(90deg, var(--c-47), var(--c-87), var(--c-47)); background-size: 200% 100%; animation: shShimmer 1.2s linear infinite; } .sh-load i:nth-child(2) { width: 80%; } .sh-load i:nth-child(3) { width: 60%; }
 @keyframes shShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }

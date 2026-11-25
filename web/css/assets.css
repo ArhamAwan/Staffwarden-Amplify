@@ -71,10 +71,10 @@
 .as-pic:hover{transform:translateY(-2px);border-color:var(--c-261)}
 .as-pic img{width:100%;height:100%;object-fit:cover;display:block}
 .as-pic img:not([src]),.as-logo img:not([src]),.as-viewpic img:not([src]){width:100%;height:100%;background: linear-gradient(90deg,var(--c-102) 25%,var(--c-134) 50%,var(--c-102) 75%);background-size:200% 100%;animation:asShimmer 1.2s linear infinite}
-.as-badge{position:absolute;left:8px;top:8px;height:22px;padding:0 8px;border-radius:99px;background:var(--c-722);color:var(--c-681);font:600 11.5px/22px 'Instrument Sans',sans-serif}
+.as-badge{position:absolute;left:8px;top:8px;height:22px;padding:0 8px;border-radius:99px;background:var(--c-722);color:var(--c-681);font:600 12px/22px 'Instrument Sans',sans-serif}
 .as-doc{position:absolute;inset:0;background:var(--c-687);display:flex;flex-direction:column;gap:7px;padding:20px 16px;box-sizing:border-box}
 .as-doc i{display:block;height:7px;border-radius:3px;background:var(--c-688)}
-.as-doc em{position:absolute;right:8px;bottom:8px;font:600 11px 'Instrument Sans',sans-serif;font-style:normal;color:var(--c-723);background:var(--c-724);padding:3px 7px;border-radius:6px}
+.as-doc em{position:absolute;right:8px;bottom:8px;font:600 12px 'Instrument Sans',sans-serif;font-style:normal;color:var(--c-723);background:var(--c-724);padding:3px 7px;border-radius:6px}
 /* first visit */
 .as-empty{align-items:center;text-align:center;padding:40px 24px;gap:26px}
 .as-et{display:flex;flex-direction:column;gap:8px;align-items:center;max-width:620px}

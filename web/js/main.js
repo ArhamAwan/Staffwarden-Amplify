@@ -48,6 +48,7 @@ import { showBoost, checkNudge, refreshAnnBar, funWatch, godTimer } from './v4.j
 import { godHome } from './pages/godhome.js';
 import { devHome, devApps, devErrors, devTools, refreshSysBanner } from './pages/dev.js';
 import leaderboard from './pages/leaderboard.js';
+import { watchClutter } from './declutter.js';
 
 const app = document.getElementById('app');
 let view = null, navEl = null, stopLive = null, timers = [];
@@ -345,6 +346,7 @@ function buildShell() {
     <main class="main" id="main"><div class="topstrip"><div class="annbar" id="annbar" role="status" hidden></div><span class="livepill" id="pill" role="status"><i></i><span id="pilltxt">Connecting…</span></span>
       ${bellHtml()}<button class="btn sm" data-act="tour" aria-label="How Staffwarden works">${icon('help').toString()} Tour</button><button class="btn sm" id="refbtn" data-act="refresh" aria-label="Refresh now">${icon('refresh').toString()} Refresh</button></div><div class="acct-note" id="acctbar" role="status" hidden></div><div id="view" tabindex="-1"></div></main></div>`;
   view = document.getElementById('view');
+  watchClutter(view);
   navEl = document.getElementById('nav');
   morph(navEl, navHtml());
   clockAt = 0; refreshClock();

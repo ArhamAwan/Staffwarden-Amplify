@@ -132,9 +132,9 @@
 .pcall { display: flex; flex-direction: column; gap: 14px; }
 .pcall-h { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; }
 .pcal { width: 64px; height: 70px; border-radius: 12px; background: var(--solid); color: var(--ink-strong); display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; line-height: 1.1; }
-.pcal span { font-size: 11px; font-weight: 600; color: var(--brass-light); }
+.pcal span { font-size: 12px; font-weight: 600; color: var(--brass-light); }
 .pcal b { font-family: var(--display); font-size: 26px; }
-.pcal i { font-style: normal; font-size: 11px; color: var(--c-79); }
+.pcal i { font-style: normal; font-size: 12px; color: var(--c-79); }
 .pcall-t { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .pcall-t h2 { font-size: 20px; font-weight: 600; }
 .pcall-t p { font-size: 13.5px; color: var(--muted); }
@@ -278,7 +278,7 @@ div.psearch { position: relative; margin: -4px 0 10px; }
 .prt-l li > div { background: var(--c-179); border-radius: 4px 12px 12px 12px; padding: 8px 12px; max-width: 85%; }
 .prt-l li.me { justify-content: flex-end; }
 .prt-l li.me > div { background: var(--chat-me, var(--c-354)); border-radius: 12px 4px 12px 12px; }
-.prt-l b { font-size: 12.5px; } .prt-l p { font-size: 14px; } .prt-l span { font-size: 11.5px; color: var(--muted); }
+.prt-l b { font-size: 12.5px; } .prt-l p { font-size: 14px; } .prt-l span { font-size: 12px; color: var(--muted); }
 .prt-f { display: flex; gap: 8px; }
 .prt-f input { flex: 1; min-width: 0; }
 .preq-a { display: flex; gap: 16px; margin-top: 12px; }
@@ -409,7 +409,7 @@ a.pmn-s:hover { border-color: var(--c-250); text-decoration: none; }
 .ibx-r { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .ibx-own { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
 .ibx-own.none { color: var(--late-ink); font-weight: 600; }
-.kchip { padding: 1px 7px; border-radius: 6px; font-weight: 600; font-size: 11.5px; }
+.kchip { padding: 1px 7px; border-radius: 6px; font-weight: 600; font-size: 12px; }
 .kchip.msg { background: var(--blue-wash); color: var(--blue); } .kchip.req { background: var(--leave-wash, var(--c-243)); color: var(--leave-ink, var(--c-244)); }
 .kchip.ok { background: var(--brass-wash); color: var(--c-327); } .kchip.cmt { background: var(--idle-wash); color: var(--idle-ink); }
 .waitc { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -438,7 +438,7 @@ a.pmn-s:hover { border-color: var(--c-250); text-decoration: none; }
 .cts { position: sticky; top: 10px; z-index: 6; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 18px; margin-bottom: 18px; border-radius: 12px; background: var(--c-8); border: 1px solid var(--line); box-shadow: none; }
 .cts > b { font-size: 14.5px; }
 .cts-s { display: flex; flex-direction: column; line-height: 1.25; }
-.cts-s span { font-size: 11.5px; color: var(--muted); } .cts-s b { font-size: 14px; }
+.cts-s span { font-size: 12px; color: var(--muted); } .cts-s b { font-size: 14px; }
 .cts-s b.warn { color: var(--c-327); } .cts-s b.late { color: var(--late-ink); } .cts-s b.good { color: var(--work-ink); }
 .cts .btn { margin-left: auto; }
 .ctn { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -484,7 +484,7 @@ a.pmn-s:hover { border-color: var(--c-250); text-decoration: none; }
 @media (max-width: 1100px) { .clh-wrap { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Client sees" / "Team only" on board cards */
-.cvis { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.cvis { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .cvis .ic { width: 12px; height: 12px; }
 .cvis.yes { background: var(--work-wash); color: var(--work-ink); } .cvis.no { background: var(--idle-wash); color: var(--idle-ink); }
 .ppill.leave { background: var(--leave-wash, var(--c-243)); color: var(--leave-ink, var(--c-244)); }

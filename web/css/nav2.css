@@ -31,9 +31,9 @@
   .nav-g.shut .nav-tile { opacity: 1; }
   .rail:hover .nav-tile, .rail:has(:focus-visible) .nav-tile { opacity: 0; transition: opacity .12s ease; }
   .nav-tile .ic { width: 16px !important; height: 16px !important; }
-  .nav-tile > span:not(.nav-tc) { font-size: 10.5px; font-weight: 650; line-height: 1; color: var(--c-521); max-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-tile > span:not(.nav-tc) { font-size: 12px; font-weight: 650; line-height: 1; color: var(--c-521); max-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nav-tile .nav-tc { position: absolute; right: -5px; top: -5px; }
-  .nav-dot, .nav-tile .nav-tc { display: grid; place-items: center; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 99px; background: var(--c-289); color: var(--c-290); font-size: 10.5px; font-weight: 600; line-height: 1; letter-spacing: 0; }
+  .nav-dot, .nav-tile .nav-tc { display: grid; place-items: center; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 99px; background: var(--c-289); color: var(--c-290); font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0; }
   .nav-tile .nav-tc { box-shadow: 0 0 0 2px var(--c-611); }
   .rail .nav-ht .nav-ht-end { gap: 8px; }
 

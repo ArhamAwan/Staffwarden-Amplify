@@ -10,7 +10,7 @@
 .cq { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 16px; }
 .cq-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 18px 10px; }
 .cq-h h2 { margin: 0; font: 600 13px 'Instrument Sans', sans-serif; color: var(--c-3); letter-spacing: 0; display: flex; gap: 6px; align-items: center; }
-.cq-h h2 span { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: var(--c-289); color: var(--c-290); font-size: 11.5px; display: inline-flex; align-items: center; justify-content: center; }
+.cq-h h2 span { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: var(--c-289); color: var(--c-290); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .cq-h > span { font-size: 12px; color: var(--c-682); }
 .cq-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .cq-need { width: calc(100% - 20px); margin: 0 10px; padding: 12px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--c-131); background: var(--c-694); color: var(--c-1); display: flex; flex-direction: column; gap: 5px; text-align: left; cursor: pointer; font: inherit; transition: border-color .15s, background-color .15s, transform .15s; }
@@ -37,7 +37,7 @@
 .cq-t b { font-size: 14.5px; font-weight: 600; }
 .cq-t span { font-size: 13px; color: var(--c-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cq-r { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12px; color: var(--c-682); flex: none; }
-.cq-un { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: var(--c-708); color: var(--c-36); font-size: 11.5px; font-weight: 600; font-style: normal; display: inline-flex; align-items: center; justify-content: center; }
+.cq-un { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: var(--c-708); color: var(--c-36); font-size: 12px; font-weight: 600; font-style: normal; display: inline-flex; align-items: center; justify-content: center; }
 .cq-new { padding: 8px 18px 0; display: flex; flex-direction: column; gap: 4px; }
 .cq-newb { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; border: 0; background: none; padding: 0; color: var(--c-10); font: 600 13.5px 'Instrument Sans', sans-serif; cursor: pointer; text-align: left; }
 .cq-newb:hover { color: var(--ink-strong); }
@@ -112,7 +112,7 @@
 .cr-l small { font-size: 12.5px; color: var(--c-682); white-space: nowrap; }
 .cr-call { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: var(--c-8); }
 .cr-day { width: 44px; height: 48px; border-radius: 10px; background: var(--c-741); display: flex; flex-direction: column; align-items: center; justify-content: center; font: 600 17px/1.05 'Instrument Sans', sans-serif; color: var(--ink-strong); flex: none; }
-.cr-day small { font-size: 10.5px; color: var(--c-669); }
+.cr-day small { font-size: 12px; color: var(--c-669); }
 .cr-call b { display: block; font-size: 14px; }
 .cr-call > div > span { display: block; font-size: 12.5px; color: var(--c-3); }
 .cr-none { margin: 0; font-size: 13px; color: var(--c-682); }
@@ -122,7 +122,7 @@
 .cr-go { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px; box-sizing: border-box; border-radius: 12px; border: 0; background: var(--c-8); color: var(--c-1); font: 500 14px 'Instrument Sans', sans-serif; text-align: left; cursor: pointer; text-decoration: none; transition: background-color .15s; }
 .cr-go:hover { background: var(--c-103); color: var(--ink-strong); text-decoration: none; }
 .cr-go span { flex: 1; min-width: 0; }
-.cr-go i { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: var(--c-289); color: var(--c-290); font-size: 11.5px; font-weight: 600; font-style: normal; display: inline-flex; align-items: center; justify-content: center; }
+.cr-go i { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: var(--c-289); color: var(--c-290); font-size: 12px; font-weight: 600; font-style: normal; display: inline-flex; align-items: center; justify-content: center; }
 .cr-go .ic { width: 15px; height: 15px; color: var(--c-682); }
 
 /* the other views (requests, approvals, calls, what they see): a way back to the chat */
@@ -154,7 +154,7 @@
   .cmob { display: flex; gap: 4px; padding: 4px; margin-bottom: 10px; border-radius: 12px; background: var(--c-74); }
   .cmob button { flex: 1; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--c-3); font: 600 13.5px 'Instrument Sans', sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; white-space: nowrap; }
   .cmob button[aria-selected="true"] { background: var(--c-739); color: var(--ink-strong); }
-  .cmob button span { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 8px; background: var(--c-289); color: var(--c-290); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+  .cmob button span { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 8px; background: var(--c-289); color: var(--c-290); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
   .ws.ws2 > .ws-q, .ws.ws2 > .ws-c, .ws.ws2 > .ws-r { display: none; height: 100%; border: 0; }
   .ws.ws2[data-m="c"] > .ws-c, .ws.ws2[data-m="q"] > .ws-q, .ws.ws2[data-m="r"] > .ws-r { display: flex !important; }
   .ws2 .ch-team { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -177,7 +177,7 @@
 .ibx2-seg button { flex: 1; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--c-3); font: 600 13px 'Instrument Sans', sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background-color .15s, color .15s; }
 .ibx2-seg button:hover { color: var(--c-36); }
 .ibx2-seg button[aria-current="page"] { background: var(--c-739); color: var(--ink-strong); }
-.ibx2-seg button span { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 8px; background: var(--c-197); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+.ibx2-seg button span { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 8px; background: var(--c-197); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .ibx2-seg button[aria-current="page"] span { background: var(--c-475); }
 .ibx2-cl { height: 36px; border-radius: 11px; font-size: 13.5px; }
 .ibx2-c .cq-top { color: var(--c-1); font-weight: 600; }

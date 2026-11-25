@@ -191,6 +191,14 @@ def calm_radius(value, selector):
     return re.sub(r'(?<![\w.])([\d.]+)px', one, value)
 
 
+SMALL_OK = re.compile(r'avatar|\bcav\b|\.cp\b|\.cp-|kbd|sup\b|\.badge-dot|count|\.n\b|\.ct\b|seat|ini\b')
+
+
+def min_text(v):
+    # nothing smaller than 12px (secondary text is 12-13px); avatars and the payslip miniature excepted
+    return re.sub(r'(?<![\w.-])(9|9\.5|10|10\.5|11|11\.5)px', '12px', v)
+
+
 def process(css):
     out, i = [], 0
     for m in re.finditer(r'([^{}]*)\{([^{}]*)\}', css):
@@ -219,6 +227,8 @@ def process(css):
                 v = re.sub(r'drop-shadow\((?:[^()]|\([^()]*\))*\)', '', v)
                 if not v.strip():
                     v = ' none'
+            if p in ('font-size', 'font') and not SMALL_OK.search(sel):
+                v = min_text(v)
             if 'radius' in p:
                 v = calm_radius(v, sel)
             if p == 'font-weight' and re.match(r'\s*(700|800|900|bold)\b', v):
@@ -339,7 +349,9 @@ LOGO = re.compile(r'wordmark|lk-st-mark|\.brand\b')
 def type_pass(css):
     """Display serif and the old sans become the app font (Inter, via the font variables); headings set in
     the serif become 600 and no bigger than 32px. The logo keeps its own type (phase1.css)."""
-    css = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Serif|Instrument Sans|Instrument|Bricolage|Warden Serif)\1[^;}]*""", 'font-family:var(--serif)', css)
+    # the old serif becomes var(--serif) (Inter, bolder: below); the old sans becomes var(--sans) and keeps its weight
+    css = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Serif|Warden Serif)\1[^;}]*""", 'font-family:var(--serif)', css)
+    css = re.sub(r"""font-family\s*:\s*(['"]?)(Instrument Sans|Instrument|Bricolage)\1[^;}]*""", 'font-family:var(--sans)', css)
 
     def blk(m):
         sel, b = m.group(1), m.group(2)

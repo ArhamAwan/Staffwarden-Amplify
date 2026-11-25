@@ -25,6 +25,8 @@ const { chromium } = require('playwright');
   const pj = await call('POST', '/api/projects', { name: 'Website refresh', lead_id: emp.id }, own);
   const t1 = await call('POST', '/api/tasks', { title: 'Homepage hero copy', project_id: pj.id, assignee_id: emp.id, description: '1. Write three headline options\nKeep each under eight words.\n\n2. Pick one with the team\n- Share in chat\n- Vote by Friday' }, own);
   await call('POST', '/api/tasks', { title: 'Pricing page table', project_id: pj.id, assignee_id: emp.id }, own);
+  for (const title of ['Phase 2: navigation and screen layout', 'Phase 3: project management improvements', 'Phase 4: owner and employee dashboards']) await call('POST', '/api/tasks', { title, project_id: pj.id, assignee_id: emp.id }, own);
+  await call('PATCH', `/api/tasks/${t1.id}`, { status: 'in_progress' }, et);
   await call('POST', '/api/timer/start', {}, et).catch(() => {});
   const report = [];
   // text below WCAG AA against what is really behind it (each colour blended down to the page)
@@ -51,16 +53,66 @@ const { chromium } = require('playwright');
     }
     return [...new Set(out)].slice(0, 12);
   };
+  const layout = [];
+  // layout problems a person would notice: sideways scrolling, things sticking out of their card or cut off,
+  // things overlapping, cards side by side ending at different heights, edges that almost line up, tiny type
+  // and (on a phone) small tap targets
+  const LAYOUT = () => {
+    const out = [], vis = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05; };
+    const name = (e) => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className && e.className.baseVal != null ? e.className.baseVal : e.className).trim().split(/\s+/).slice(0, 2).join('.')}`;
+    const txt = (e) => (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+    const view = document.querySelector('#view'); if (!view) return out;
+    if (document.scrollingElement.scrollWidth > innerWidth + 1) out.push(`page scrolls sideways by ${document.scrollingElement.scrollWidth - innerWidth}px`);
+    const scrolls = (e) => { for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) { const o = getComputedStyle(x).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+    const panels = [...view.querySelectorAll('.panel, .card, .tcard, .kpis > *')].filter(vis);
+    for (const pn of panels) {
+      const pr = pn.getBoundingClientRect();
+      for (const e of pn.querySelectorAll('*')) {
+        if (!vis(e) || scrolls(e) || getComputedStyle(e).position === 'absolute' || getComputedStyle(e).position === 'fixed') continue;
+        const r = e.getBoundingClientRect();
+        if (r.right > pr.right + 2 || r.left < pr.left - 2) { out.push(`sticks out of its card: ${name(e)} "${txt(e)}" by ${Math.round(Math.max(r.right - pr.right, pr.left - r.left))}px`); break; }
+      }
+      // edges that almost line up: the right ends of the header and the rows
+      const pad = parseFloat(getComputedStyle(pn).paddingRight) || 0;
+      const ends = [...pn.querySelectorAll('header > :last-child, li > :last-child, tr > :last-child, .row > :last-child, dd, a.btn, .badge, .tag, .pill')].filter(vis).filter((e) => !scrolls(e))
+        .map((e) => ({ e, r: e.getBoundingClientRect().right })).filter((x) => pr.right - x.r < 80 && pr.right - x.r >= 0);
+      if (ends.length >= 2) { const max = Math.max(...ends.map((x) => x.r)); const off = ends.filter((x) => max - x.r >= 4 && max - x.r <= 48); if (off.length && off.length < ends.length) out.push(`right edges don't line up in ${name(pn)}: ${name(off[0].e)} "${txt(off[0].e)}" ends ${Math.round(max - off[0].r)}px short`); }
+    }
+    // text cut off without an ellipsis
+    for (const e of view.querySelectorAll('*')) {
+      if (!vis(e) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
+      const cs = getComputedStyle(e);
+      if (cs.overflow.includes('hidden') && cs.textOverflow !== 'ellipsis' && (e.scrollWidth > e.clientWidth + 2 || e.scrollHeight > e.clientHeight + 3) && !cs.webkitLineClamp) out.push(`text cut off: ${name(e)} "${txt(e)}"`);
+      if (parseFloat(cs.fontSize) < 11.5 && !e.closest('.cp, svg') && !e.matches('.avatar, .avatar *, .cav')) out.push(`tiny text (${cs.fontSize}): ${name(e)} "${txt(e)}"`);
+    }
+    // cards side by side that end at different heights
+    for (const c of view.querySelectorAll('*')) {
+      const kids = [...c.children].filter((k) => vis(k) && getComputedStyle(k).position !== 'absolute' && (k.matches('.panel, .card') || k.querySelector(':scope > .panel, :scope > .card')));
+      if (kids.length < 2) continue;
+      const rs = kids.map((k) => k.getBoundingClientRect());
+      for (let i = 1; i < rs.length; i++) if (Math.abs(rs[i].top - rs[i - 1].top) < 3 && Math.abs(rs[i].bottom - rs[i - 1].bottom) > 8) { out.push(`cards side by side end ${Math.round(Math.abs(rs[i].bottom - rs[i - 1].bottom))}px apart: ${name(kids[i - 1])} / ${name(kids[i])}`); break; }
+    }
+    // overlapping neighbours
+    for (const c of view.querySelectorAll('*')) {
+      if (c.closest('svg') || c.matches('.stack, .avs, .av-stack, .sto-ring') || c.closest('.cp')) continue;
+      const kids = [...c.children].filter((k) => vis(k) && !k.matches('.avatar, .cav') && !['absolute', 'fixed'].includes(getComputedStyle(k).position) && getComputedStyle(k).float === 'none');
+      for (let i = 1; i < kids.length; i++) { const a = kids[i - 1].getBoundingClientRect(), b = kids[i].getBoundingClientRect(); const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (ox > 3 && oy > 3) { out.push(`overlap: ${name(kids[i - 1])} "${txt(kids[i - 1])}" and ${name(kids[i])} "${txt(kids[i])}"`); break; } }
+    }
+    // tap targets on a phone
+    if (innerWidth < 500) for (const e of document.querySelectorAll('#view button, #view a.btn, #view select, #view input:not([type=checkbox]):not([type=radio]), nav button')) { if (!vis(e)) continue; const r = e.getBoundingClientRect(); if (r.height < 30 || r.width < 30) out.push(`small tap target ${Math.round(r.width)}x${Math.round(r.height)}: ${name(e)} "${txt(e) || e.getAttribute('aria-label') || ''}"`); }
+    return [...new Set(out)].slice(0, 25);
+  };
   const b = await chromium.launch();
   const shoot = async (token, pages, who) => {
-    const cx = await b.newContext({ viewport: { width: W, height: 1000 }, isMobile: W < 500, deviceScaleFactor: 1 });
-    await cx.addInitScript(() => { try { const g = Storage.prototype.getItem; Storage.prototype.getItem = function (k) { return /^amp-.*-done-|^sw-ng-skip/.test(k) ? '1' : g.call(this, k); }; } catch {} });
+    const cx = await b.newContext({ viewport: { width: W, height: 1000 }, isMobile: W < 500, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    await cx.addInitScript(() => { try { const g = Storage.prototype.getItem; Storage.prototype.getItem = function (k) { return /^amp-.*-done-/.test(k) ? '1' : /^sw-ng-skip/.test(k) ? String(Date.now() + 9e8) : g.call(this, k); }; } catch {} });
     await cx.addInitScript((t) => { try { localStorage.setItem('at_token', t); } catch {} }, token);
     const p = await cx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
     for (const [name, hash] of pages) {
       await p.goto(base + '/#/' + hash); await p.waitForTimeout(1800);
-      await p.evaluate(() => { document.querySelectorAll('.ngate').forEach((x) => { let e = x; while (e.parentElement && e.parentElement !== document.body) e = e.parentElement; e.remove(); }); });
-      await p.screenshot({ path: `${out}/${who}-${name}.png` });
+      await p.screenshot({ path: `${out}/${who}-${name}.png`, fullPage: !!process.env.FULL });
+      const lay = await p.evaluate(LAYOUT);
+      if (lay.length) layout.push(`== ${who}-${name}\n  ${lay.join('\n  ')}`);
       const low = await p.evaluate(CONTRAST);
       if (low.length) report.push(`${who}-${name}: ${low.join(' | ')}`);
     }
@@ -72,6 +124,8 @@ const { chromium } = require('playwright');
     ['audit', 'audit'], ['chat', 'chat'], ['checkins', 'checkins'], ['clients', 'clients'], ['hr', 'hr'], ['payroll', 'payroll'], ['expenses', 'expenses'], ['profile', 'me?tab=appearance']], 'own');
   await shoot(et, [['shift', ''], ['tasks', 'tasks'], ['task', `tasks?task=${t1.id}`], ['timesheet', 'timesheets'], ['profile', 'profile'], ['appearance', 'profile?tab=appearance']], 'emp');
   fs.writeFileSync(`${out}/contrast.txt`, report.join('\n'));
+  fs.writeFileSync(`${out}/layout.txt`, layout.join('\n'));
+  console.log(`layout: ${layout.length} pages with something to look at, see layout.txt`);
   console.log(report.length ? `${report.length} pages have text below AA, see contrast.txt` : 'contrast: all text passes AA');
   await b.close(); app.server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); process.exit(0);
 })();

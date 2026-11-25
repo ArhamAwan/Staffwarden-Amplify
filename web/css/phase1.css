@@ -68,3 +68,22 @@ body::before, body::after { display: none !important; }
 .rail::before { display: none !important; }
 /* people who haven't started: faded, not darkened, in light */
 :root[data-mode="light"] .sto.away .sto-av { filter: saturate(.25) brightness(1.12); opacity: .8; }
+
+/* ---- alignment (UI audit, Nov 25) ---- */
+/* Up next: rows line up with the header; the tick box's left edge and the badge's right edge meet the card's 18px inset */
+.sh-up .v5-tlist { padding: 0 18px; }
+.sh-up .v5-tl li, .sh-up .v5-trow { padding: 6px 0; }
+.sh-up .v5-tick { margin-left: -11px; margin-right: -4px; }
+/* cards side by side end at the same line */
+.sh-mrow { align-items: stretch; }
+/* chart labels that would collide are hidden (js/declutter.js measures them) */
+.sh-ticks [data-clash], .sh-togo[data-clash] { visibility: hidden; }
+/* task page: the comments panel starts level with the breadcrumb, not above it */
+.tkp > .tk-rail { margin-top: 10px; }
+@media (max-width: 980px) { .tkp > .tk-rail { margin-top: 0; } }
+/* a row's empty due date takes no space, so the stage badge reaches the card's right edge */
+.v5-due:empty { display: none; }
+/* settings cards are content, not highlights: one neutral surface */
+.set-tiles .sset { background: var(--glass) !important; }
+/* the running timer under an avatar, in light */
+:root[data-mode="light"] .sto-pill.p-working { background: #DCF2E5; color: #14532D; }
