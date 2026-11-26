@@ -1,36 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="panel">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:; font-src 'self'">
 <title>Staffwarden today</title>
-<link rel="stylesheet" href="palette.css">
-<link rel="stylesheet" href="panel.css">
-<link rel="stylesheet" href="panelglass.css">
-<link rel="stylesheet" href="phase1.css">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="card" id="card">
-  <header class="ph" id="ph">
-    <div class="glow" aria-hidden="true"></div>
-    <div class="ph-row">
-      <div class="ph-dial" id="phdial"></div>
-      <div class="ph-t">
-        <span class="pill" id="pill"><i></i><span id="pilltxt">…</span></span>
-        <b class="num" id="today">00:00:00</b>
-        <span id="who"></span>
-      </div>
-    </div>
+<div class="pn" id="card" role="dialog" aria-label="Staffwarden today">
+  <header class="hd" id="hd">
+    <div class="hrow"><span class="pill" id="pill" role="status"><i></i><span id="pilltxt">…</span></span><span class="sp"></span><span class="s" id="shiftline"></span></div>
+    <div class="hrow" style="align-items:baseline;gap:10px"><b class="t num" id="today">0:00:00</b><span class="s" id="todaysub"></span></div>
+    <div id="barhost"></div>
   </header>
-  <div id="body"></div>
-  <footer class="pf">
-    <button class="lnk" id="open">Open Staffwarden</button>
-    <button class="lnk" id="dash">Open the website</button>
-    <button class="lnk" id="chk" title="Check for updates">Check for updates</button>
-    <button class="lnk quiet" id="quit">Quit Staffwarden</button>
+  <div class="bd" id="body"></div>
+  <footer class="ft">
+    <button class="lk" id="open"></button>
+    <button class="lk" id="dash"></button>
+    <button class="lk" id="chk"></button>
+    <button class="lk" id="quit"></button>
   </footer>
 </div>
-<script src="dial.js"></script>
+<script src="shiftbar.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

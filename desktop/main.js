@@ -557,7 +557,7 @@ function createPanel() {
   panel = new BrowserWindow({
     width: PANEL_W, height: 460, show: false, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, transparent: process.platform === 'darwin', hasShadow: true,
-    backgroundColor: process.platform === 'darwin' ? '#00000000' : '#150F30', roundedCorners: true,
+    backgroundColor: process.platform === 'darwin' ? '#00000000' : '#161A23', roundedCorners: true,
     // night glass: on a Mac the panel blurs whatever is behind it, like the system menus
     ...(process.platform === 'darwin' ? { vibrancy: 'popover', visualEffectState: 'active' } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -616,6 +616,7 @@ function panelInfo() {
     loggedIn: !!config.token, consented: !!(user && user.consented), name: user ? user.name : null,
     shift: shiftWindow(), now: Date.now(), dashboard: config.serverUrl,
     update: updater && ['available', 'downloading', 'ready'].includes(updater.state.status) ? updater.state.latest : null,
+    tz: user && user.tz_offset_min != null ? user.tz_offset_min : 0,
     reasons: (settings && settings.pause_reasons) || null, shotsPer10: user && user.shots_per_10 != null ? user.shots_per_10 : settings ? settings.shots_per_10 : null,
   };
 }
@@ -626,7 +627,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 440, height: 860, minWidth: 400, minHeight: 640, show: true, title: 'Staffwarden',
     // night glass: on a Mac the window is see-through and blurs the desktop behind it; elsewhere a solid night background
-    ...(process.platform === 'darwin' ? { vibrancy: 'under-window', visualEffectState: 'followWindow', backgroundColor: '#00000000', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : { backgroundColor: '#0E0A22' }),
+    ...(process.platform === 'darwin' ? { vibrancy: 'under-window', visualEffectState: 'followWindow', backgroundColor: '#00000000', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } } : { backgroundColor: '#0F1117' }),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.setMenuBarVisibility(false);

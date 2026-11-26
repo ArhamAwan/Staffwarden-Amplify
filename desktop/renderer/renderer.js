@@ -1,139 +1,168 @@
 'use strict';
-// night glass: a Mac window is see-through (vibrancy); Windows and Linux get a solid night background
-document.documentElement.classList.add(/Mac/.test(navigator.platform) ? 'mac' : 'solid');
-// Sandboxed UI. Only talks to the main process through window.tracker (see preload.js).
+// The Staffwarden window (0.9.39 design: the web app's look). Sandboxed: it only talks to the main process
+// through window.tracker (see preload.js).
+const isMac = /Mac/.test(navigator.platform);
+document.documentElement.classList.add(isMac ? 'mac' : 'solid');
 const root = document.getElementById('root');
 const API = window.tracker;
-let projects = [];
-let myTasks = [];
+let projects = [], myTasks = [];
 let selectedProject = '', selectedTask = '';
-let lastStatus = null;
-let settings = null;
-let me = null;
-let permKey = null, bodyKey = null;
-let tz = 0;
-let upd = null, updLater = null;   // the update state from the main process
+let lastStatus = null, settings = null, me = null, tz = 0;
+let upd = null, updLater = null;
+let bodyKey = null, permKey = null, noticeKey = null;
+let overlay = 'none', opener = null, pickProj = 'all', pickQuery = '';
+let bar = null;
 
 const REASONS = [
-  { id: 'break', label: 'Short break' }, { id: 'dinner', label: 'Dinner' }, { id: 'lunch', label: 'Lunch' }, { id: 'prayer', label: 'Prayer' },
+  { id: 'break', label: 'Short break' }, { id: 'lunch', label: 'Lunch' }, { id: 'dinner', label: 'Dinner' }, { id: 'prayer', label: 'Prayer' },
   { id: 'personal', label: 'Personal' }, { id: 'other', label: 'Other' },
 ];
-const reasonLabel = (id) => (((settings && settings.pause_reasons) || REASONS).find((r) => r.id === id) || { label: id === 'idle' ? 'Idle' : id }).label;
+const reasons = () => (settings && settings.pause_reasons) || REASONS;
+const reasonLabel = (id) => (reasons().find((r) => r.id === id) || { label: id === 'idle' ? 'Idle' : id === 'away' ? 'Computer asleep' : 'Break' }).label;
 
+// ---------- small helpers ----------
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
     if (k === 'class') n.className = v;
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-    else if (v != null && v !== false) n.setAttribute(k, v === true ? '' : v);
+    else n.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat()) if (c != null && c !== false && c !== '') n.append(c.nodeType ? c : document.createTextNode(String(c)));
   return n;
 }
+const $ = (id) => document.getElementById(id);
 const clear = (n = root) => { while (n.firstChild) n.removeChild(n.firstChild); };
 const pad = (n) => String(n).padStart(2, '0');
-const hms = (s) => [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map(pad).join(':');
-const dur = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${pad(m)}m` : m ? `${m}m` : `${s}s`; };
+const hms = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
+const mmss = (s) => { s = Math.max(0, Math.floor(s || 0)); return s >= 3600 ? hms(s) : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+const dur = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${pad(m)}m` : m ? `${m}m` : `${s}s`; };
 const tod = (iso) => { const d = new Date(Date.parse(iso) + tz * 60000); let h = d.getUTCHours(); const m = d.getUTCMinutes(); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; };
 const dayLabel = (day) => new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-// Screenshots per 10 minutes for this person (their own setting, their team's, or the company's).
-// Due dates as people say them: "Today", "Tomorrow", "Overdue (Mon, Oct 26)".
+const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+
+const ICON = {
+  cup: '<path d="M5 8h11v6a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2"/>',
+  play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" fill="currentColor" stroke="none"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  chart: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.8M12 17.2v.1"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  moon: '<path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/>',
+  warn: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  screen: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',
+  keys: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  tablet: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+};
+const ico = (name, size = 16) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('class', 'ic'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = ICON[name]; return s;
+};
+// Warden Owl, the Staffwarden mark (the same drawing as the website's)
+const OWL = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><path d="M24 50c2.5 2 5 3 8 3s5.5-1 8-3M26 55.5c2 1.3 4 2 6 2s4-.7 6-2" stroke="#C3B3FF" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="24.5" cy="37" r="8.5" fill="#E9E6F5"/><circle cx="39.5" cy="37" r="8.5" fill="#E9E6F5"/><circle cx="24.5" cy="37" r="4.2" fill="#1A1238"/><circle cx="39.5" cy="37" r="4.2" fill="#1A1238"/><circle cx="26" cy="35.5" r="1.3" fill="#fff"/><circle cx="41" cy="35.5" r="1.3" fill="#fff"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><rect x="14" y="27" width="36" height="4" rx="1.5" fill="#35267F"/><path d="M13 30.5h38c-2 3-8.5 4-19 4s-17-1-19-4z" fill="#241A5C"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/><circle cx="32" cy="17.6" r="1.3" fill="#4A37A8"/><path d="M31.2 18.4h1.6l.5 2.8h-2.6z" fill="#4A37A8"/></svg>';
+const owl = (cls) => { const n = el('span', { class: cls || 'mark' }); n.innerHTML = OWL; return n; };
+const COLORS = ['#4B6BB5', '#2F7D6D', '#B4612A', '#7C5BD6', '#B8467A', '#2E8A4E', '#C2410C', '#4F5BC4'];
+const colorOf = (t) => COLORS[[...String(t)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+const projColor = (pid) => (pid ? COLORS[Math.abs(Number(pid) || 0) % COLORS.length] : null);
+
+// ---------- light or dark: follows the computer unless the person picks one ----------
+const themePref = () => { try { return localStorage.getItem('sw-theme') || 'auto'; } catch { return 'auto'; } };
+function applyTheme() {
+  const p = themePref();
+  let light = p === 'light';
+  if (p === 'auto') { try { light = matchMedia('(prefers-color-scheme: light)').matches; } catch { light = false; } }
+  document.documentElement.classList.toggle('light', light);
+}
+applyTheme();
+try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme); } catch { /* older engines */ }
+window.addEventListener('storage', (e) => { if (e.key === 'sw-theme') applyTheme(); });
+
+// ---------- what is captured, in words ----------
+const shotsN = () => (lastStatus && lastStatus.active && lastStatus.shotsPer10 != null ? lastStatus.shotsPer10 : me && me.shots_per_10 != null ? me.shots_per_10 : settings && settings.shots_per_10 != null ? settings.shots_per_10 : 2);
+const everyText = () => { const n = shotsN(); return n === 1 ? 'once every 10 minutes' : `${n} times every 10 minutes`; };
+function hiddenList() {
+  const parts = ['WhatsApp, Telegram, Signal and other messaging apps', 'password managers', 'private and incognito browser windows', 'banking and payment sites', 'social media', 'notification pop-ups'];
+  const extra = ((settings && settings.blackout_apps) || []).filter((a) => a.toLowerCase() !== 'whatsapp');
+  if (extra.length) parts.push(extra.join(', '));
+  return parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+}
 function dueText(t) {
   if (!t.due_day) return '';
   if (t.overdue) return 'Overdue';
   if (t.due_today) return 'Due today';
   const d = new Date(t.due_day + 'T12:00:00Z');
-  return 'Due ' + d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return 'Due ' + d.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' });
 }
 const isPersonal = (t) => me && t.created_by === me.id && (t.assignee_id == null || t.assignee_id === me.id);
 const reviewOn = () => !settings || settings.task_review_required !== false;
 async function loadTasks() { const r = await API.myTasks(); myTasks = Array.isArray(r) ? r : []; }
 
-const shotsN = () => (lastStatus && lastStatus.active && lastStatus.shotsPer10 != null ? lastStatus.shotsPer10 : me && me.shots_per_10 != null ? me.shots_per_10 : settings && settings.shots_per_10 != null ? settings.shots_per_10 : 2);
-const everyText = () => { const n = shotsN(); return n === 1 ? 'once every 10 minutes' : `${n} times every 10 minutes`; };
-const shotsLine = () => (shotsN() === 0 ? 'Screenshots are turned off for you. Only your time and activity are tracked.' : `Screenshots are on: ${everyText()}, at random moments.`);
-const svg = (d, size = 18) => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('width', size); n.setAttribute('height', size); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('fill', 'currentColor'); n.setAttribute('aria-hidden', 'true'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); n.append(p); return n; };
-const PAUSE_ICON = 'M7 4h4v16H7zM13 4h4v16h-4z';
-
-const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
-// A new screen settles in once; later 1-second updates never replay it.
-let enterTimer = null;
-function enterView() {
-  if (reducedMotion()) return;
-  root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter');
-  clearTimeout(enterTimer); enterTimer = setTimeout(() => root.classList.remove('enter'), 1100);
-}
-function leave(node, done) {
-  if (reducedMotion()) { node.remove(); if (done) done(); return; }
-  node.classList.add('leaving'); setTimeout(() => { node.remove(); if (done) done(); }, 170);
-}
-
 function toast(msg) {
+  document.querySelectorAll('.toast').forEach((n) => n.remove());
   const t = el('div', { class: 'toast', role: 'status' }, msg);
-  document.body.append(t);
+  (document.querySelector('.win') || document.body).append(t);
   setTimeout(() => t.remove(), 6000);
 }
+function enter(node) { if (!reducedMotion()) node.classList.add('enter'); return node; }
 
-// ---------- sign in / policy ----------
-// Staffwarden's mark (a ship's wheel), the same drawing as the web dashboard's.
-// Warden Owl, the Staffwarden mark (the same drawing as the website's)
-const HELM = '<svg class="helm owl" viewBox="0 0 64 64" aria-hidden="true"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><path d="M24 50c2.5 2 5 3 8 3s5.5-1 8-3M26 55.5c2 1.3 4 2 6 2s4-.7 6-2" stroke="#C3B3FF" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="24.5" cy="37" r="8.5" fill="#E9E6F5"/><circle cx="39.5" cy="37" r="8.5" fill="#E9E6F5"/><circle cx="24.5" cy="37" r="4.2" fill="#1A1238"/><circle cx="39.5" cy="37" r="4.2" fill="#1A1238"/><circle cx="26" cy="35.5" r="1.3" fill="#fff"/><circle cx="41" cy="35.5" r="1.3" fill="#fff"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><rect x="14" y="27" width="36" height="4" rx="1.5" fill="#35267F"/><path d="M13 30.5h38c-2 3-8.5 4-19 4s-17-1-19-4z" fill="#241A5C"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/><circle cx="32" cy="17.6" r="1.3" fill="#4A37A8"/><path d="M31.2 18.4h1.6l.5 2.8h-2.6z" fill="#4A37A8"/></svg>';
-function brand() { const m = el('div', { class: 'mark' }); m.innerHTML = HELM; return el('div', { class: 'brand' }, m, el('h1', { class: 'wordmark' }, 'Staffwarden')); }
-const credit = () => el('div', { class: 'credit' },
-  el('p', { class: 'verline' }, el('span', { class: 'ver' }, upd && upd.current ? `Version ${upd.current}` : ''), upd && upd.current ? ' · ' : '',
-    el('button', { class: 'link small chk', onclick: (e) => checkNow(e.currentTarget) }, 'Check for updates')));
-// "Check for updates": says the answer right there, and shows the update bar when there is one.
-async function checkNow(btn) {
-  const line = btn.closest('.verline');
-  btn.disabled = true; btn.textContent = 'Checking…';
-  const r = await API.checkUpdate();
-  btn.disabled = false; btn.textContent = 'Check for updates';
-  let msg = line.querySelector('.chkmsg');
-  if (!msg) { msg = el('span', { class: 'chkmsg', role: 'status' }); line.append(msg); }
-  if (!r || r.error || r.answer === 'offline') msg.textContent = ' · Could not reach the server. Try again in a moment.';
-  else if (r.answer === 'unsupported') msg.textContent = ' · Updates work in the installed app.';
-  else if (r.answer === 'available') { msg.textContent = ` · Version ${r.latest} is available below.`; updLater = null; renderUpdate(r); }
-  else msg.textContent = ' · You have the latest version.';
+// ---------- version and "Check for updates", under sign in and the first-run steps ----------
+function credit() {
+  const msg = el('span', { role: 'status' });
+  const b = el('button', { type: 'button', class: 'btn sm ghost', onclick: async () => {
+    b.disabled = true; b.textContent = 'Checking…';
+    const r = await API.checkUpdate();
+    b.disabled = false; b.textContent = 'Check for updates';
+    msg.textContent = !r || r.error || r.answer === 'offline' ? 'Could not reach the server.' : r.answer === 'unsupported' ? 'Updates work in the installed app.' : r.answer === 'available' ? `Version ${r.latest} is ready.` : 'You have the latest version.';
+    if (r && r.answer === 'available') { updLater = null; renderUpdate(r); }
+  } }, 'Check for updates');
+  return el('div', { class: 'foot' }, b, el('span', { class: 'ver' }, upd && upd.current ? `Version ${upd.current}` : ''), msg);
 }
-
 
 // ---------- signing in: email first, then the company's password ----------
-// The owl in front of the moon on top; below it one step at a time. On Staffwarden as a service the email
-// finds the company (and its own address); a server for one company goes straight to the password.
-const TRUST = [
-  ['M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 3v5l3 2', 'Records only while your timer runs'],
-  ['M3 5h18v12H3zM8 21h8M12 17v4', 'You see every screenshot before it’s sent'],
-  ['M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3', 'Private windows never leave this computer'],
-];
-const line = (d) => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('aria-hidden', 'true'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); n.append(p); return n; };
-const COLORS = ['#1D4ED8', '#0F766E', '#B45309', '#7C3AED', '#BE185D', '#15803D', '#C2410C', '#4338CA'];
-const colorOf = (t) => COLORS[[...String(t)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 const isCompanyUrl = (u) => /^https?:\/\/[a-z0-9-]+\.[^/]+\.[^/]+/i.test(u || '');
 let signin = { email: '', company: null, list: null };
-function hero(small) {
-  const owlBox = el('div', { class: 'si2-moon' }); owlBox.innerHTML = HELM;
-  return el('div', { class: `si2-hero${small ? ' small' : ''}`, 'aria-hidden': 'true' }, el('i', { class: 'si2-stars' }), owlBox,
-    el('div', { class: 'si2-wm' }, el('b', {}, 'Staffwarden'), small ? null : el('span', {}, 'Keeping watch, so you don’t have to.')));
+const TRUST = [['clock', 'Records only while your timer runs'], ['screen', 'You see every screenshot that is taken'], ['lock', 'Private windows never leave this computer']];
+function hello(small) {
+  return el('div', { class: `hello${small ? ' small' : ''}` }, owl('mk'), el('span', { class: 'wm' }, 'Staffwarden'), small ? null : el('p', {}, 'Keeping watch, so you don’t have to.'));
 }
+function solo(...kids) { clear(); bodyKey = null; overlay = 'none'; const w = el('div', { class: 'win' }, enter(el('div', { class: 'solo signin' }, ...kids))); root.append(w); return w; }
 function loginView(serverUrl, message, fixedServer = false) {
-  clear(); bodyKey = null;
-  // signed in to a company before: straight to its password
   if (!signin.company && isCompanyUrl(serverUrl) && fixedServer) signin.company = { url: serverUrl, address: serverUrl.replace(/^https?:\/\//, ''), name: null };
   if (signin.company || signin.single) return passwordStep(serverUrl, message, fixedServer);
   if (signin.list) return pickStep(serverUrl, fixedServer);
   const err = el('div', { class: 'err', role: 'alert' }, message || '');
-  let typeAddress = signin.typeAddress || (!fixedServer && !isCompanyUrl(serverUrl) && serverUrl && !/localhost:3000/.test(serverUrl));
-  // with the company's address known, a username works too (logins a manager made for people without email)
-  const email = el('input', { id: 'em', class: 'si2-in', type: typeAddress || fixedServer ? 'text' : 'email', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'username', value: signin.email, placeholder: 'you@company.com' });
-  const go = el('button', { class: 'block si2-go' }, 'Continue');
-  const server = el('input', { id: 'srv', class: 'si2-in', value: serverUrl || '', placeholder: 'yourcompany.staffwarden.com' });
-  const body = el('form', { class: 'si2-body', onsubmit: async (e) => {
+  const typeAddress = signin.typeAddress || (!fixedServer && !isCompanyUrl(serverUrl) && serverUrl && !/localhost:3000/.test(serverUrl));
+  const email = el('input', { id: 'em', class: 'inp', type: typeAddress || fixedServer ? 'text' : 'email', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'username', value: signin.email, placeholder: 'you@company.com' });
+  const server = el('input', { id: 'srv', class: 'inp', value: serverUrl || '', placeholder: 'yourcompany.staffwarden.com', autocapitalize: 'off', spellcheck: 'false' });
+  const go = el('button', { class: 'btn pri wide', type: 'submit' }, 'Continue');
+  const form = el('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = '';
     const v = email.value.trim();
     const username = v && !v.includes('@');
+    if (!v) { err.textContent = 'Type your email or username.'; email.focus(); return; }
     if (username && !typeAddress && !fixedServer) { signin.email = v; signin.typeAddress = true; return loginView(serverUrl, 'Signing in with a username? Type your company’s address too.', fixedServer); }
     if (!username && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { err.textContent = 'That doesn’t look like an email address.'; email.focus(); return; }
-    if (!v) { err.textContent = 'Type your email or username.'; email.focus(); return; }
     signin.email = v;
     if (username && fixedServer) { signin.single = true; return loginView(serverUrl, '', fixedServer); }
     if (typeAddress) { signin.single = true; signin.server = server.value.trim(); return loginView(serverUrl, '', fixedServer); }
@@ -146,634 +175,616 @@ function loginView(serverUrl, message, fixedServer = false) {
     if (r.companies.length === 1) { signin.company = r.companies[0]; return loginView(serverUrl, '', fixedServer); }
     signin.list = r.companies; return loginView(serverUrl, '', fixedServer);
   } },
-  ...(typeAddress ? [el('label', { for: 'srv' }, 'Company address'), server] : []),
-  el('label', { for: 'em' }, typeAddress || fixedServer ? 'Email or username' : 'Work email'), email, err, go,
-  el('div', { class: 'si2-hint' }, line('M5 12.5l4.5 4.5L19 7.5'), el('span', {}, typeAddress ? 'Signing in to the address above.' : 'We find your company from your email.')),
-  el('ul', { class: 'si2-trust', 'aria-label': 'What the app records' }, TRUST.map(([d, t]) => el('li', {}, el('span', { class: 'ti' }, line(d)), el('span', {}, t)))),
-  el('div', { class: 'si2-foot' }, fixedServer ? null : el('p', {}, typeAddress ? 'Find it by email instead? ' : 'Have a company address instead? ', el('button', { type: 'button', class: 'link', onclick: () => { signin.typeAddress = !typeAddress; signin.single = false; loginView(serverUrl, '', fixedServer); } }, typeAddress ? 'Use my email' : 'Type it in'))),
-  credit());
-  root.append(el('div', { class: 'si2' }, hero(false), body));
-  email.focus();
-  enterView();
+  typeAddress ? el('div', { class: 'fld' }, el('label', { for: 'srv' }, 'Company address'), server) : null,
+  el('div', { class: 'fld' }, el('label', { for: 'em' }, typeAddress || fixedServer ? 'Email or username' : 'Work email'), email),
+  err, go);
+  solo(hello(false), form,
+    el('ul', { class: 'assure', 'aria-label': 'What the app records' }, TRUST.map(([i, t]) => el('li', {}, el('span', { class: 'chipi' }, ico(i)), t))),
+    fixedServer ? null : el('div', { class: 'foot', style: 'margin-top:0' }, el('span', {}, typeAddress ? 'Find it by email instead?' : 'Have a company address instead?'),
+      el('button', { type: 'button', class: 'linkbtn', onclick: () => { signin.typeAddress = !typeAddress; signin.single = false; loginView(serverUrl, '', fixedServer); } }, typeAddress ? 'Use my email' : 'Type it in')),
+    credit());
+  (typeAddress && !server.value ? server : email).focus();
 }
 function companyCard(c, onChange) {
   const name = c.name || c.address;
-  return el('div', { class: 'si2-co' }, el('span', { class: 'lg', style: `background:${colorOf(c.slug || c.address)}` }, (name.trim()[0] || '?').toUpperCase()),
-    el('div', { class: 'si2-co-t' }, el('b', {}, name), c.name ? el('span', {}, c.address) : null),
-    onChange ? el('button', { type: 'button', class: 'link', onclick: onChange }, 'Change') : null);
+  return el('div', { class: 'found' }, el('span', { class: 'lg', style: `background:${colorOf(c.slug || c.address)}` }, (name.trim()[0] || '?').toUpperCase()),
+    el('span', { style: 'flex:1;min-width:0' }, el('b', {}, name), c.name ? el('small', {}, c.address) : null),
+    onChange ? el('button', { type: 'button', class: 'btn sm ghost', onclick: onChange }, 'Change') : null);
 }
 function passwordStep(serverUrl, message, fixedServer) {
   const c = signin.company, err = el('div', { class: 'err', role: 'alert' }, message || '');
-  const email = el('input', { id: 'em', class: 'si2-in', type: 'text', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'username', value: signin.email });
-  const pw = el('input', { id: 'pw', class: 'si2-in', type: 'password', autocomplete: 'current-password', placeholder: 'Your password' });
+  const email = el('input', { id: 'em', class: 'inp', type: 'text', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'username', value: signin.email });
+  const pw = el('input', { id: 'pw', class: 'inp', type: 'password', autocomplete: 'current-password', placeholder: 'Your password' });
   const target = c ? c.url : signin.server || serverUrl;
   const change = () => { signin = { email: email.value.trim(), company: null, list: null }; loginView(fixedServer ? '' : serverUrl, '', fixedServer); };
-  const go = el('button', { class: 'block si2-go' }, c && c.name ? `Sign in to ${c.name.split(' ')[0]}` : 'Sign in');
-  const body = el('form', { class: 'si2-body', onsubmit: async (e) => {
+  const go = el('button', { class: 'btn pri wide', type: 'submit' }, c && c.name ? `Sign in to ${c.name}` : 'Sign in');
+  const form = el('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = '';
-    go.disabled = true;
+    go.disabled = true; const label = go.textContent; go.textContent = 'Signing in…';
     const r = await API.login({ serverUrl: target, email: email.value.trim(), password: pw.value });
-    go.disabled = false;
+    go.disabled = false; go.textContent = label;
     if (r.error) { err.textContent = r.error; pw.focus(); } else { signin = { email: '', company: null, list: null }; boot(); }
   } },
   c ? companyCard(c, change) : null,
-  el('label', { for: 'em' }, 'Email or username'), email, el('label', { for: 'pw' }, 'Password'), pw, err, go,
-  el('button', { type: 'button', class: 'link si2-forgot', onclick: () => API.openForgot(target) }, 'Forgot password?'),
-  c ? null : el('button', { type: 'button', class: 'link si2-forgot', onclick: change }, 'Use another email'),
-  el('div', { class: 'si2-foot' }, c ? el('p', {}, `The app remembers ${c.name || 'your company'} on this computer.`) : null, credit()));
-  root.append(el('div', { class: 'si2' }, hero(true), body));
+  el('div', { class: 'fld' }, el('label', { for: 'em' }, 'Email or username'), email),
+  el('div', { class: 'fld' }, el('label', { for: 'pw' }, 'Password'), pw),
+  err, go,
+  el('button', { type: 'button', class: 'btn ghost', style: 'align-self:center', onclick: () => API.openForgot(target) }, 'Forgot your password?'),
+  c ? null : el('button', { type: 'button', class: 'btn ghost', style: 'align-self:center', onclick: change }, 'Use another email'));
+  solo(hello(true), form, el('div', { class: 'foot' }, c ? el('p', {}, `The app remembers ${c.name || 'your company'} on this computer.`) : null, credit()));
   (email.value ? pw : email).focus();
-  enterView();
 }
 function pickStep(serverUrl, fixedServer) {
   const list = signin.list;
-  const body = el('div', { class: 'si2-body' },
-    el('h2', { class: 'si2-h' }, 'Which company?'),
-    el('p', { class: 'muted' }, `${signin.email} is in ${list.length} companies. Each has its own password.`),
-    el('ul', { class: 'si2-cos' }, list.map((c) => el('li', {}, el('button', { type: 'button', onclick: () => { signin.company = c; signin.list = null; loginView(serverUrl, '', fixedServer); } },
-      el('span', { class: 'lg', style: `background:${colorOf(c.slug)}` }, (c.name.trim()[0] || '?').toUpperCase()), el('span', { class: 't' }, el('b', {}, c.name), el('span', {}, c.address)), line('M9 6l6 6-6 6'))))),
-    el('button', { type: 'button', class: 'link si2-forgot', onclick: () => { signin = { email: signin.email, company: null, list: null }; loginView(serverUrl, '', fixedServer); } }, 'Use another email'),
-    el('div', { class: 'si2-foot' }, credit()));
-  root.append(el('div', { class: 'si2' }, hero(true), body));
-  enterView();
+  solo(hello(true),
+    el('div', { class: 'step' }, el('h1', {}, 'Which company?'), el('p', {}, `${signin.email} is in ${list.length} companies. Each has its own password.`)),
+    el('ul', { class: 'card cos' }, list.map((c) => el('li', {}, el('button', { type: 'button', class: 'row', onclick: () => { signin.company = c; signin.list = null; loginView(serverUrl, '', fixedServer); } },
+      el('span', { class: 'lg', style: `background:${colorOf(c.slug)}` }, (c.name.trim()[0] || '?').toUpperCase()), el('span', { class: 'tt' }, el('b', {}, c.name), el('small', {}, c.address)), ico('chev'))))),
+    el('button', { type: 'button', class: 'btn ghost', style: 'align-self:center', onclick: () => { signin = { email: signin.email, company: null, list: null }; loginView(serverUrl, '', fixedServer); } }, 'Use another email'),
+    credit());
+  const first = root.querySelector('.cos button'); if (first) first.focus();
 }
 
-function hiddenApps() {
-  const list = (settings && settings.blackout_apps) || ['WhatsApp'];
-  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
-}
-// Everything that is hidden, in words.
-function hiddenList() {
-  const parts = ['WhatsApp, Telegram, Signal and other messaging apps', 'password managers', 'private and incognito browser windows', 'banking and payment sites', 'social media', 'notification pop-ups'];
-  const extra = ((settings && settings.blackout_apps) || []).filter((a) => a.toLowerCase() !== 'whatsapp');
-  if (extra.length) parts.push(extra.join(', '));
-  return parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
-}
-
-// ---------- welcome wizard ----------
-// Shown before tracking can start (the last step is accepting the policy), and any time from "How it works".
+// ---------- the first-run walkthrough: what is recorded, before the timer can start ----------
+// Shown before tracking can start (the last step is agreeing), and any time from "How it works".
 function wizardSteps(review) {
   const first = me && me.name ? me.name.split(' ')[0] : '';
+  const co = (me && me.account && me.account.name) || 'your company';
   const days = settings && settings.retention_days ? settings.retention_days : 60;
   const idle = settings && settings.idle_limit_min ? settings.idle_limit_min : 10;
   const canDelete = !settings || settings.employees_can_delete_shots !== false;
   const list = [
-    { scene: 'timer', title: first ? `Welcome, ${first}` : 'Welcome', text: 'Staffwarden records your working time, and only while you choose to. Here is exactly what it does, step by step.', points: ['Your time and screenshots go only to your company’s Staffwarden account. They aren’t sold or shared with anyone else.'] },
-    { scene: 'pauses', title: 'You are in control', text: 'Nothing is recorded until you press Start.', points: [
-      'Pause any time and pick why: a short break, lunch, prayer or something personal.',
-      'Every pause is saved with its start and end, so your day adds up.',
-      'If your computer sleeps or restarts during your shift, the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.',
-      'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.',
-      'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks "are you sure?" first.'] },
+    { title: first ? `Welcome, ${first}` : 'Welcome', text: 'Staffwarden records your working time, and only while you choose to. Here is exactly what it does, step by step.', points: [
+      ['shield', `Only for ${co}`, 'Your time and screenshots go only to your company’s Staffwarden account. They aren’t sold or shared with anyone else.'],
+      ['clock', 'Only while the timer runs', 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
+    { title: 'You are in control', text: 'Nothing is recorded until you press Start.', points: [
+      ['cup', 'Breaks are yours', 'Take a break any time and pick why: a short break, lunch, prayer or something personal. Breaks are not counted.'],
+      ['list', 'Every break is saved', 'Each one is kept with its start and end, so your day adds up.'],
+      ['moon', 'If the computer sleeps', 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
+      ['gear', 'Opening and closing', 'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.'],
+      ['check', 'A reminder at the end', 'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks “are you sure?” first.']] },
     shotsN() === 0
-      ? { scene: 'shots', title: 'Screenshots are off for you', text: 'Your manager has turned screenshots off for you. Only your working time, breaks and activity level are tracked.' }
-      : { scene: 'shots', title: 'Screenshots while the timer runs', text: `A screenshot is taken ${everyText()}, at random moments.`, points: [
-        'You get a notification each time.',
-        settings && settings.capture_screens === 'all' ? 'Every screen connected to this computer is included.' : 'Only the screen you are working on (the one with your mouse) is captured, not your other screens.',
-        settings && settings.blur_shots ? 'Screenshots are blurred on this computer before they are sent, so only the outline of your work can be seen.' : null,
-        'While you are paused, idle or stopped, no screenshots are taken. The app shows this clearly.'].filter(Boolean) },
-    { scene: 'blackout', title: 'Private windows are blacked out', text: `Before a screenshot is saved, ${hiddenList()} are painted solid black on this computer. The original never leaves your computer.`, points: [
-      'Only the private window is painted black. The rest of the screen is captured as normal.',
-      'Use Test screenshot any time to see exactly what gets captured.',
-      'Message pop-ups are not windows, so turn off message previews in your notifications.'] },
-    { scene: 'activity', title: 'Activity, never keystrokes', text: 'The app measures how much you use your keyboard and mouse, as a percentage. It never records what you type, so passwords and messages are never captured.', points: [
-      'Which apps or websites you use is not recorded.',
-      `After ${idle} minutes with no keyboard or mouse, your timer keeps running but that time is marked idle, and no screenshots are taken until you are back.`] },
-    { scene: 'pick', title: 'Work on your tasks', text: 'Your work comes as tasks in projects, numbered like MA-12. Pick the task before you press Start, so your time is counted against it.', points: [
-      'Your own tasks are listed first; overdue ones are marked, and the project fills itself in.',
-      settings && settings.task_review_required === false ? 'Starting moves the task to In progress. When you finish, mark it done.' : 'Starting moves the task to In progress. When you finish, press Send for review; a manager or the project lead approves it.',
-      'You get a reminder once a day about tasks that are overdue or due today. The dashboard explains projects in more detail.'] },
-    { scene: review ? 'done' : 'yours', title: review ? 'That is everything' : 'Your data, your view', text: `Your manager sees your time, breaks, attendance and screenshots. ${canDelete ? 'You can see all of your screenshots on the dashboard and delete any of them.' : 'You can see all of your screenshots on the dashboard.'} They are deleted automatically after ${days} days.`, points: [
-      'On the dashboard you can see who opened each of your screenshots, and when.',
-      settings && settings.team_visibility === 'off' ? null : `${settings && settings.team_visibility === 'team' ? 'People in your team' : 'Everyone in the company'} can see whether you are working, on a break, idle or not started, and your hours today. Never your screenshots, activity or why you are on a break.`,
-      'You are told whenever anyone changes your schedule, what is captured, or your time, and by whom. You can explain a late start, idle time or a screenshot, and ask for missing time to be added.',
-      'Only the newest version of this app can start the timer; updating takes about a minute.',
-      'Screenshots waiting to upload are kept encrypted on this computer and deleted once sent.'].filter(Boolean), accept: !review },
-  ].filter(Boolean);
-  if (!review && me && me.policy_updated) list[0].points.unshift('Some details changed since you last agreed. Please read it and agree again.');
+      ? { title: 'Screenshots are off for you', text: 'Your manager has turned screenshots off for you. Only your working time, breaks and activity level are tracked.', points: [] }
+      : { title: 'Screenshots while the timer runs', text: `A screenshot is taken ${everyText()}, at random moments.`, points: [
+        ['check', 'You are told each time', 'A notification appears whenever one is taken.'],
+        ['screen', settings && settings.capture_screens === 'all' ? 'Every screen' : 'Only the screen you are on', settings && settings.capture_screens === 'all' ? 'Every screen connected to this computer is included.' : 'Only the screen with your mouse is captured, not your other screens.'],
+        settings && settings.blur_shots ? ['eye', 'Blurred first', 'Screenshots are blurred on this computer before they are sent, so only the outline of your work can be seen.'] : null,
+        ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
+    { title: 'Private windows are blacked out', text: `Before a screenshot is saved, ${hiddenList()} are painted solid black on this computer. The original never leaves your computer.`, points: [
+      ['lock', 'Only the private window', 'Only that window is painted black. The rest of the screen is captured as normal.'],
+      ['camera', 'See it for yourself', 'Use Test a screenshot in the menu any time to see exactly what gets captured.'],
+      ['warn', 'Message previews', 'Message pop-ups are not windows, so turn off message previews in your notifications.']] },
+    { title: 'Activity, never keystrokes', text: 'The app measures how much you use your keyboard and mouse, as a percentage. It never records what you type, so passwords and messages are never captured.', points: [
+      ['eye', 'Not which apps', 'Which apps or websites you use is not recorded.'],
+      ['moon', `Idle after ${idle} minutes`, `After ${idle} minutes with no keyboard or mouse, your timer keeps running but that time is marked idle, and no screenshots are taken until you are back.`]] },
+    { title: 'Work on your tasks', text: 'Your work comes as tasks in projects. Pick the task before you press Start, so your time counts towards it.', points: [
+      ['list', 'Yours first', 'Your own tasks are listed first; overdue ones are marked, and the project fills itself in.'],
+      ['check', 'When you finish', settings && settings.task_review_required === false ? 'Starting moves the task to In progress. When you finish, mark it done.' : 'Starting moves the task to In progress. When you finish, press Send for review; a manager or the project lead approves it.'],
+      ['clock', 'A daily reminder', 'Once a day you are reminded of tasks that are overdue or due today.']] },
+    { title: review ? 'That is everything' : 'Your data, your view', text: `Your manager sees your time, breaks, attendance and screenshots. ${canDelete ? 'You can see all of your screenshots on the website and delete any of them.' : 'You can see all of your screenshots on the website.'} They are deleted automatically after ${days} days.`, points: [
+      ['eye', 'Who looked', 'On the website you can see who opened each of your screenshots, and when.'],
+      settings && settings.team_visibility === 'off' ? null : ['user', 'What colleagues see', `${settings && settings.team_visibility === 'team' ? 'People in your team' : 'Everyone in the company'} can see whether you are working, on a break, idle or not started, and your hours today. Never your screenshots, activity or why you are on a break.`],
+      ['help', 'You are told about changes', 'You are told whenever anyone changes your schedule, what is captured, or your time, and by whom. You can explain a late start, idle time or a screenshot, and ask for missing time to be added.'],
+      ['down', 'Keep the app up to date', 'Only the newest version of this app can start the timer; updating takes about a minute.'],
+      ['lock', 'Kept safe while waiting', 'Screenshots waiting to upload are kept encrypted on this computer and deleted once sent.']].filter(Boolean), accept: !review },
+  ];
+  if (!review && me && me.policy_updated) list[0].points.unshift(['warn', 'Some details changed', 'Some details changed since you last agreed. Please read it and agree again.']);
   return list;
 }
-
+function topBar(menu = true) {
+  return el('header', { class: 'top' }, owl(), el('span', { class: 'wm' }, 'Staffwarden'),
+    el('span', { class: 'co', title: (me && me.account && me.account.name) || '' }, (me && me.account && me.account.name) || ''), el('span', { class: 'sp' }),
+    menu ? el('button', { class: 'ib', id: 'menubtn', 'aria-label': 'Menu', title: 'Menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('menu', e.currentTarget) }, ico('more')) : null);
+}
+function factsCard(points) {
+  return points.length ? el('div', { class: 'card facts' }, points.map(([i, b, t]) => el('div', { class: 'fact' }, el('span', { class: 'chipi' }, ico(i)), el('div', {}, el('b', { style: 'display:block;color:var(--ink);font-size:14px' }, b), el('span', {}, t))))) : null;
+}
 function policyView(review = false) {
-  clear(); bodyKey = null; permKey = null;
+  clear(); bodyKey = null; permKey = null; overlay = 'none';
   const steps = wizardSteps(review);
   let i = 0;
-  const box = el('div', { class: 'wz wz-in', role: 'dialog', 'aria-labelledby': 'wz-t' });
-  root.append(box);
-  const err = el('div', { class: 'err', role: 'alert' });
-
-  const render = (dir) => {
-    const st = steps[i], last = i === steps.length - 1, anim = dir ? (dir > 0 ? ' fwd' : ' back') : '';
+  const w = el('div', { class: 'win' }, topBar(false));
+  const box = el('div', { class: 'solo', role: 'dialog', 'aria-labelledby': 'wz-t' });
+  w.append(box); root.append(w);
+  const render = () => {
+    const st = steps[i], last = i === steps.length - 1;
     clear(box);
-    const art = el('div', { class: 'wz-art' + anim, 'aria-hidden': 'true' });
-    art.innerHTML = window.AmpScenes[st.scene](); // static markup from scenes.js
-    const body = el('div', { class: 'wz-body' + anim },
-      el('div', { class: 'wz-step' }, `${i + 1} of ${steps.length}`),
-      el('h2', { id: 'wz-t' }, st.title),
-      el('p', {}, st.text),
-      st.points ? el('ul', { class: 'wz-points' }, st.points.map((p) => el('li', {}, p))) : null);
+    const err = el('div', { class: 'err', role: 'alert' });
     let next;
+    const kids = [];
     if (last && st.accept) {
       const cb = el('input', { type: 'checkbox', id: 'wz-ok' });
-      next = el('button', { id: 'wz-accept', disabled: true, onclick: async () => {
+      next = el('button', { class: 'btn pri', id: 'wz-accept', disabled: true, onclick: async () => {
         next.disabled = true; next.textContent = 'Saving…'; err.textContent = '';
         const r = await API.acceptPolicy();
-        if (r.error) { err.textContent = r.error; next.disabled = false; next.textContent = 'Accept'; } else boot();
-      } }, 'Accept');
+        if (r.error) { err.textContent = r.error; next.disabled = false; next.textContent = 'Agree and continue'; } else boot();
+      } }, 'Agree and continue');
       cb.addEventListener('change', () => { next.disabled = !cb.checked; });
-      body.append(el('label', { class: 'wz-check', for: 'wz-ok' }, cb, el('span', {}, 'I have read how tracking works and I agree to it.')), err);
-    } else {
-      next = el('button', { id: 'wz-next', onclick: () => (last ? boot() : go(1)) }, last ? 'Back to the timer' : 'Next');
-    }
+      kids.push(el('label', { class: 'check', for: 'wz-ok' }, cb, el('span', {}, 'I have read how tracking works and I agree to it.')), err);
+    } else next = el('button', { class: 'btn pri', id: 'wz-next', onclick: () => (last ? boot() : go(1)) }, last ? 'Back to the timer' : 'Next');
     const back = i === 0
-      ? (review ? el('button', { class: 'wz-skip', onclick: () => boot() }, 'Close') : el('button', { class: 'wz-skip', onclick: async () => { await API.logout(); boot(); } }, 'Sign out'))
-      : el('button', { class: 'ghost', onclick: () => go(-1) }, 'Back');
-    box.append(art, body,
-      el('div', { class: 'wz-foot' },
-        el('div', { class: 'wz-dots', 'aria-hidden': 'true' }, steps.map((_, k) => el('i', { class: k === i ? 'on' : k < i ? 'done' : '' }))),
-        el('div', { class: 'wz-btns' }, back, next)));
-    (next.disabled ? body.querySelector('input') : next).focus({ preventScroll: true });
+      ? (review ? el('button', { class: 'btn ghost', onclick: () => boot() }, 'Close') : el('button', { class: 'btn ghost', onclick: async () => { await API.logout(); boot(); } }, 'Sign out'))
+      : el('button', { class: 'btn sec', onclick: () => go(-1) }, 'Back');
+    const progress = el('div', { class: 'prog', style: `grid-template-columns:repeat(${steps.length},minmax(0,1fr))`, 'aria-hidden': 'true' }, steps.map((_, k) => el('i', { class: k <= i ? 'on' : '' })));
+    box.append(
+      el('div', { class: 'stack', style: 'gap:12px' }, progress, el('span', { class: 'lbl' }, `${review ? 'How it works' : 'Before you start'} · ${i + 1} of ${steps.length}`)),
+      enter(el('div', { class: 'step stack', style: 'gap:16px' }, el('div', {}, el('h1', { id: 'wz-t' }, st.title), el('p', {}, st.text)), factsCard(st.points), ...kids)),
+      el('div', { class: 'nav2' }, i === 0 ? back : null, el('span', { class: 'sp' }), i === 0 ? null : back, next));
+    (next.disabled ? box.querySelector('input') : next).focus({ preventScroll: true });
   };
-  const go = (d) => { const n = i + d; if (n < 0 || n >= steps.length) return; i = n; render(d); };
+  const go = (d) => { const n = i + d; if (n < 0 || n >= steps.length) return; i = n; render(); };
   box.addEventListener('keydown', (e) => {
     if (e.target.closest('input')) return;
     if (e.key === 'ArrowRight' && i < steps.length - 1) go(1);
     if (e.key === 'ArrowLeft') go(-1);
   });
-  render(0);
+  render();
 }
-
-// ---------- ribbon (the day at a glance) ----------
-function ribbon(sum) {
-  const segs = sum.segments || [];
-  const box = el('div', { class: 'ribbon', role: 'img', 'aria-label': 'Your day: working, breaks and idle time' });
-  if (!segs.length) return { box, axis: el('div', { class: 'axis' }) };
-  const a = Date.parse(segs[0].s), b = Math.max(Date.parse(segs[segs.length - 1].e), a + 60000);
-  const span = b - a;
-  for (const g of segs) {
-    const i = el('i', { class: g.t });
-    i.style.left = ((Date.parse(g.s) - a) / span) * 100 + '%';
-    i.style.width = Math.max(0.6, ((Date.parse(g.e) - Date.parse(g.s)) / span) * 100) + '%';
-    box.append(i);
-  }
-  return { box, axis: el('div', { class: 'axis' }, el('span', {}, tod(segs[0].s)), el('span', {}, tod(segs[segs.length - 1].e))) };
-}
-
-// ---------- main ----------
-// The timer screen: a deep navy "helm" card with the shift dial (the one bold element), the task, and the
-// controls; then today's numbers, what is captured, and the app's own settings. The card is built once per
-// screen; only its dynamic part is rebuilt when the state changes, so the dial animates smoothly.
-let dial = null, picking = false, pickProj = 'all', pickQuery = '', confirming = false, asking = false, leavingPicker = false;
-const ICON = {
-  cup: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3.5v2M11 3.5v2"/>',
-  dinner: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10"/><path d="M17 21V3c-2.2 1.2-3 3.6-3 7v3h3"/>',
-  stop: '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
-  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
-  swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
-  x: '<path d="M6 6l12 12M18 6L6 18"/>',
-  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
-  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
-  tablet: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/>',
-  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
-  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
-  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  rocket: '<path d="M12 3c3.5 2 5 5.5 5 9l-2 3H9l-2-3c0-3.5 1.5-7 5-9z"/><circle cx="12" cy="10" r="1.8"/><path d="M9 15l-2.5 3.5L9 18M15 15l2.5 3.5L15 18"/>',
-  power: '<path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/>'
-};
-const ico = (name, size = 17) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICON[name]; return s; };
-const AV = ['#B45309', '#6B55D6', '#127A57', '#7A5AF8', '#C2410C', '#0F766E', '#9D174D'];
-const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-const avColor = (id) => AV[Math.abs(Number(id) || 0) % AV.length];
-const shiftLeft = (st) => {
-  const sh = st.shift; if (!sh) return '';
-  const now = Date.now();
-  if (now < sh.startMs) return `starts in ${dur((sh.startMs - now) / 1000)}`;
-  if (now < sh.endMs) return `${dur((sh.endMs - now) / 1000)} left`;
-  return 'shift over';
-};
-
-function mainView(st) {
-  clear();
-  permKey = null; bodyKey = null; picking = false; confirming = false; asking = false;
-  const hero = el('section', { class: 'hero', id: 'hero' },
-    el('div', { class: 'glow', 'aria-hidden': 'true' }),
-    el('div', { class: 'who' },
-      el('span', { class: 'av', style: `background:${avColor(me && me.id)}` }, initials(me && me.name)),
-      el('div', { class: 'who-t' }, el('b', {}, me ? me.name : ''), el('span', { id: 'shiftline' })),
-      el('span', { class: 'chip', id: 'chip' }, el('i'), el('span', { id: 'chiptext' }))),
-    el('div', { class: 'dialwrap', id: 'dialwrap' },
-      el('div', { class: 'center' },
-        el('span', { class: 'cap' }, 'Worked today'),
-        el('span', { class: 'digits num', id: 'digits', 'aria-live': 'off' }),
-        el('span', { class: 'cap num', id: 'session' }))),
-    el('div', { class: 'legend' },
-      el('span', {}, el('i', { class: 'w' }), 'Working'), el('span', {}, el('i', { class: 'b' }), 'Break'),
-      el('span', { id: 'schedleg' }, el('i', { class: 's' }), el('span', { id: 'schedtext' }, 'Scheduled break'))),
-    el('div', { id: 'dyn', class: 'dyn' }));
-  root.append(
-    el('div', { class: 'topbar' }, brand(),
-      el('div', { class: 'toplinks' },
-        el('button', { class: 'link', id: 'howto', onclick: () => policyView(true) }, 'How it works'),
-        el('button', { class: 'link', id: 'signout', onclick: async () => { const r = await API.logout(); if (r.error) toast(r.error); else boot(); } }, 'Sign out'))),
-    // the company's account is paused (trial over, not paid, closed): said plainly, before Start
-    me && me.account && me.account.paused ? el('div', { class: 'notice paused-note', role: 'status' }, el('b', {}, me.account.status === 'closed' ? 'This company’s account is closed.' : 'Tracking is paused.'),
-      el('span', {}, me.account.billing ? ' Choose a plan on the website to start tracking again. Nothing is lost.' : ' The company’s Staffwarden account needs attention, and the owner already knows. Your hours, payslips and time off are all still on the website.')) : '',
-    el('div', { id: 'notice' }),
-    el('div', { id: 'perm' }),
-    el('div', { id: 'body', class: 'stack' },
-      hero,
-      el('div', { class: 'stats' },
-        el('div', { class: 'stat' }, el('span', {}, 'Breaks'), el('b', { class: 'num', id: 't-break' }), el('small', { id: 't-break-l' })),
-        el('div', { class: 'stat' }, el('span', {}, 'Screenshots'), el('b', { class: 'num', id: 't-shots' }), el('small', {}, 'You can delete yours')),
-        el('div', { class: 'stat' }, el('span', {}, 'Activity'), el('b', { class: 'num', id: 't-act' }), el('small', { id: 't-act-l' }, 'Keyboard, mouse'))),
-      el('div', { class: 'privacy' }, el('span', { class: 'ok' }, ico('shield', 18)), el('span', { id: 'privtext' })),
-      el('div', { class: 'tools2' },
-        el('button', { class: 'tool', id: 'test', onclick: testCapture }, ico('camera', 16), 'Test screenshot'),
-        el('button', { class: 'tool', onclick: () => showSummary() }, ico('chart', 16), 'Full breakdown')),
-      el('span', { class: 'muted queued', id: 'queued' }),
-      el('div', { id: 'preview', class: 'preview' }),
-      el('div', { class: 'prefs' }, startupToggle(), boostPrefsBox())),
-    credit());
-  dial = window.WhDial.create(document.getElementById('dialwrap'), { size: 264, stroke: 13 });
-  document.getElementById('dialwrap').prepend(dial.svg);
-  update(st);
-  enterView();
-}
-
-// Whether Staffwarden opens when the computer starts: the person's choice, on their own computer.
-function startupToggle() {
-  const box = el('input', { type: 'checkbox', id: 'atlogin' });
-  API.prefs().then((p) => { if (p && !p.error) box.checked = !!p.openAtLogin; });
-  box.addEventListener('change', async () => { const r = await API.setOpenAtLogin(box.checked); if (r && !r.error) box.checked = !!r.openAtLogin; });
-  box.setAttribute('role', 'switch');
-  return el('label', { class: 'startup pref', for: 'atlogin' }, el('span', { class: 'pi' }, ico('power', 16)), el('span', { class: 'pt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, 'So the timer is ready when your shift begins')), box);
-}
-API.onPrefs((p) => { const b = document.getElementById('atlogin'); if (b && p) b.checked = !!p.openAtLogin; });
-
-// How the owner's boosts arrive on this person's screen: his clip popping up in a corner, or a plain
-// notification (for anyone who shares their screen a lot). Saved on the server, so it follows them.
-function boostPrefsBox() {
-  const pop = el('select', { id: 'bp-pop', 'aria-label': 'How boosts arrive' },
-    el('option', { value: 'clip' }, 'Pop up in the corner'), el('option', { value: 'note' }, 'Notification only'));
-  const corner = el('select', { id: 'bp-corner', 'aria-label': 'Which corner' },
-    el('option', { value: 'right' }, 'Bottom right'), el('option', { value: 'left' }, 'Bottom left'));
-  const set = (p) => { if (p && !p.error) { pop.value = p.popup; corner.value = p.corner; corner.disabled = p.popup === 'note'; } };
-  API.boostPrefs().then(set);
-  pop.addEventListener('change', async () => set(await API.setBoostPrefs({ popup: pop.value })));
-  corner.addEventListener('change', async () => set(await API.setBoostPrefs({ corner: corner.value })));
-  return el('div', { class: 'boostprefs pref' }, el('span', { class: 'pi' }, ico('rocket', 16)), el('span', { class: 'pt' }, el('b', {}, 'Boosts'), el('small', {}, 'How the owner’s cheer reaches you')), el('span', { class: 'sel' }, pop, corner));
-}
-
-// ---------- the task ----------
-function taskInfo(st) {
-  const id = st.active ? (st.taskId ? String(st.taskId) : '') : selectedTask;
-  if (!id) return null;
-  const t = myTasks.find((x) => String(x.id) === id);
-  if (t) return { id, key: t.key, title: t.title, project: t.project || '', due: t.status === 'in_review' ? 'In review' : dueText(t), late: !!t.overdue, mine: t };
-  for (const p of projects) { const pt = (p.tasks || []).find((x) => String(x.id) === id); if (pt) return { id, key: pt.key, title: pt.name, project: p.name, due: '' }; }
-  return { id, key: null, title: 'Current task', project: '', due: '' };
-}
-function pickList() {
-  const rows = [], seen = new Set();
-  for (const t of myTasks) {
-    if (t.status === 'in_review' || t.status === 'done') continue;
-    seen.add(t.id);
-    rows.push({ id: String(t.id), key: t.key, title: t.title, project: t.project || 'No project', pid: t.project_id ? String(t.project_id) : '', due: dueText(t), late: !!t.overdue || !!t.due_today, mine: true });
-  }
-  for (const p of projects) for (const t of p.tasks || []) {
-    if (t.done || t.status === 'in_review' || seen.has(t.id)) continue;
-    rows.push({ id: String(t.id), key: t.key, title: t.name, project: p.name, pid: String(p.id), due: '', mine: false });
-  }
-  const q = pickQuery.trim().toLowerCase();
-  return rows.filter((r) => (pickProj === 'all' || r.pid === pickProj) && (!q || `${r.key || ''} ${r.title} ${r.project}`.toLowerCase().includes(q)));
-}
-function closePicker(after) {
-  if (leavingPicker) return;
-  const box = document.getElementById('picker');
-  const done = () => { leavingPicker = false; picking = false; pickQuery = ''; bodyKey = null; if (after) after(); if (lastStatus) update(lastStatus); };
-  if (!box || reducedMotion()) return done();
-  leavingPicker = true; box.classList.add('out'); setTimeout(done, 220);
-}
-async function choose(row) {
-  const st = lastStatus || {};
-  if (st.running && String(st.taskId || '') !== (row ? row.id : '')) {
-    // switching while the timer runs: this session ends and a new one starts on the new task
-    closePicker(async () => {
-      const a = await API.stop(); if (a && a.error) { toast(a.error); return; }
-      const b = await API.start(row && row.pid ? Number(row.pid) : null, row ? Number(row.id) : null);
-      if (b && b.error) { if (b.code) startFailed(b, null); else toast(b.error); } else toast(row ? `Now working on ${row.title}.` : 'Now working without a task.');
-      loadTasks().then(() => { bodyKey = null; if (lastStatus) update(lastStatus); });
-    });
-    return;
-  }
-  selectedTask = row ? row.id : ''; selectedProject = row ? row.pid : '';
-  closePicker();
-}
-function picker(st) {
-  const list = el('div', { class: 'plist', role: 'listbox', 'aria-label': 'Tasks' });
-  const fill = () => {
-    clear(list);
-    const rows = pickList();
-    if (!rows.length) { list.append(el('div', { class: 'pempty' }, pickQuery ? 'No task matches that.' : 'No open tasks here. Managers add tasks on the Staffwarden website; new ones show up here by themselves.')); return; }
-    const cur = st.active ? String(st.taskId || '') : selectedTask;
-    for (const r of rows) {
-      list.append(el('button', { class: 'prow' + (r.id === cur ? ' sel' : ''), role: 'option', 'aria-selected': r.id === cur ? 'true' : 'false', onclick: () => choose(r) },
-        el('span', { class: 'pdot', style: `background:${avColor(r.pid || 0)}` }),
-        el('span', { class: 'pt' }, el('b', {}, r.title), el('span', {}, [r.key, r.project].filter(Boolean).join(' · '))),
-        r.due ? el('span', { class: 'pdue' + (r.late ? ' late' : '') }, r.due) : null));
-    }
-  };
-  const search = el('input', { type: 'search', placeholder: 'Find a task or project', 'aria-label': 'Find a task', value: pickQuery, oninput: (e) => { pickQuery = e.target.value; fill(); } });
-  const chips = el('div', { class: 'pchips' });
-  const chipsFill = () => {
-    clear(chips);
-    const used = projects.filter((p) => (p.tasks || []).some((t) => !t.done) || myTasks.some((t) => t.project_id === p.id));
-    for (const p of [{ id: 'all', name: 'All projects' }, ...used]) {
-      const id = String(p.id);
-      chips.append(el('button', { class: 'pchip' + (pickProj === id ? ' on' : ''), onclick: () => { pickProj = id; chipsFill(); fill(); } },
-        id === 'all' ? null : el('i', { style: `background:${avColor(p.id)}` }), p.name));
-    }
-  };
-  chipsFill(); fill();
-  setTimeout(() => search.focus({ preventScroll: true }), 50);
-  return el('div', { class: 'picker in', id: 'picker' },
-    el('div', { class: 'phead' }, el('b', {}, 'What are you working on?'), el('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => closePicker() }, ico('x', 14))),
-    el('label', { class: 'psearch' }, ico('search', 15), search),
-    chips, list,
-    el('div', { class: 'pfoot' },
-      el('button', { class: 'link brass', onclick: () => choose(null) }, 'Work without a task'),
-      el('span', {}, el('i', { class: 'live' }), 'New tasks appear here by themselves')),
-    st.running ? el('span', { class: 'pnote' }, 'Switching task starts a new session; your time so far stays on the old one.') : null);
-}
-
-// ---------- the dynamic part of the card ----------
-function buildBody(st) {
-  const dyn = document.getElementById('dyn');
-  if (!dyn) return;
-  clear(dyn);
-  const err = el('div', { class: 'err', role: 'alert', id: 'err' });
-  const allowed = st.screenPermission === 'granted';
-  if (st.active) { selectedTask = st.taskId ? String(st.taskId) : ''; selectedProject = st.projectId ? String(st.projectId) : ''; }
-
-  // the task: a card that opens the picker (not while on a break)
-  if (picking) dyn.append(picker(st));
-  else {
-    const t = taskInfo(st);
-    const canPick = !st.paused;
-    const finish = t && t.mine && st.active && t.mine.status !== 'in_review'
-      ? el('button', { class: 'mini', onclick: async (e) => {
-        e.stopPropagation(); const done = isPersonal(t.mine) || !reviewOn();
-        const r = await API.setTaskStatus(t.mine.id, done ? 'done' : 'in_review');
-        if (r.error) { toast(r.error); return; }
-        await loadTasks(); bodyKey = null; update(lastStatus || st);
-        toast(done ? 'Task marked done.' : 'Sent for review. Your manager will approve it or send it back.');
-      } }, isPersonal(t.mine) || !reviewOn() ? 'Mark done' : 'Send for review') : null;
-    dyn.append(el('div', { class: 'taskcard in' },
-      el('button', { class: 'taskbtn', disabled: !canPick, title: canPick ? '' : 'Resume first to change the task', onclick: () => { picking = true; asking = false; confirming = false; bodyKey = null; update(lastStatus || st); } },
-        el('span', { class: 'tkey' }, t && t.key ? t.key : 'No task'),
-        el('span', { class: 'tt' }, el('b', {}, t ? t.title : 'Pick what you are working on'),
-          el('span', { class: t && t.late ? 'late' : '' }, t ? [t.project, t.due].filter(Boolean).join(' · ') || 'No project' : 'So your time counts towards it')),
-        canPick ? el('span', { class: 'chg' }, ico('swap', 15), 'Change') : null),
-      finish));
-  }
-
-  // what is happening now
-  if (st.paused) {
-    const r = st.pause ? st.pause.reason : '';
-    dyn.append(el('div', { class: 'note brk in', role: 'status' }, ico(r === 'dinner' || r === 'lunch' ? 'dinner' : 'cup', 18),
-      el('span', { id: 'pausewhy' }), el('b', { class: 'num breathe', id: 'pausefor' })));
-  } else if (st.running && st.idle) {
-    dyn.append(el('div', { class: 'note idle in', role: 'status' }, el('span', {}, 'You seem to be away. Your timer is still running; this time is marked idle and no screenshots are taken until you are back.')));
-  } else if (!st.active) {
-    dyn.append(el('div', { class: 'note soft in' }, el('span', {}, 'Nothing is tracked until you press Start.')));
-  }
-  if (st.active && st.shiftOver) dyn.append(el('div', { class: 'note late in', role: 'status' }, el('span', {}, `Your shift ended at ${st.shiftEnd}. If you're done for the day, stop your timer before you shut down.`)));
-  if (st.otherDevice) dyn.append(el('div', { class: 'note soft in' }, ico('tablet', 18), el('span', {}, 'Set up for working on another device, like an iPad: while your timer is on this computer stays awake and keyboard and mouse activity is not measured. Keep the lid open.')));
-
-  // the buttons
-  const btn = (label, cls, icon, onclick, id) => el('button', { class: 'hb ' + cls, id, onclick }, icon ? ico(icon, 17) : null, label);
-  if (confirming && st.active) {
-    dyn.append(el('div', { class: 'sheet in', role: 'alertdialog', 'aria-labelledby': 'cf-t' },
-      el('div', {}, el('b', { id: 'cf-t' }, 'Stop for today?'), el('span', {}, st.paused ? 'You are on a break. Stopping ends your session; you can start again any time.' : 'Your time so far is saved. Screenshots and activity stop.')),
-      el('div', { class: 'acts' },
-        btn('Keep working', 'ghost', null, () => { confirming = false; bodyKey = null; update(lastStatus || st); }, 'keep'),
-        btn('Stop', 'solid-danger', null, async (e) => {
-          e.currentTarget.disabled = true; e.currentTarget.textContent = 'Stopping…';
-          const r = await API.stop(); confirming = false;
-          if (r.error) { toast(r.error); bodyKey = null; update(lastStatus || st); return; }
-          showSummary(r.summary, true);
-        }, 'confirm-stop'))));
-  } else if (asking && st.running) {
-    const reasons = (settings && settings.pause_reasons) || REASONS;
-    dyn.append(el('div', { class: 'sheet in' },
-      el('b', {}, 'What is the break for?'),
-      el('div', { class: 'reasons' }, reasons.map((r, i) => el('button', { class: 'rchip', style: `animation-delay:${i * 40}ms`, onclick: async () => {
-        asking = false; err.textContent = '';
-        const x = await API.pause(r.id); if (x.error) err.textContent = x.error;
-      } }, r.label))),
-      el('button', { class: 'link brass', onclick: () => { asking = false; bodyKey = null; update(lastStatus || st); } }, 'Keep working')));
-  } else if (!picking) {
-    const acts = el('div', { class: 'acts in' });
-    if (!st.active) {
-      acts.append(btn('Start working', 'go', 'play', async () => {
-        err.textContent = '';
-        const r = await API.start(selectedProject ? Number(selectedProject) : null, selectedTask ? Number(selectedTask) : null);
-        if (r.error) startFailed(r, err); else if (selectedTask) loadTasks().then(() => { bodyKey = null; if (lastStatus) update(lastStatus); });
-      }, 'start'));
-      if (!allowed) acts.querySelector('#start').title = 'Allow screen recording first';
-    } else if (st.running) {
-      acts.append(btn('Take a break', 'ghost', 'cup', () => { asking = true; bodyKey = null; update(lastStatus || st); }, 'pause'),
-        btn('Stop', 'danger', 'stop', () => confirmStop(), 'stop'));
-    } else {
-      acts.append(btn('Back to work', 'go', 'play', async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; }, 'resume'),
-        btn('Stop', 'danger', 'stop', () => confirmStop(), 'stop'));
-    }
-    dyn.append(acts);
-  }
-  dyn.append(err);
-}
-
-// "Are you sure?" before the timer stops, right in the card.
-function confirmStop() {
-  if (!lastStatus || !lastStatus.active) return;
-  picking = false; asking = false; confirming = true; bodyKey = null; update(lastStatus);
-}
-
-// The day's record: shown right after stopping, or any time from "See the full breakdown".
-async function showSummary(sum, justStopped = false) {
-  if (!sum) { sum = await API.summary(); if (sum.error) { toast(sum.error); return; } }
-  clear(); bodyKey = null; permKey = null;
-  const r = ribbon(sum);
-  const breaks = (sum.breaks || []);
-  root.append(
-    el('div', { class: 'row' }, el('div', {}, el('h1', {}, justStopped ? 'Timer stopped' : 'Today\'s summary'), el('div', { class: 'muted' }, dayLabel(sum.day)))),
-    justStopped ? el('div', { class: 'notice' }, el('span', {}, 'Your time for today has been saved. Here is how the day went.')) : '',
-    el('div', { class: 'tiles' },
-      el('div', { class: 'tile w' }, el('b', { class: 'num' }, dur(sum.worked_secs)), el('span', {}, 'Worked')),
-      el('div', { class: 'tile b' }, el('b', { class: 'num' }, dur(sum.break_secs)), el('span', {}, `On breaks${sum.break_count ? ` (${sum.break_count})` : ''}`)),
-      el('div', { class: 'tile' }, el('b', { class: 'num' }, dur(sum.idle_secs)), el('span', {}, 'Idle (still counted)')),
-      el('div', { class: 'tile' }, el('b', { class: 'num' }, sum.activity_pct == null ? '—' : sum.activity_pct + '%'), el('span', {}, 'Activity'))),
-    el('div', { class: 'card' },
-      el('div', { class: 'row' }, el('h2', {}, 'Your day'), el('span', { class: 'muted num' }, sum.first_start ? `${tod(sum.first_start)} to ${sum.last_end ? tod(sum.last_end) : 'now'}` : 'No time yet')),
-      r.box, r.axis,
-      el('div', { class: 'legend' }, el('span', { class: 'w' }, el('i'), 'Working'), el('span', { class: 'b' }, el('i'), 'Break'), el('span', { class: 'i' }, el('i'), 'Idle')),
-      el('div', { class: 'muted' }, `${sum.shots} screenshot${sum.shots === 1 ? '' : 's'} · ${sum.sessions} session${sum.sessions === 1 ? '' : 's'}`)),
-    el('div', { class: 'card' },
-      el('h2', {}, breaks.length ? `Breaks and pauses (${breaks.length})` : 'Breaks and pauses'),
-      breaks.length
-        ? el('ul', { class: 'blist' }, breaks.map((b) => el('li', {},
-          el('span', { class: 'what' }, b.type === 'away' ? 'Idle: computer asleep or off' : reasonLabel(b.reason),
-            b.type === 'idle' ? el('span', { class: 'pill i' }, b.counted ? 'Timer kept running' : 'Paused itself') : b.type === 'away' ? el('span', { class: 'pill i' }, b.counted ? 'Counted as work' : 'Not counted') : null),
-          el('span', { class: 'when' }, `${tod(b.started_at)} to ${b.ended_at ? tod(b.ended_at) : 'now'}`),
-          el('span', { class: 'len' }, dur(b.secs)))))
-        : el('div', { class: 'empty' }, 'You did not pause today.')),
-    el('button', { class: 'block', id: 'done', onclick: () => boot() }, justStopped ? 'Done' : 'Back to the timer'));
-  document.getElementById('done').focus();
-  enterView();
-}
-
-async function testCapture() {
-  const box = document.getElementById('preview');
-  const b = document.getElementById('test');
-  clear(box);
-  b.disabled = true; b.textContent = 'Capturing…';
-  const r = await API.testCapture();
-  b.disabled = false; b.textContent = 'Test screenshot';
-  if (r.error) { box.append(el('div', { class: 'err' }, r.error)); return; }
-  box.append(
-    el('img', { src: r.image, alt: 'Preview of what a screenshot looks like' }),
-    el('div', { class: 'muted' }, `This is exactly what gets captured (${r.screens} screen${r.screens === 1 ? '' : 's'}). Nothing was saved or uploaded.${r.full ? ' A private window is open on a screen the app could not place, so that screen is hidden.' : r.masked ? ' Black areas are private windows that are hidden.' : ''}`),
-    el('button', { class: 'link', onclick: () => clear(box) }, 'Hide preview'));
-}
-
-// The permission card is rebuilt only when the status changes, never on the 1-second refresh,
-// otherwise a button could be replaced between mouse-down and mouse-up and the click would be lost.
-function renderPerm(st) {
-  const box = document.getElementById('perm');
-  if (!box) return;
-  const key = `${st.screenPermission}|${st.devMode}`;
-  if (key === permKey) return;
-  permKey = key;
-  clear(box);
-  if (st.screenPermission === 'granted') return;
-  const appName = st.devMode ? 'Electron — and, if you started this from a terminal, that terminal app (Terminal, iTerm, VS Code)' : 'Staffwarden';
-  const settingsBtn = el('button', { class: 'ghost small', onclick: () => API.openPermissionSettings() }, 'Open System Settings');
-  const relaunchBtn = el('button', { class: 'small', onclick: () => API.relaunch() }, 'I turned it on: relaunch');
-  if (st.screenPermission === 'not-determined') {
-    box.append(el('div', { class: 'perm' },
-      el('strong', {}, 'Screen recording permission needed'),
-      el('span', {}, 'macOS has not been asked yet. Press the button, then choose Allow in the system dialog.'),
-      el('div', { class: 'btns' }, el('button', { class: 'small', onclick: () => API.requestPermission() }, 'Allow screen recording'), settingsBtn)));
-  } else {
-    box.append(el('div', { class: 'perm' },
-      el('strong', {}, 'Screen recording is turned off'),
-      el('ol', {},
-        el('li', {}, 'Open System Settings → Privacy & Security → Screen & System Audio Recording.'),
-        el('li', {}, `Switch on: ${appName}.`),
-        el('li', {}, 'Come back here and press relaunch (macOS only applies the change after a restart).')),
-      el('div', { class: 'btns' }, settingsBtn, relaunchBtn)));
-  }
-}
-
-function update(st) {
-  lastStatus = st;
-  const q = (id) => document.getElementById(id);
-  if (!q('body') || !q('dyn')) return;
-  if (!st.active) confirming = false;
-  if (!st.running) asking = false;
-  const key = `${st.mode}|${st.screenPermission}|${st.idle ? 1 : 0}|${st.shiftOver && st.active ? 1 : 0}|${st.taskId || ''}|${st.otherDevice ? 1 : 0}|${picking ? 1 : 0}|${confirming ? 1 : 0}|${asking ? 1 : 0}|${selectedTask}|${st.pause ? st.pause.reason : ''}`;
-  if (key !== bodyKey) { bodyKey = key; buildBody(st); }
-
-  const hero = q('hero');
-  hero.dataset.mode = st.running ? (st.idle ? 'idle' : 'run') : st.paused ? 'brk' : 'off';
-  if (dial) dial.update(st);
-  q('digits').textContent = hms(st.todayWorkedSecs);
-  q('session').textContent = st.active ? `This session ${hms(st.sessionSecs)}` : 'Not tracking';
-  const sh = st.shift;
-  q('shiftline').textContent = sh ? `Shift ${sh.startText} – ${sh.endText} · ${shiftLeft(st)}` : (me && me.title) || '';
-  q('schedleg').hidden = !(sh && sh.breakText);
-  if (sh && sh.breakText) q('schedtext').textContent = `Break ${sh.breakText}`;
-  q('chip').className = 'chip' + (st.running ? (st.idle ? ' idle' : ' on') : st.paused ? ' paused' : '');
-  q('chiptext').textContent = st.running ? (st.idle ? 'Idle' : 'Tracking') : st.paused ? 'On a break' : 'Not tracking';
-  if (st.paused && st.pause && q('pausewhy')) {
-    q('pausewhy').textContent = `${st.pause.auto ? 'Paused itself · ' : ''}${reasonLabel(st.pause.reason)} · not counted, no screenshots`;
-    q('pausefor').textContent = hms(st.pause.secs);
-  }
-  const startBtn = q('start');
-  if (startBtn) startBtn.disabled = st.screenPermission !== 'granted';
-  const tb = q('test'); if (tb && tb.textContent === 'Test screenshot') tb.disabled = st.screenPermission !== 'granted';
-  q('t-break').textContent = dur(st.todayBreakSecs);
-  q('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
-  q('t-shots').textContent = String(st.todayShots);
-  q('t-act').textContent = st.running && st.activityPct != null ? st.activityPct + '%' : '–';
-  q('t-act-l').textContent = st.otherDevice ? 'Not measured' : 'Keyboard, mouse';
-  q('privtext').textContent = shotsN() === 0
-    ? 'Screenshots are off for you. Only your time and activity are tracked, and only while you work.'
-    : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out on your computer before anything is sent.`;
-  q('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : (st.queued ? `${st.queued} waiting to upload` : '');
-  q('signout').disabled = st.active;
-
-  const notice = q('notice');
-  if (st.recovered && !notice.firstChild) {
-    notice.append(el('div', { class: 'notice warn' },
-      el('span', {}, st.recovered.continued
-        ? `Your timer carried on after your computer was off from ${tod(new Date(st.recovered.endedAtMs).toISOString())} to ${tod(new Date(st.recovered.resumedAtMs).toISOString())}. That time was not counted.`
-        : `Your last session ended at ${tod(new Date(st.recovered.endedAtMs).toISOString())} because the app was closed. The time after that was not counted.`),
-      el('button', { class: 'link small', onclick: async () => { await API.ackRecovered(); clear(notice); } }, 'Dismiss')));
-  }
-  renderPerm(st);
-}
-
-// The timer would not start: a newer app is needed (offer Update right here), or what is captured changed
-// since the person agreed (show what changed). Anything else is shown as it came.
-function startFailed(r, errEl) {
-  if (r.code === 'policy-changed') { boot(); return; }
-  if (errEl) errEl.textContent = r.error; else toast(r.error);
-  if (r.code !== 'update-required') return;
-  API.checkUpdate().then((st) => renderUpdate({ ...st, forceShow: true })).catch(() => {});
-  if (errEl && !errEl.querySelector('button')) {
-    errEl.append(' ', el('button', { class: 'link brass', onclick: async () => {
-      errEl.textContent = 'Downloading the update…';
-      const x = await API.installUpdate();
-      if (x && x.error) errEl.textContent = x.error;
-    } }, 'Update now'));
-  }
-}
-
-// ---------- what changed since you agreed ----------
-// When the policy or what is captured changed, the person sees exactly what changed (in words, and each
-// setting as it was and as it is now) before agreeing again. "Read everything" opens the full walkthrough.
+// When the policy or what is captured changed: exactly what changed, before agreeing again.
 function changesView(pc) {
-  clear(); bodyKey = null; permKey = null;
-  const box = el('div', { class: 'wz wz-in chg', role: 'dialog', 'aria-labelledby': 'chg-t' });
+  clear(); bodyKey = null; permKey = null; overlay = 'none';
   const err = el('div', { class: 'err', role: 'alert' });
   const cb = el('input', { type: 'checkbox', id: 'chg-ok' });
-  const agree = el('button', { id: 'chg-accept', disabled: true, onclick: async () => {
+  const agree = el('button', { class: 'btn pri', id: 'chg-accept', disabled: true, onclick: async () => {
     agree.disabled = true; agree.textContent = 'Saving…'; err.textContent = '';
     const r = await API.acceptPolicy();
     if (r.error) { err.textContent = r.error; agree.disabled = false; agree.textContent = 'Agree'; } else boot();
   } }, 'Agree');
   cb.addEventListener('change', () => { agree.disabled = !cb.checked; });
-  const settingsList = (pc.settings || []).map((l) => el('li', { class: l.more ? 'more' : '' },
-    el('b', {}, l.label), el('span', { class: 'chg-ft' }, el('s', {}, l.from), el('span', { 'aria-hidden': 'true' }, ' → '), el('span', {}, l.to)),
-    l.more ? el('span', { class: 'chg-more' }, 'Captures or shares more') : null));
-  box.append(
-    el('div', { class: 'wz-body' },
-      el('div', { class: 'wz-step' }, 'Before your next start'),
-      el('h2', { id: 'chg-t' }, 'What changed since you agreed'),
-      el('p', {}, 'Read what is different. Your timer can start again once you agree.'),
-      (pc.news || []).length ? el('ul', { class: 'wz-points' }, pc.news.map((t) => el('li', {}, t))) : null,
-      settingsList.length ? el('ul', { class: 'chg-list' }, settingsList) : null,
-      el('label', { class: 'wz-check', for: 'chg-ok' }, cb, el('span', {}, 'I have read what changed and I agree.')), err),
-    el('div', { class: 'wz-foot' },
-      el('button', { class: 'wz-skip', onclick: () => policyView() }, 'Read everything'),
-      el('div', { class: 'wz-btns' }, agree)));
-  root.append(box);
+  const rows = [...(pc.news || []).map((t) => el('div', { class: 'fact' }, el('span', { class: 'chipi' }, ico('help')), el('span', {}, t))),
+    ...(pc.settings || []).map((l) => el('div', { class: 'fact chg-row' }, el('span', { class: 'chipi' }, ico(l.more ? 'warn' : 'gear')),
+      el('div', {}, el('b', {}, l.label), el('span', {}, el('s', {}, l.from), ' → ', l.to), l.more ? el('div', {}, el('span', { class: 'tag due chg-more' }, 'Captures or shares more')) : null)))];
+  const w = el('div', { class: 'win' }, topBar(false),
+    el('div', { class: 'solo', role: 'dialog', 'aria-labelledby': 'chg-t' },
+      enter(el('div', { class: 'step stack', style: 'gap:16px' },
+        el('span', { class: 'lbl' }, 'Before your next start'),
+        el('div', {}, el('h1', { id: 'chg-t' }, 'What changed since you agreed'), el('p', {}, 'Read what is different. Your timer can start again once you agree.')),
+        rows.length ? el('div', { class: 'card facts' }, rows) : null,
+        el('label', { class: 'check', for: 'chg-ok' }, cb, el('span', {}, 'I have read what changed and I agree.')), err)),
+      el('div', { class: 'nav2' }, el('button', { class: 'btn ghost', onclick: () => policyView() }, 'Read everything'), el('span', { class: 'sp' }), agree)));
+  root.append(w);
   cb.focus({ preventScroll: true });
 }
 
+// ---------- the timer ----------
+function mainView(st) {
+  clear(); permKey = null; bodyKey = null; noticeKey = null; overlay = 'none';
+  const hero = el('section', { class: 'card hero', id: 'hero', 'aria-label': 'Today' },
+    el('div', { class: 'hrow' }, el('span', { class: 'pill', id: 'pill', role: 'status' }, el('i'), el('span', { id: 'pilltxt' })), el('span', { class: 'sp' }), el('span', { class: 'shift', id: 'shiftline' })),
+    el('div', { id: 'heromain' }, el('div', { class: 'big num', id: 'digits', 'aria-live': 'off' }), el('div', { class: 'sub num', id: 'heroSub' })),
+    el('div', { id: 'barhost' }),
+    el('div', { class: 'legend', id: 'legend' }, el('span', {}, el('i', { class: 'w' }), 'Working'), el('span', {}, el('i', { class: 'b' }), 'Break'), el('span', {}, el('i', { class: 'i' }), 'Idle, counted'),
+      el('span', { id: 'planleg', hidden: true }, el('i', { class: 'p' }), el('span', { id: 'plantext' }))));
+  const tile = (i, label, id, sub) => el('div', { class: 'card tile' }, el('span', { class: 'tl' }, el('span', { class: 'chipi' }, ico(i)), label), el('b', { class: 'tv num', id }), el('span', { class: 'ts', id: id + '-l' }, sub));
+  const body = el('div', { class: 'body', id: 'body' },
+    el('div', { id: 'updslot' }),
+    el('div', { id: 'notices', class: 'stack' }),
+    el('div', { id: 'perm' }),
+    el('div', { id: 'idlebox' }),
+    hero,
+    el('div', { id: 'taskbox' }),
+    el('div', { id: 'acts' }),
+    el('div', { class: 'err', role: 'alert', id: 'err' }),
+    el('div', { class: 'tiles' }, tile('pause', 'Breaks', 't-break', ''), tile('camera', 'Screenshots', 't-shots', ''), tile('pulse', 'Activity', 't-act', 'Keyboard, mouse')),
+    el('section', { class: 'card list', id: 'mytasks', 'aria-labelledby': 'yt-h' }),
+    el('div', { class: 'card' }, el('div', { class: 'priv' }, ico('eye'), el('div', {}, el('span', { id: 'privtext' }), ' ', el('button', { class: 'linkbtn', id: 'test', onclick: testCapture }, 'Test a screenshot'))), el('div', { id: 'preview' })),
+    el('div', { class: 'queued', id: 'queued' }));
+  const w = el('div', { class: 'win', id: 'win' }, topBar(true), body, el('div', { id: 'ov' }));
+  root.append(w);
+  bar = window.WhBar.create($('barhost'));
+  update(st);
+  renderUpdate();
+  enter(body);
+}
+
+// the task picked now, or before Start
+function taskInfo(st) {
+  const id = st.active ? (st.taskId ? String(st.taskId) : '') : selectedTask;
+  if (!id) return null;
+  const t = myTasks.find((x) => String(x.id) === id);
+  if (t) return { id, title: t.title, project: t.project || '', pid: t.project_id, status: t.status, due: t.status === 'in_review' ? 'In review' : dueText(t), late: !!t.overdue, mine: t };
+  for (const p of projects) { const pt = (p.tasks || []).find((x) => String(x.id) === id); if (pt) return { id, title: pt.name, project: p.name, pid: p.id, due: '' }; }
+  return { id, title: 'Current task', project: '', due: '' };
+}
+const statusWord = (s) => ({ todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done' }[s] || '');
+function buildTask(st) {
+  const box = $('taskbox'); clear(box);
+  const t = taskInfo(st);
+  const canPick = !st.paused;
+  const sq = el('span', { class: `tsq${t ? '' : ' none'}`, style: t && projColor(t.pid) ? `background:${projColor(t.pid)}` : null }, ico('folder'));
+  box.append(el('div', { class: 'card task' }, sq,
+    el('span', { class: 'tt' }, el('span', { class: 'lbl' }, t ? (st.active ? 'Working on' : 'Up next') : 'No task picked'),
+      el('b', { title: t ? t.title : '' }, t ? t.title : 'Pick what you’re working on'),
+      el('small', { class: t && t.late ? 'late' : '' }, t ? [t.project, t.status ? statusWord(t.status) : '', t.due && t.due !== 'In review' ? t.due : ''].filter(Boolean).join(' · ') || 'No project' : 'Optional. Your time counts either way.')),
+    el('button', { class: 'btn sm sec', id: 'pickbtn', disabled: !canPick, title: canPick ? null : 'Go back to work to change the task', 'aria-haspopup': 'dialog', onclick: (e) => openOverlay('picker', e.currentTarget) }, t ? 'Change' : 'Pick')));
+}
+function buildActs(st) {
+  const box = $('acts'); clear(box);
+  const allowed = st.screenPermission === 'granted';
+  const err = $('err');
+  if (!st.active) {
+    const paused = me && me.account && me.account.paused;
+    box.append(el('button', { class: 'btn go wide big', id: 'start', disabled: !allowed || paused, title: !allowed ? 'Allow screen recording first' : null, onclick: async (e) => {
+      err.textContent = ''; e.currentTarget.disabled = true;
+      const r = await API.start(selectedProject ? Number(selectedProject) : null, selectedTask ? Number(selectedTask) : null);
+      if (r.error) { e.currentTarget.disabled = false; startFailed(r, err); } else if (selectedTask) loadTasks().then(() => { bodyKey = null; if (lastStatus) update(lastStatus); });
+    } }, ico('play'), 'Start working'));
+    return;
+  }
+  const ctl = el('div', { class: 'ctl', id: 'ctl' });
+  if (st.running) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break'));
+  else ctl.append(el('button', { class: 'btn go', id: 'resume', onclick: async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; } }, ico('play'), 'Back to work'));
+  ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
+  box.append(ctl);
+}
+// your open tasks; the current one can be sent for review from here
+function buildMyTasks(st) {
+  const box = $('mytasks'); if (!box) return; clear(box);
+  const open = myTasks.filter((t) => t.status !== 'done');
+  const curId = st.active ? String(st.taskId || '') : selectedTask;
+  box.append(el('div', { class: 'lh' }, el('h2', { id: 'yt-h' }, 'Your tasks'), el('span', {}, open.length ? `${open.length} open` : '')));
+  if (!open.length) { box.append(el('div', { class: 'empty' }, 'Nothing assigned to you. Tasks made on the Staffwarden website show up here by themselves.')); return; }
+  const sorted = [...open].sort((a, b) => (String(b.id) === curId) - (String(a.id) === curId) || (a.status === 'in_review') - (b.status === 'in_review') || (b.status === 'in_progress') - (a.status === 'in_progress') || (!!b.overdue - !!a.overdue) || (!!b.due_today - !!a.due_today));
+  for (const t of sorted.slice(0, 6)) {
+    const isCur = String(t.id) === curId;
+    const inReview = t.status === 'in_review';
+    const canChoose = !st.paused && !inReview && !isCur;
+    const finish = isCur && st.active && !inReview
+      ? el('button', { class: 'btn sm sec', onclick: async () => {
+        const done = isPersonal(t) || !reviewOn();
+        const r = await API.setTaskStatus(t.id, done ? 'done' : 'in_review');
+        if (r.error) { toast(r.error); return; }
+        await loadTasks(); bodyKey = null; update(lastStatus || st);
+        toast(done ? 'Task marked done.' : 'Sent for review. Your manager will approve it or send it back.');
+      } }, isPersonal(t) || !reviewOn() ? 'Mark done' : 'Send for review') : null;
+    const tag = inReview ? el('span', { class: 'tag rev' }, 'In review') : t.overdue ? el('span', { class: 'tag late' }, 'Overdue') : dueText(t) && !finish ? el('span', { class: 'tag due' }, dueText(t)) : null;
+    const main = el(canChoose ? 'button' : 'div', { class: 'tt', style: 'flex-direction:row;align-items:center;gap:12px', title: canChoose ? `Work on ${t.title}` : null, onclick: canChoose ? () => choose({ id: String(t.id), pid: t.project_id ? String(t.project_id) : '', title: t.title }) : null },
+      el('span', { class: `dot${t.status === 'in_progress' || isCur ? ' prog' : ''}`, 'aria-hidden': 'true' }),
+      el('span', { class: 'tt' }, el('b', { title: t.title }, t.title), el('small', {}, t.project || 'No project')));
+    box.append(el('div', { class: 'row' }, main, finish, tag));
+  }
+}
+async function choose(row) {
+  const st = lastStatus || {};
+  if (st.running && String(st.taskId || '') !== (row ? row.id : '')) {
+    // switching while the timer runs: this session ends and a new one starts on the new task
+    closeOverlay();
+    const a = await API.stop(); if (a && a.error) { toast(a.error); return; }
+    const b = await API.start(row && row.pid ? Number(row.pid) : null, row ? Number(row.id) : null);
+    if (b && b.error) { if (b.code) startFailed(b, null); else toast(b.error); } else toast(row ? `Now working on ${row.title}.` : 'Now working without a task.');
+    loadTasks().then(() => { bodyKey = null; if (lastStatus) update(lastStatus); });
+    return;
+  }
+  selectedTask = row ? row.id : ''; selectedProject = row ? row.pid : '';
+  closeOverlay(); bodyKey = null; if (lastStatus) update(lastStatus);
+}
+
+// ---------- overlays: the menu, break reasons, the task sheet, stop, settings ----------
+function toggleOverlay(name, btn) { if (overlay === name) closeOverlay(); else openOverlay(name, btn); }
+function openOverlay(name, btn) {
+  if (overlay !== 'none') closeOverlay(false);
+  overlay = name; opener = btn || null;
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  if (name === 'picker') { pickQuery = ''; pickProj = 'all'; }
+  renderOverlay();
+}
+function closeOverlay(restore = true) {
+  if (overlay === 'none') return;
+  const was = overlay; overlay = 'none';
+  if (opener) opener.setAttribute('aria-expanded', 'false');
+  const ov = $('ov');
+  const sheet = ov && ov.querySelector('.sheet');
+  const done = () => { if (ov && overlay === 'none') clear(ov); };
+  if (sheet && !reducedMotion() && (was === 'picker' || was === 'settings')) { sheet.classList.add('out'); const s = ov.querySelector('.scrim'); if (s) s.style.opacity = '0'; setTimeout(done, 190); } else done();
+  if (restore && opener && document.body.contains(opener)) opener.focus({ preventScroll: true });
+  opener = null;
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && overlay !== 'none') { e.preventDefault(); closeOverlay(); } });
+function renderOverlay() {
+  const ov = $('ov'); if (!ov) return; clear(ov);
+  if (overlay === 'none') return;
+  const st = lastStatus || {};
+  const scrim = el('div', { class: overlay === 'menu' || overlay === 'reasons' ? 'scrim clear' : 'scrim', onclick: () => closeOverlay() });
+  ov.append(scrim);
+  if (overlay === 'menu') {
+    const active = !!st.active;
+    const mi = (icon, label, on, extra = {}) => el('button', { class: 'mi', role: 'menuitem', ...extra, onclick: on }, ico(icon), label, extra.hint ? el('small', {}, extra.hint) : null);
+    const pop = el('div', { class: 'pop menu', role: 'menu', 'aria-label': 'Menu' },
+      mi('chart', 'Your day so far', () => { closeOverlay(false); showSummary(); }),
+      mi('camera', 'Test a screenshot', () => { closeOverlay(false); testCapture(); }, { disabled: st.screenPermission !== 'granted' }),
+      mi('help', 'How it works', () => { closeOverlay(false); policyView(true); }),
+      mi('gear', 'Settings', () => { openOverlay('settings', $('menubtn')); }),
+      el('div', { class: 'sepl', role: 'separator' }),
+      mi('ext', 'Open the website', () => { closeOverlay(); API.openDashboard(); }),
+      mi('out', 'Sign out', async () => { closeOverlay(false); const r = await API.logout(); if (r.error) toast(r.error); else boot(); }, { disabled: active, hint: active ? 'Stop first' : '' }));
+    ov.append(pop); menuKeys(pop);
+  } else if (overlay === 'reasons') {
+    const ctl = $('ctl'); if (!ctl) { overlay = 'none'; clear(ov); return; }
+    const sh = st.shift;
+    const planId = (reasons().find((r) => /lunch|dinner|meal/.test(r.id)) || {}).id;
+    const pop = el('div', { class: 'pop reasons', role: 'menu', 'aria-label': 'Kind of break' },
+      el('div', { class: 'ph' }, 'Not counted, no screenshots'),
+      reasons().map((r) => el('button', { class: 'mi', role: 'menuitem', onclick: async () => {
+        closeOverlay(false); $('err').textContent = '';
+        const x = await API.pause(r.id); if (x.error) $('err').textContent = x.error;
+      } }, r.label, planId && r.id === planId && sh && sh.breakText ? el('small', {}, `Planned ${sh.breakText.split(/\s*[–-]\s*/)[0]}`) : null)));
+    ctl.append(pop);
+    // the popover lives in the controls (so it sits on the button) but leaves with the overlay
+    const obs = () => { if (overlay !== 'reasons') pop.remove(); else requestAnimationFrame(obs); }; requestAnimationFrame(obs);
+    menuKeys(pop);
+  } else if (overlay === 'picker') {
+    ov.append(pickerSheet(st));
+  } else if (overlay === 'stop') {
+    const s = st;
+    const keep = el('button', { class: 'btn sec', id: 'keep', onclick: () => closeOverlay() }, 'Keep working');
+    const go = el('button', { class: 'btn danger', id: 'confirm-stop', onclick: async () => {
+      go.disabled = true; go.textContent = 'Stopping…';
+      const r = await API.stop();
+      if (r.error) { toast(r.error); closeOverlay(); return; }
+      overlay = 'none'; showSummary(r.summary, true);
+    } }, 'Stop timer');
+    ov.append(el('div', { class: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'st-h', 'aria-describedby': 'st-p' },
+      el('h2', { id: 'st-h' }, 'Stop for today?'),
+      el('p', { id: 'st-p' }, s.paused ? 'You are on a break. Stopping ends your session; you can start again any time.' : 'Your time is saved and screenshots stop. You can start again any time.'),
+      el('div', { class: 'dsum' }, el('div', {}, el('b', { class: 'num' }, dur(s.todayWorkedSecs)), el('span', {}, 'Worked')), el('div', {}, el('b', { class: 'num' }, dur(s.todayBreakSecs)), el('span', {}, 'Breaks')), el('div', {}, el('b', { class: 'num' }, s.activityPct != null ? s.activityPct + '%' : '–'), el('span', {}, 'Activity'))),
+      el('div', { class: 'ctl' }, keep, go)));
+    keep.focus();
+  } else if (overlay === 'settings') {
+    ov.append(settingsSheet());
+  }
+}
+// arrow keys move through a menu; the first item gets focus
+function menuKeys(pop) {
+  const items = () => [...pop.querySelectorAll('.mi:not(:disabled)')];
+  pop.addEventListener('keydown', (e) => {
+    const list = items(), i = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+  });
+  const f = items()[0]; if (f) f.focus();
+}
+function pickRows() {
+  const rows = [], seen = new Set();
+  for (const t of myTasks) {
+    if (t.status === 'in_review' || t.status === 'done') continue;
+    seen.add(t.id);
+    rows.push({ id: String(t.id), title: t.title, project: t.project || 'No project', pid: t.project_id ? String(t.project_id) : '', due: dueText(t), late: !!t.overdue, group: t.status === 'in_progress' ? 'In progress' : 'To do' });
+  }
+  for (const p of projects) for (const t of p.tasks || []) {
+    if (t.done || t.status === 'in_review' || seen.has(t.id)) continue;
+    rows.push({ id: String(t.id), title: t.name, project: p.name, pid: String(p.id), due: '', group: 'Other tasks in your projects' });
+  }
+  const q = pickQuery.trim().toLowerCase();
+  return rows.filter((r) => (pickProj === 'all' || r.pid === pickProj) && (!q || `${r.title} ${r.project}`.toLowerCase().includes(q)));
+}
+function pickerSheet(st) {
+  const cur = st.active ? String(st.taskId || '') : selectedTask;
+  const list = el('div', { class: 'scroller', role: 'radiogroup', 'aria-label': 'Task' });
+  const opt = (r) => el('button', { class: 'opt', role: 'radio', 'aria-checked': String(r ? r.id === cur : !cur), onclick: () => choose(r) },
+    el('span', { class: 'radio' }), el('span', { class: 'tt' }, el('b', { title: r ? r.title : '' }, r ? r.title : 'No task'), el('small', {}, r ? r.project : 'Your time still counts; it just isn’t on a task')),
+    r && r.due ? el('span', { class: `tag ${r.late ? 'late' : 'due'}` }, r.due) : null);
+  const fill = () => {
+    clear(list);
+    const rows = pickRows();
+    if (!pickQuery && pickProj === 'all') list.append(opt(null));
+    for (const g of ['In progress', 'To do', 'Other tasks in your projects']) {
+      const these = rows.filter((r) => r.group === g);
+      if (these.length) list.append(el('div', { class: 'grp' }, g), ...these.map(opt));
+    }
+    if (!rows.length) list.append(el('div', { class: 'empty', style: 'text-align:center' }, pickQuery ? 'No task matches that.' : 'No open tasks here. Managers add tasks on the Staffwarden website; new ones show up here by themselves.'));
+  };
+  const search = el('input', { type: 'search', id: 'pkq', placeholder: 'Search tasks and projects', 'aria-label': 'Search tasks and projects', value: pickQuery, oninput: (e) => { pickQuery = e.target.value; fill(); } });
+  const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Project' });
+  const chipsFill = () => {
+    clear(chips);
+    const used = projects.filter((p) => (p.tasks || []).some((t) => !t.done) || myTasks.some((t) => t.project_id === p.id));
+    for (const p of [{ id: 'all', name: 'All projects' }, ...used]) {
+      const id = String(p.id);
+      chips.append(el('button', { class: 'chipb', 'aria-pressed': String(pickProj === id), onclick: () => { pickProj = id; chipsFill(); fill(); } }, id === 'all' ? null : el('i', { style: `background:${projColor(p.id)}` }), p.name));
+    }
+  };
+  chipsFill(); fill();
+  setTimeout(() => search.focus({ preventScroll: true }), 30);
+  return el('div', { class: 'sheet', id: 'picker', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pk-h' },
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
+    el('div', { class: 'sh' }, el('h2', { id: 'pk-h' }, 'What are you working on?'), el('button', { class: 'ib', 'aria-label': 'Close', onclick: () => closeOverlay() }, ico('x'))),
+    el('label', { class: 'find' }, ico('search'), search), chips, list,
+    el('div', { class: 'sf' }, el('i', { class: 'live', 'aria-hidden': 'true' }), st.running ? 'Switching task starts a new session; your time so far stays on the old one.' : 'New tasks from the website show up here by themselves.'));
+}
+function settingsSheet() {
+  const login = el('button', { class: 'sw', role: 'switch', 'aria-checked': 'false', 'aria-label': 'Open when this computer starts', onclick: async () => {
+    const want = login.getAttribute('aria-checked') !== 'true';
+    login.setAttribute('aria-checked', String(want));
+    const r = await API.setOpenAtLogin(want); if (r && !r.error) login.setAttribute('aria-checked', String(!!r.openAtLogin));
+  } });
+  API.prefs().then((p) => { if (p && !p.error) login.setAttribute('aria-checked', String(!!p.openAtLogin)); });
+  const seg = (label, opts, value, pick) => el('div', { class: 'seg2', role: 'group', 'aria-label': label }, opts.map(([v, t]) => el('button', { 'aria-pressed': String(v === value), onclick: () => pick(v) }, t)));
+  const boostRow = el('div', { class: 'set' });
+  const drawBoost = (p) => {
+    if (!p || p.error) return;
+    boostRow.replaceChildren(el('span', { class: 'tt full' }, el('b', {}, 'Boosts from the owner'), el('small', {}, 'How a cheer reaches your screen')),
+      seg('How boosts arrive', [['clip', 'Pop up in the corner'], ['note', 'Notification only']], p.popup, async (v) => drawBoost(await API.setBoostPrefs({ popup: v }))),
+      p.popup === 'clip' ? seg('Which corner', [['right', 'Bottom right'], ['left', 'Bottom left']], p.corner, async (v) => drawBoost(await API.setBoostPrefs({ corner: v }))) : null);
+  };
+  API.boostPrefs().then(drawBoost);
+  const themeRow = el('div', { class: 'set' });
+  const drawTheme = () => themeRow.replaceChildren(el('span', { class: 'tt full' }, el('b', {}, 'Appearance'), el('small', {}, 'Match your computer, or pick one')),
+    seg('Appearance', [['auto', 'Match computer'], ['light', 'Light'], ['dark', 'Dark']], themePref(), (v) => { try { localStorage.setItem('sw-theme', v); } catch { /* fine */ } applyTheme(); drawTheme(); }));
+  drawTheme();
+  const verMsg = el('small', { role: 'status' }, upd && upd.status === 'available' ? `Version ${upd.latest} is ready` : 'You have the latest version');
+  const chk = el('button', { class: 'btn sm sec', onclick: async () => {
+    chk.disabled = true; chk.textContent = 'Checking…';
+    const r = await API.checkUpdate();
+    chk.disabled = false; chk.textContent = 'Check for updates';
+    verMsg.textContent = !r || r.error || r.answer === 'offline' ? 'Could not reach the server' : r.answer === 'unsupported' ? 'Updates work in the installed app' : r.answer === 'available' ? `Version ${r.latest} is ready` : 'You have the latest version';
+    if (r && r.answer === 'available') { updLater = null; renderUpdate(r); }
+  } }, 'Check for updates');
+  return el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'se-h' },
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
+    el('div', { class: 'sh' }, el('h2', { id: 'se-h' }, 'Settings'), el('button', { class: 'ib', id: 'se-x', 'aria-label': 'Close', onclick: () => closeOverlay() }, ico('x'))),
+    el('div', { class: 'scroller' },
+      el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, 'So the timer is ready when your shift begins')), login),
+      boostRow, themeRow,
+      el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, `Version ${(upd && upd.current) || ''}`), verMsg), chk)));
+}
+
+// ---------- the day ----------
+async function showSummary(sum, justStopped = false) {
+  if (!sum) { sum = await API.summary(); if (sum.error) { toast(sum.error); return; } }
+  clear(); bodyKey = null; permKey = null; overlay = 'none';
+  const segs = sum.segments || [];
+  const ribbon = el('div', { class: 'ribbon', role: 'img', 'aria-label': 'Your day: working, breaks and idle time' });
+  if (segs.length) {
+    const a = Date.parse(segs[0].s), b = Math.max(Date.parse(segs[segs.length - 1].e), a + 60000), span = b - a;
+    for (const g of segs) ribbon.append(el('span', { class: `seg ${g.t === 'b' ? 'b' : g.t === 'i' ? 'i' : 'w'}`, style: `left:${((Date.parse(g.s) - a) / span) * 100}%;width:${Math.max(0.6, ((Date.parse(g.e) - Date.parse(g.s)) / span) * 100)}%` }));
+  }
+  const sh = lastStatus && lastStatus.shift;
+  const planned = sh && sh.endMs > sh.startMs ? (sh.endMs - sh.startMs - (sh.breakEndMs > sh.breakStartMs ? sh.breakEndMs - sh.breakStartMs : 0)) / 1000 : null;
+  const breaks = sum.breaks || [];
+  const done = el('button', { class: 'btn pri wide', id: 'done', onclick: () => boot() }, justStopped ? 'Done' : 'Back to the timer');
+  const w = el('div', { class: 'win' }, topBar(false), enter(el('div', { class: 'body' },
+    el('div', {}, el('h1', { class: 'title' }, justStopped ? 'Timer stopped' : 'Your day so far'), el('div', { class: 'sub', style: 'margin-top:4px' }, dayLabel(sum.day))),
+    justStopped ? el('div', { class: 'note ok', role: 'status' }, ico('check'), el('span', {}, 'Saved. Your manager sees the same numbers.')) : null,
+    el('div', { class: 'dtiles' },
+      el('div', { class: 'card dt w' }, el('span', { class: 'lbl' }, 'Worked'), el('b', { class: 'num' }, dur(sum.worked_secs)), el('span', { class: 'ts' }, planned ? `of ${dur(planned)} planned` : 'Breaks left out')),
+      el('div', { class: 'card dt b' }, el('span', { class: 'lbl' }, 'On breaks'), el('b', { class: 'num' }, dur(sum.break_secs)), el('span', { class: 'ts' }, sum.break_count ? `${sum.break_count} break${sum.break_count === 1 ? '' : 's'}, not counted` : 'Not counted')),
+      el('div', { class: 'card dt i' }, el('span', { class: 'lbl' }, 'Idle'), el('b', { class: 'num' }, dur(sum.idle_secs)), el('span', { class: 'ts' }, 'Still counted as work')),
+      el('div', { class: 'card dt a' }, el('span', { class: 'lbl' }, 'Activity'), el('b', { class: 'num' }, sum.activity_pct == null ? '–' : sum.activity_pct + '%'), el('span', { class: 'ts' }, 'Keyboard and mouse'))),
+    el('section', { class: 'card stack', style: 'padding:16px' },
+      el('div', { class: 'hrow' }, el('h2', { style: 'margin:0;font-size:15px;font-weight:600;flex:1' }, 'How the day went'), el('span', { class: 'shift num' }, sum.first_start ? `${tod(sum.first_start)} to ${sum.last_end ? tod(sum.last_end) : 'now'}` : 'No time yet')),
+      segs.length ? ribbon : null,
+      segs.length ? el('div', { class: 'legend' }, el('span', {}, el('i', { class: 'w' }), 'Working'), el('span', {}, el('i', { class: 'b' }), 'Break'), el('span', {}, el('i', { class: 'i' }), 'Idle, counted')) : null,
+      el('div', { class: 'ts' }, `${sum.shots} screenshot${sum.shots === 1 ? '' : 's'} · ${sum.sessions} session${sum.sessions === 1 ? '' : 's'}`)),
+    el('section', { class: 'card list', 'aria-labelledby': 'bp-h' },
+      el('div', { class: 'lh' }, el('h2', { id: 'bp-h' }, 'Breaks and pauses'), el('span', {}, breaks.length ? String(breaks.length) : '')),
+      breaks.length ? breaks.map((b) => {
+        const idleish = b.type === 'idle' || b.type === 'away';
+        const what = b.type === 'away' ? 'Computer asleep or off' : b.type === 'idle' ? (b.counted ? 'Idle, timer kept running' : 'Idle, timer paused itself') : reasonLabel(b.reason);
+        const counted = b.counted || idleish && b.counted !== false;
+        return el('div', { class: 'row' }, el('span', { class: 'chipi', style: idleish ? null : 'color:var(--am)' }, ico(idleish ? 'moon' : 'cup')),
+          el('span', { class: 'tt' }, el('b', {}, what), el('small', {}, `${tod(b.started_at)} to ${b.ended_at ? tod(b.ended_at) : 'now'} · ${counted ? 'counted' : 'not counted'}`)),
+          el('span', { class: 'len num' }, dur(b.secs)));
+      }) : el('div', { class: 'empty' }, 'You did not take a break today.')),
+    done)));
+  root.append(w);
+  done.focus();
+}
+
+// ---------- test screenshot ----------
+async function testCapture() {
+  const box = $('preview'), b = $('test');
+  if (!box || !b) return;
+  clear(box);
+  b.disabled = true; b.textContent = 'Capturing…';
+  const r = await API.testCapture();
+  b.disabled = false; b.textContent = 'Test a screenshot';
+  if (r.error) { box.append(el('div', { class: 'preview' }, el('div', { class: 'err' }, r.error))); return; }
+  box.append(el('div', { class: 'preview' },
+    el('img', { src: r.image, alt: 'Preview of what a screenshot looks like' }),
+    el('p', {}, `This is exactly what gets captured (${r.screens} screen${r.screens === 1 ? '' : 's'}). Nothing was saved or uploaded.${r.full ? ' A private window is open on a screen the app could not place, so that screen is hidden.' : r.masked ? ' Black areas are private windows that are hidden.' : ''}`),
+    el('button', { class: 'btn sm sec', style: 'align-self:flex-start', onclick: () => clear(box) }, 'Hide preview')));
+  box.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+}
+
+// ---------- notices: permission, a recovered session, account paused, shift over, another device ----------
+// Rebuilt only when what they say changes, never on the 1-second refresh, so a click is never lost.
+function renderPerm(st) {
+  const box = $('perm'); if (!box) return;
+  const key = `${st.screenPermission}|${st.devMode}`;
+  if (key === permKey) return;
+  permKey = key; clear(box);
+  if (st.screenPermission === 'granted') return;
+  const appName = st.devMode ? 'Electron (and the terminal you started it from)' : 'Staffwarden';
+  const settingsBtn = el('button', { class: 'btn sm sec', onclick: () => API.openPermissionSettings() }, 'Open System Settings');
+  if (st.screenPermission === 'not-determined') {
+    box.append(enter(el('div', { class: 'note warn', role: 'alert' }, ico('warn'), el('div', {}, el('b', {}, 'Allow screen recording'), el('div', {}, 'Staffwarden needs it to take screenshots. Press Allow, then choose Allow in the dialog macOS shows.'),
+      el('div', { class: 'acts2' }, el('button', { class: 'btn sm pri', onclick: () => API.requestPermission() }, 'Allow screen recording'), settingsBtn)))));
+  } else {
+    box.append(enter(el('div', { class: 'note warn', role: 'alert' }, ico('warn'), el('div', {}, el('b', {}, 'Screen recording is off'), el('div', {}, 'Staffwarden needs it to take screenshots. Until it’s on, the timer can’t start.'),
+      el('ol', {}, el('li', {}, 'Open System Settings, Privacy and Security, Screen and System Audio Recording.'), el('li', {}, `Switch on ${appName}.`), el('li', {}, 'Come back and relaunch. macOS applies it after a restart.')),
+      el('div', { class: 'acts2' }, settingsBtn, el('button', { class: 'btn sm pri', onclick: () => API.relaunch() }, 'Relaunch Staffwarden'))))));
+  }
+}
+function renderNotices(st) {
+  const box = $('notices'); if (!box) return;
+  const acct = me && me.account && me.account.paused ? `${me.account.status}|${me.account.billing ? 1 : 0}` : '';
+  const key = `${acct}|${st.recovered ? JSON.stringify(st.recovered) : ''}|${st.active && st.shiftOver ? st.shiftEnd : ''}|${st.otherDevice ? 1 : 0}`;
+  if (key === noticeKey) return;
+  noticeKey = key; clear(box);
+  if (acct) box.append(el('div', { class: 'note warn', role: 'status' }, ico('warn'), el('div', {}, el('b', {}, me.account.status === 'closed' ? 'This company’s account is closed' : 'Tracking is paused'),
+    el('div', {}, me.account.billing ? 'Choose a plan on the website to start tracking again. Nothing is lost.' : 'The company’s Staffwarden account needs attention, and the owner already knows. Your hours, payslips and time off are all still on the website.'))));
+  if (st.recovered) box.append(el('div', { class: 'note', role: 'status' }, ico('clock'), el('div', { style: 'flex:1' },
+    el('div', {}, st.recovered.continued
+      ? `Your timer carried on after your computer was off from ${tod(new Date(st.recovered.endedAtMs).toISOString())} to ${tod(new Date(st.recovered.resumedAtMs).toISOString())}. That time was not counted.`
+      : `Your last session ended at ${tod(new Date(st.recovered.endedAtMs).toISOString())} because the app was closed. The time after that was not counted.`),
+    el('div', { class: 'acts2' }, el('button', { class: 'btn sm sec', onclick: async () => { await API.ackRecovered(); noticeKey = null; lastStatus = { ...lastStatus, recovered: null }; renderNotices(lastStatus); } }, 'Dismiss')))));
+  if (st.active && st.shiftOver) box.append(el('div', { class: 'note warn', role: 'status' }, ico('clock'), el('div', {}, el('b', {}, `Your shift ended at ${st.shiftEnd}`), el('div', {}, 'If you’re done for the day, stop your timer before you shut down.'))));
+  if (st.otherDevice) box.append(el('div', { class: 'note', role: 'status' }, ico('tablet'), el('div', {}, el('b', {}, 'Working on another device'), el('div', {}, 'While your timer is on, this computer stays awake and keyboard and mouse activity is not measured. Keep the lid open.'))));
+}
+function renderIdle(st) {
+  const box = $('idlebox'); if (!box) return;
+  const show = st.running && st.idle;
+  if (!show) { if (box.firstChild) clear(box); return; }
+  const mins = st.idleSinceMs ? Math.max(1, Math.round((Date.now() - st.idleSinceMs) / 60000)) : null;
+  const text = `${mins ? `No keyboard or mouse for ${mins} minute${mins === 1 ? '' : 's'}.` : 'No keyboard or mouse for a while.'} It still counts, shown as idle time, and screenshots wait until you’re back.`;
+  if (box.firstChild) { const t = box.querySelector('.idletext'); if (t && t.textContent !== text) t.textContent = text; return; }
+  box.append(enter(el('div', { class: 'note idl', role: 'alert' }, ico('moon'), el('div', { style: 'flex:1' }, el('b', {}, 'Are you still there?'), el('div', { class: 'idletext' }, text),
+    el('div', { class: 'acts2' }, el('button', { class: 'btn sm pri', onclick: () => clear(box) }, 'I’m here'), el('button', { class: 'btn sm sec', onclick: (e) => { const p = $('pause'); if (p) openOverlay('reasons', p); else e.currentTarget.blur(); } }, 'Take a break'))))));
+}
+
+// ---------- every status (once a second while tracking) ----------
+function update(st) {
+  lastStatus = st;
+  if (!$('body') || !$('hero')) return;
+  if (!st.active && (overlay === 'stop' || overlay === 'reasons')) closeOverlay(false);
+  if (!st.running && overlay === 'reasons') closeOverlay(false);
+  if (st.active) { selectedTask = st.taskId ? String(st.taskId) : ''; selectedProject = st.projectId ? String(st.projectId) : ''; }
+  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}`;
+  if (key !== bodyKey) { bodyKey = key; buildTask(st); buildActs(st); buildMyTasks(st); }
+  const mode = st.paused ? 'brk' : st.running ? (st.idle ? 'idl' : 'run') : 'off';
+  $('hero').className = `card hero ${mode}`;
+  $('pill').className = `pill ${mode}`;
+  const why = st.paused && st.pause ? reasonLabel(st.pause.reason) : '';
+  $('pilltxt').textContent = st.paused ? (st.pause && st.pause.auto ? 'Paused itself' : /break/i.test(why) ? why : `${why} break`) : st.running ? (st.idle ? 'Idle' : 'Tracking') : 'Not tracking';
+  const sh = st.shift;
+  const left = () => { if (!sh) return ''; const now = Date.now(); if (now < sh.startMs) return `starts in ${dur((sh.startMs - now) / 1000)}`; if (now < sh.endMs) return `${dur((sh.endMs - now) / 1000)} left in your shift`; return 'your shift is over'; };
+  $('shiftline').textContent = sh ? `Shift ${sh.startText} – ${sh.endText}` : (me && me.title) || '';
+  if (st.paused && st.pause) {
+    $('digits').textContent = mmss(st.pause.secs);
+    $('heroSub').textContent = `Not counted, no screenshots · ${hms(st.todayWorkedSecs)} worked today`;
+  } else {
+    $('digits').textContent = hms(st.todayWorkedSecs);
+    $('heroSub').textContent = st.active ? `worked today · this session ${hms(st.sessionSecs)}` : st.screenPermission !== 'granted' ? 'worked today · the timer can’t start yet' : sh ? `worked today · ${left()}` : 'worked today';
+  }
+  if (bar) bar.update(st, { tz });
+  $('planleg').hidden = !(sh && sh.breakText);
+  if (sh && sh.breakText) $('plantext').textContent = `Planned break ${sh.breakText.split(/\s*[–-]\s*/)[0]}`;
+  $('t-break').textContent = dur(st.todayBreakSecs);
+  $('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
+  $('t-shots').textContent = String(st.todayShots || 0);
+  $('t-shots-l').textContent = shotsN() === 0 ? 'Off for you' : `${shotsN()} every 10 min`;
+  $('t-act').textContent = st.running && st.activityPct != null ? st.activityPct + '%' : '–';
+  $('t-act-l').textContent = st.otherDevice ? 'Not measured' : 'Keyboard, mouse';
+  $('privtext').textContent = shotsN() === 0
+    ? 'Screenshots are off for you. Only your time and activity are tracked, and only while you work.'
+    : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out before anything leaves this computer.`;
+  const tb = $('test'); if (tb && tb.textContent === 'Test a screenshot') tb.disabled = st.screenPermission !== 'granted';
+  $('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : st.queued ? `${st.queued} waiting to upload` : '';
+  renderNotices(st); renderPerm(st); renderIdle(st);
+}
+
+// The timer would not start: a newer app is needed (offer Update right here), or what is captured changed.
+function startFailed(r, errEl) {
+  if (r.code === 'policy-changed') { boot(); return; }
+  if (errEl) errEl.textContent = r.error; else toast(r.error);
+  if (r.code !== 'update-required') return;
+  API.checkUpdate().then((s) => renderUpdate({ ...s, forceShow: true })).catch(() => {});
+  if (errEl && !errEl.querySelector('button')) {
+    errEl.append(' ', el('button', { class: 'linkbtn', onclick: async () => { errEl.textContent = 'Downloading the update…'; const x = await API.installUpdate(); if (x && x.error) errEl.textContent = x.error; } }, 'Update now'));
+  }
+}
+
 async function boot() {
-  document.querySelectorAll('.scrim').forEach((n) => n.remove());
   const s = await API.state();
   if (!s.loggedIn) return loginView(s.serverUrl, '', s.fixedServer);
   if (!s.user) return loginView(s.serverUrl, 'Cannot reach the server. Check your internet connection.', s.fixedServer);
@@ -784,61 +795,49 @@ async function boot() {
   mainView(s.status);
 }
 
-// ---------- updates ----------
-// A bar along the bottom of every screen when a newer version is out. "Update" downloads it, checks it,
-// installs it and restarts the app; the timer keeps running.
+// ---------- updates: a card at the top of the timer, or along the bottom elsewhere ----------
 const mb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
 function renderUpdate(st) {
   if (st) upd = st;
   if (st && st.forceShow) updLater = null;
-  if (upd && upd.current) document.querySelectorAll('.credit .ver').forEach((n) => { n.textContent = `Version ${upd.current}`; });
-  let bar = document.getElementById('updbar');
+  document.querySelectorAll('.foot .ver').forEach((n) => { n.textContent = upd && upd.current ? `Version ${upd.current}` : ''; });
+  document.querySelectorAll('.updcard').forEach((n) => n.remove());
   const show = upd && upd.supported !== false && ['available', 'downloading', 'ready', 'installing', 'error'].includes(upd.status) && !(upd.status === 'available' && updLater === upd.latest);
-  if (!show) { if (bar) bar.remove(); document.body.classList.remove('has-upd'); return; }
-  if (!bar) { bar = el('div', { id: 'updbar', class: 'updbar', role: 'status', 'aria-live': 'polite' }); document.body.append(bar); }
-  document.body.classList.add('has-upd');
-  clear(bar);
+  if (!show) return;
+  const slot = $('updslot');
+  const card = el('div', { class: `card updcard${slot ? '' : ' toast'}`, role: 'status', 'aria-live': 'polite', style: 'display:flex;align-items:center;gap:12px;padding:12px' },
+    el('span', { class: 'chipi', style: 'background:var(--pris);color:var(--prit)' }, ico('down')));
+  const text = (b, s) => el('div', { style: 'flex:1;min-width:0;font-size:13px' }, el('b', { style: 'display:block' }, b), s ? el('span', { style: 'color:var(--ink2)' }, s) : null);
   const install = async () => { const r = await API.installUpdate(); if (r && r.error) renderUpdate(); };
-  if (upd.status === 'available' || (upd.status === 'error' && !upd.manual)) {
-    const text = upd.status === 'error'
-      ? el('div', { class: 'upd-text' }, el('strong', {}, 'The update did not finish'), el('span', {}, upd.error))
-      : el('div', { class: 'upd-text' }, el('strong', {}, `Staffwarden ${upd.latest} is available`),
-        el('span', {}, `You have ${upd.current}. Updating takes about a minute and restarts the app. Your timer keeps running.`),
-        upd.notes ? el('details', {}, el('summary', {}, 'What\'s new'), el('p', {}, upd.notes)) : '');
-    bar.append(text, el('div', { class: 'upd-btns' },
-      el('button', { class: 'small', id: 'upd-go', onclick: install }, upd.status === 'error' ? 'Try again' : 'Update now'),
-      upd.status === 'available' ? el('button', { class: 'link small', onclick: () => { updLater = upd.latest; renderUpdate(); } }, 'Later') : ''));
-  } else if (upd.status === 'error' && upd.manual) {
-    bar.append(el('div', { class: 'upd-text' }, el('strong', {}, `Install Staffwarden ${upd.latest} yourself`), el('span', {}, upd.error)),
-      el('div', { class: 'upd-btns' }, el('button', { class: 'small', onclick: () => API.revealUpdate() }, 'Show the update')));
-  } else if (upd.status === 'downloading' || upd.status === 'ready') {
+  if (upd.status === 'available') card.append(text(`Version ${upd.latest} is ready`, 'Your timer keeps running while it restarts.'),
+    el('button', { class: 'btn sm ghost', onclick: () => { updLater = upd.latest; renderUpdate(); } }, 'Later'), el('button', { class: 'btn sm pri', id: 'upd-go', onclick: install }, 'Restart'));
+  else if (upd.status === 'error' && upd.manual) card.append(text(`Install version ${upd.latest} yourself`, upd.error), el('button', { class: 'btn sm pri', onclick: () => API.revealUpdate() }, 'Show it'));
+  else if (upd.status === 'error') card.append(text('The update did not finish', upd.error), el('button', { class: 'btn sm pri', onclick: install }, 'Try again'));
+  else if (upd.status === 'downloading' || upd.status === 'ready') {
     const pct = upd.status === 'ready' ? 100 : upd.progress || 0;
-    bar.append(el('div', { class: 'upd-text' }, el('strong', {}, `Downloading Staffwarden ${upd.latest}…`),
-      el('div', { class: 'upd-meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, el('i', { style: `width:${pct}%` })),
-      el('span', {}, `${upd.total ? `${mb(upd.got || 0)} of ${mb(upd.total)} MB (${pct}%)` : `${pct}%`}. Keep working; the app restarts when it's ready.`)));
-  } else if (upd.status === 'installing') {
-    bar.append(el('div', { class: 'upd-text' }, el('strong', {}, 'Installing the update'), el('span', {}, 'Staffwarden will close and open again in a moment. Your timer keeps running.')));
-  }
+    card.append(el('div', { style: 'flex:1;min-width:0;font-size:13px;display:flex;flex-direction:column;gap:6px' }, el('b', {}, `Downloading version ${upd.latest}`),
+      el('div', { class: 'bar', style: 'height:6px', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, el('span', { class: 'seg', style: `left:0;width:${pct}%;background:var(--pri)` })),
+      el('span', { style: 'color:var(--ink2)' }, upd.total ? `${mb(upd.got || 0)} of ${mb(upd.total)} MB. Keep working; the app restarts when it’s ready.` : 'Keep working; the app restarts when it’s ready.')));
+  } else if (upd.status === 'installing') card.append(text('Installing the update', 'Staffwarden will close and open again in a moment. Your timer keeps running.'));
+  if (slot) slot.append(enter(card)); else (document.querySelector('.win') || document.body).append(card);
 }
-API.onUpdate((st) => renderUpdate(st));
-API.updateState().then((st) => { if (st && !st.error) renderUpdate(st); });
+API.onUpdate((s) => renderUpdate(s));
+API.updateState().then((s) => { if (s && !s.error) renderUpdate(s); });
 
-API.onStatus((st) => { if (lastStatus && document.getElementById('body')) update(st); else lastStatus = st; });
+API.onStatus((s) => { if ($('hero')) update(s); else lastStatus = s; });
 API.onEvent((e) => {
-  if (e.type === 'idle-pause' || e.type === 'sleep-pause') toast('The timer paused itself. That time is not counted. Press Resume when you are back.');
+  if (e.type === 'idle-pause' || e.type === 'sleep-pause') toast('The timer paused itself. That time is not counted. Press Back to work when you are back.');
   if (e.type === 'reconnected') toast(e.note);
 });
-API.onConfirmStop(() => { if (document.getElementById('hero')) confirmStop(); });
-// a task was assigned, approved or sent back: refresh the task picker and My tasks
-// New or changed projects and tasks (made on the website): reload both, and redraw only if something changed,
-// so an open dropdown is not closed for nothing.
+API.onConfirmStop(() => { if ($('hero') && lastStatus && lastStatus.active) openOverlay('stop', $('stop')); });
+// New or changed projects and tasks (made on the website): reload both, and redraw only if something changed.
 API.onTasksChanged(async () => {
-  if (!document.getElementById('body')) return;
+  if (!$('body')) return;
   const before = JSON.stringify([projects, myTasks]);
   try { const p = await API.projects(); if (Array.isArray(p)) projects = p; } catch { /* keep the list we have */ }
   await loadTasks().catch(() => {});
   if (JSON.stringify([projects, myTasks]) === before) return;
-  if (picking) { const box = document.getElementById('picker'); if (box) { const list = box.querySelector('.psearch input'); if (list) list.dispatchEvent(new Event('input')); } return; }
+  if (overlay === 'picker') { const q = $('pkq'); if (q) q.dispatchEvent(new Event('input')); }
   bodyKey = null; if (lastStatus) update(lastStatus);
 });
 boot();
