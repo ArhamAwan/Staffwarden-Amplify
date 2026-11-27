@@ -66,7 +66,7 @@ function grid(g, days, today, q) {
   const week = q.get('week') ? `&week=${q.get('week')}` : '';
   return html`<header class="tsg-head"><h2>Hours by day</h2>
       <div class="tsg-tools"><span class="tsg-key" aria-hidden="true"><span><i class="k-live"></i>Timer running</span><span><i class="k-late"></i>Started late</span><span><i class="k-bar"></i>Share of the day’s hours</span></span>
-      ${findBox(q)}<span class="tsg-sort"><span aria-hidden="true">Sort by</span>${select({ q: 'sort', value: SORTS.some(([k]) => k === sort) ? sort : '', label: 'Sort people by', options: SORTS.some(([k]) => k === sort) ? SORTS : [['', 'Column'], ...SORTS] })}</span></div></header>
+      ${findBox(q)}</div></header>
     ${found.length ? '' : html`<div class="body">${noMatch(q)}</div>`}
     <div class="tbl-wrap tsg-wrap"><table class="t grid tsg"><thead><tr>${sortTh('name', sort, 'Person', 'nm')}
       ${days.map((d) => sortTh('day', sort, html`<span>${dowShort(d)}</span><b>${dayNum(d)}</b>${d === today ? html`<em>Today</em>` : ''}`, `tsg-dh${dow(d) % 6 === 0 ? ' we' : ''}${d === today ? ' today' : ''}`, { day: d }))}
@@ -154,7 +154,13 @@ function sheetBento(g, { worked, expected, act, sum }, today) {
 // one Export button: a spreadsheet for anything, or an Excel workbook with a sheet by person and one for every day
 export const exportMenu = (query, name) => html`<details class="hr-more ts-x"><summary class="btn">${icon('down')}Export${icon('dn')}</summary>
   <div class="hr-menu" role="menu"><button type="button" role="menuitem" data-act="csv" data-query="${query}" data-name="${name}.csv">${icon('file')}<span><b>CSV</b><small>One row a person a day, for any spreadsheet</small></span></button>
-    <button type="button" role="menuitem" data-act="xlsx" data-query="${query}" data-name="${name}.xlsx">${icon('file')}<span><b>Excel</b><small>A sheet by person with totals, and one for every day</small></span></button></div></details>`;
+    <button type="button" role="menuitem" data-act="xlsx" data-query="${query}" data-name="${name}.xlsx">${icon('file')}<span><b>Excel</b><small>A sheet by person with totals, and one for every day</small></span></button>
+    <button type="button" role="menuitem" data-act="tspdf" data-query="${query}" data-name="${name}.pdf">${icon('file')}<span><b>PDF, one page per person</b><small>A timesheet to sign, send to a client or file</small></span></button></div></details>`;
+actions.tspdf = async (el) => {
+  const m = el.closest('details'); if (m) m.open = false;
+  try { await download(`/api/reports/export.pdf?${el.dataset.query}`, el.dataset.name); toast('PDF downloaded'); }
+  catch (e) { toast(errMsg(e), true); }
+};
 actions.xlsx = async (el) => {
   const m = el.closest('details'); if (m) m.open = false;
   try { await download(`/api/reports/export.xlsx?${el.dataset.query}`, el.dataset.name); toast('Excel file downloaded'); }

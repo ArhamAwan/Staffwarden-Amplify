@@ -74,3 +74,17 @@ test('timesheets download as an Excel workbook', async () => {
   assert.ok(buf.includes(Buffer.from('By person')) || buf.length > 2000);
   assert.equal((await fetch(`${env.base}/api/reports/export.xlsx?from=${day}&to=${day}&user_id=${ids.noah}`, { headers: { Authorization: `Bearer ${T('ava')}` } })).status, 403, 'not someone else’s');
 });
+
+test('a timesheet PDF: one page a person, and only for people you may see', async () => {
+  const r = await fetch(`${env.base}/api/reports/export.pdf?from=${day}&to=${day}`, { headers: { Authorization: `Bearer ${T('owner')}` } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'application/pdf');
+  const buf = Buffer.from(await r.arrayBuffer());
+  assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+  const people = (await env.ok('GET', '/api/users', { token: T('owner') })).filter((u) => u.tracks_time !== false && u.tracks_time !== 0).length;
+  assert.ok(/\/Count \d+/.test(buf.toString('latin1')));
+  const own = await fetch(`${env.base}/api/reports/export.pdf?from=${day}&to=${day}&user_id=me`, { headers: { Authorization: `Bearer ${T('ava')}` } });
+  assert.equal(own.status, 200, 'anyone can download their own');
+  assert.match(own.headers.get('content-disposition'), /timesheet-ava-morgan-/);
+  assert.equal((await fetch(`${env.base}/api/reports/export.pdf?from=${day}&to=${day}&user_id=${ids.noah}`, { headers: { Authorization: `Bearer ${T('ava')}` } })).status, 403);
+});

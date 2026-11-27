@@ -402,7 +402,7 @@
 @media (max-width: 640px) { .shots, .stretch .shots, .shots-more .shots { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; } .shot .shot-on { padding: 0 8px 8px; } }
 /* every page: the tools beside a title stay on the right, also when they wrap under it */
 #view > .page-h > .tools { margin-left: auto; justify-content: flex-end; }
-.viewer { background: rgba(7, 9, 13, .96); }
+.viewer { background: #07090D !important; }
 
 /* ---------- Phase 5: timesheets and reports (web222) */
 /* a column header is a button: click to sort, again to reverse */
@@ -460,3 +460,46 @@ table.t.grid.tsg thead th.nm { z-index: 3; }
 .hr-more.ts-x .hr-menu .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
 @media (max-width: 640px) { .rpc-x small:nth-child(even) { visibility: hidden; } .rpc-b b { font-size: 10.5px; } }
 .hr-more.ts-x > summary.btn { align-items: center !important; }
+
+/* ---------- Phase 5 audit (web223): the timesheet header */
+/* day columns: the sort arrow sits beside the date and only shows when sorted, hovered or focused,
+   so the header row is one line high again */
+table.t.grid.tsg th.tsg-dh .tsg-sb { flex-direction: column; gap: 0; position: relative; padding: 2px 6px; }
+table.t.grid.tsg th.tsg-dh .tsg-ar { position: absolute; right: -10px; top: 50%; transform: translateY(-50%); margin: 0; opacity: 0; transition: opacity .12s; }
+table.t.grid.tsg th.tsg-dh .tsg-ar.on, table.t.grid.tsg th.tsg-dh .tsg-sb:hover .tsg-ar, table.t.grid.tsg th.tsg-dh .tsg-sb:focus-visible .tsg-ar { opacity: 1; }
+table.t.grid.tsg thead th { vertical-align: middle; padding-top: 10px; padding-bottom: 10px; }
+/* the panel's title row: title, key and search on one centred line, with room above the table */
+.tsg-head { align-items: center; padding: 14px 20px; }
+.tsg-head h2 { line-height: 36px; }
+.tsg-tools { margin-left: auto; }
+/* fit Person, seven days, Week and Activity without sideways scrolling down to about 1280px */
+@media (min-width: 641px) and (max-width: 1480px) {
+  table.t.grid.tsg th.nm, table.t.grid.tsg td.nm { width: 220px; padding-left: 16px; }
+  table.t.grid.tsg th.tsg-wk, table.t.grid.tsg td.tsg-wk { width: 176px; padding-left: 14px; }
+  td.tsg-wk .tsg-bar { max-width: 140px; }
+  table.t.grid.tsg th.tsg-act, table.t.grid.tsg td.tsg-act { width: 104px; padding-right: 14px; }
+  table.t.grid.tsg { min-width: 920px; }
+}
+@media (min-width: 641px) and (max-width: 1260px) {
+  table.t.grid.tsg th.nm, table.t.grid.tsg td.nm { width: 190px; padding-left: 14px; }
+  table.t.grid.tsg th.tsg-wk, table.t.grid.tsg td.tsg-wk { width: 160px; }
+  td.tsg-wk .tsg-bar { max-width: 128px; }
+  table.t.grid.tsg th.tsg-act, table.t.grid.tsg td.tsg-act { width: 92px; }
+  table.t.grid.tsg { min-width: 860px; }
+  table.t.grid.tsg th.tsg-dh, table.t.grid.tsg td.tsg-d { padding-left: 2px; padding-right: 2px; }
+}
+@media (max-width: 1260px) { table.t.grid.tsg .tsg-h { font-size: 12.5px; letter-spacing: -.01em; } }
+/* Reports table: names on one line, and every column fits down to 1190px */
+table.t.rp-t td:first-child b { white-space: nowrap; }
+table.t.rp-t th.rp-w { min-width: 170px; }
+table.t.rp-t th, table.t.rp-t td { padding-left: 10px; padding-right: 10px; }
+table.t.rp-t th { white-space: nowrap; }
+@media (max-width: 1260px) { table.t.rp-t th.rp-w { min-width: 150px; } table.t.rp-t .meter { width: 48px; } table.t.rp-t th, table.t.rp-t td { padding-left: 7px; padding-right: 7px; } }
+/* the name and time on a screenshot read the same in both themes: white on a dark chip */
+.sh-sgrid a > span:last-child { background: rgba(10, 12, 18, .78) !important; color: #FFFFFF !important; }
+/* event pins on the shift chart: dark numbers on the amber pin read in light mode too */
+:root[data-mode="light"] .sh-pin.c-brk, :root[data-mode="light"] .sh-evs i.c-brk { background: #F0A63A; color: #241500; }
+:root[data-mode="light"] .sh-pin.c-late, :root[data-mode="light"] .sh-evs i.c-late { background: #B42318; color: #FFFFFF; }
+/* the timesheet title row keeps room under the search box (a flush-panel rule was taking its bottom padding) */
+.panel.tsg-panel > .tsg-head { padding: 14px 20px 14px !important; }
+.panel.flush > header:has(.lst-find) { padding-bottom: 14px; }

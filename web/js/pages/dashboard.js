@@ -286,11 +286,11 @@ export const teamPage = {
     const plannedSoFar = P.reduce((a, p) => a + (p.plan ? Math.max(0, Math.min(p.plan[1], M.end) - p.plan[0]) : 0), 0);
     const ofPlan = plannedSoFar ? Math.round((100 * k.worked_secs) / 60 / plannedSoFar) : null;
     let big, say;
-    if (!isToday) { big = `${g('done')} of ${n} worked`; say = `${dur(k.worked_secs)} worked${ofPlan != null ? `, ${ofPlan}% of what was planned` : ''}.`; }
+    if (!isToday) { big = `${g('done')} of ${n} worked`; say = `${dur(k.worked_secs)} worked${planWord(k.worked_secs, plannedSoFar, 'planned')}.`; }
     else if (!n) { big = 'Nobody here yet'; say = 'Add people on the People page and their day shows here.'; }
     else if (M.nowRel < M.lo) { big = `Starts at ${short(M.clock(M.lo))}`; say = `In ${dur((M.lo - M.nowRel) * 60)}. ${k.working ? `${plural(k.working, 'person is', 'people are')} already working.` : ''}`; }
-    else if (M.nowRel >= M.hi) { big = k.working ? `${k.working} still working` : `${g('done')} of ${n} worked`; say = `The shift ended at ${short(M.clock(M.hi))}. ${dur(k.worked_secs)} worked${ofPlan != null ? `, ${ofPlan}% of what was planned` : ''}.`; }
-    else { big = `${k.working} of ${inShift} working`; say = `${dur((M.hi - M.nowRel) * 60)} left. ${dur(k.worked_secs)} worked so far${ofPlan != null ? `, ${ofPlan}% of what was planned by now` : ''}.`; }
+    else if (M.nowRel >= M.hi) { big = k.working ? `${k.working} still working` : `${g('done')} of ${n} worked`; say = `The shift ended at ${short(M.clock(M.hi))}. ${dur(k.worked_secs)} worked${planWord(k.worked_secs, plannedSoFar, 'planned')}.`; }
+    else { big = `${k.working} of ${inShift} working`; say = `${dur((M.hi - M.nowRel) * 60)} left. ${dur(k.worked_secs)} worked so far${planWord(k.worked_secs, plannedSoFar, 'planned by now')}.`; }
     const started = P.filter((p) => p.m.first_start), late = P.filter((p) => p.m.late_by_min > 0), missing = P.filter((p) => p.g === 'not_started' || p.g === 'absent');
     const lateWords = [...late.map((p) => `${first(p.m.name)} late`), ...missing.map((p) => `${first(p.m.name)} ${isToday ? 'missing' : 'absent'}`)];
     const tiles = [
@@ -397,6 +397,13 @@ actions['dz-open'] = (el) => {
   if (pg === 'team') openCustomize('team', TEAM_SECS, () => redraw(), el);
   else openCustomize('me', meSecs(), () => meRedraw(), el);
 };
+
+// "of 72h planned, 10h 20m behind": hours against the plan in hours, never a bare percentage
+function planWord(workedSecs, plannedMin, what) {
+  if (!plannedMin) return '';
+  const d = workedSecs / 60 - plannedMin;
+  return `, of ${dur(plannedMin * 60)} ${what}${Math.abs(d) < 15 ? '' : ` (${dur(Math.abs(d) * 60)} ${d > 0 ? 'ahead' : 'behind'})`}`;
+}
 
 // the owner's boost, at the top of the page: the button and whether one went out this shift
 function boostTop(d, isToday) {
@@ -530,14 +537,14 @@ export const mePage = {
     const expected = shift && isToday ? Math.max(0, Math.min(shift[1], nowRel) - shift[0]) : 0;
     const bits = [];
     // two figures, never one blended: done against the day's target, then ahead or behind where they'd be by now
-    if (isToday && expected > 30) { const due = expected * (k.daily_target_secs / 60 / Math.max(1, shift[1] - shift[0])), diff = k.worked_secs / 60 - due; bits.push(`${dur(k.worked_secs)} of your ${dur(k.daily_target_secs)} today.`, Math.abs(diff) < 15 ? `On pace: ${dur(due * 60)} was due by now.` : diff > 0 ? `${dur(diff * 60)} ahead of where you’d be by now.` : `${dur(-diff * 60)} behind where you’d be by now (${dur(due * 60)}).`); }
+    if (isToday && expected > 30) { const due = expected * (k.daily_target_secs / 60 / Math.max(1, shift[1] - shift[0])), diff = k.worked_secs / 60 - due; bits.push(`${dur(k.worked_secs)} of your ${dur(k.daily_target_secs)} today.`, Math.abs(diff) < 15 ? `On pace: ${dur(due * 60)} was due by now.` : diff > 0 ? `${dur(diff * 60)} ahead of where you’d be by now.` : `${dur(-diff * 60)} behind where you’d be by now.`); }
     if (att.first_in) bits.push(att.late_by_min ? `You started at ${tod(att.first_in, tz)}, ${dur(att.late_by_min * 60)} late.` : `You started on time at ${tod(att.first_in, tz)}.`);
     if (isToday && brk && nowRel < brk[0]) bits.push(`Your planned break is at ${clock(brk[0])}.`);
     if (!bits.length) bits.push(shift ? `Your shift ${isToday ? 'is' : 'was'} ${clock(shift[0])} to ${clock(shift[1])}.` : `Your target is ${dur(k.daily_target_secs)}.`);
     const tiles = [
       { l: 'Breaks', v: dur(k.break_secs), f: k.break_count ? plural(k.break_count, 'break') : isToday ? 'None yet' : 'None' },
       { l: 'Activity', v: pctText(k.activity_pct), f: 'Keyboard and mouse' },
-      isToday && shift && nowRel < shift[1] ? { l: 'Left in shift', v: dur((shift[1] - Math.max(nowRel, shift[0])) * 60), f: `Ends ${clock(shift[1])}` } : { l: 'This week', v: dur(k.week_secs), f: k.week_pace_pct == null ? `of ${hoursText(k.week_target_secs)}` : `${pctText(k.week_pace_pct)} of pace` },
+      isToday && shift && nowRel < shift[1] ? { l: 'Left in shift', v: dur((shift[1] - Math.max(nowRel, shift[0])) * 60), f: `Ends ${clock(shift[1])}` } : { l: 'This week', v: dur(k.week_secs), f: `of ${hoursText(k.week_target_secs)}` },
     ];
     // where the time went: each task's stretches of real work (breaks and idle cut out), biggest first
     const work = segs.filter((s) => s[2] === 'w');

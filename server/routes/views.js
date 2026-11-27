@@ -155,6 +155,87 @@ module.exports = (ctx) => {
     return { raw: buf, type: X.XLSX_TYPE, headers: { 'Content-Disposition': `attachment; filename="timesheets-${from}-to-${to}.xlsx"`, 'Cache-Control': 'no-store' } };
   });
 
+  // A signed-off timesheet: one A4 page a person for the period, from the design on the Phase 5 canvas.
+  // Each day's start, stop, breaks and hours, the period against what was expected, and two signature lines.
+  route('GET', '/api/reports/export.pdf', ({ user, query }) => {
+    const { Pdf, width, PAGE_W, PAGE_H } = require('../lib/pdf');
+    const { from, to } = rangeParams(query);
+    const list = members(user, query);
+    const g = calc.grid(list, from, to);
+    need(g.rows.length, 404, 'Nobody to put on a timesheet');
+    const INK = '#14171F', SOFT = '#4A5263', FAINT = '#5F6878', RULE = '#E2E5EA';
+    const dur = (s) => { const m = Math.round((s || 0) / 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+    const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayOf = (d) => { const t = new Date(`${d}T00:00:00Z`); return `${DOW[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()].slice(0, 3)}`; };
+    const longOf = (d) => { const t = new Date(`${d}T00:00:00Z`); return `${t.getUTCDate()} ${MON[t.getUTCMonth()]} ${t.getUTCFullYear()}`; };
+    const clock = (iso, tz) => { if (!iso) return '–'; const m = T.localMinOfDay(Date.parse(iso), tz); const h = Math.floor(m / 60); return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+    const hhmm = (v) => { if (!v) return ''; const [h, m] = String(v).split(':').map(Number); return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+    const STATUS = { present: 'On time', late: 'Late', absent: 'Absent', leave: 'On leave', holiday: 'Holiday', off: 'Day off', upcoming: 'Not yet', not_started: 'Not started' };
+    const org = cfg.orgName || 'Staffwarden';
+    const teamName = (id) => (id ? (db.prepare('SELECT name FROM teams WHERE id = ?').get(id) || {}).name : null);
+    const made = new Date(clockNow() + calc.companyTz() * 60000);
+    const madeText = `Made on ${made.getUTCDate()} ${MON[made.getUTCMonth()]} ${made.getUTCFullYear()}, ${clock(new Date(clockNow()).toISOString(), calc.companyTz())}`;
+    const doc = new Pdf();
+    const L = 44, R = PAGE_W - 44;
+    g.rows.forEach((r, n) => {
+      if (n) doc.page();
+      const u = list.find((x) => x.id === r.user_id) || {};
+      const tz = r.tz_offset_min || 0;
+      doc.text(L, 52, org, { size: 12, bold: true, color: INK });
+      doc.text(L, 66, 'Timesheet from Staffwarden', { size: 8.5, color: SOFT });
+      doc.text(R, 54, 'Timesheet', { size: 16, bold: true, color: INK, align: 'right' });
+      doc.text(R, 68, `${longOf(from)} to ${longOf(to)}`, { size: 8.5, color: SOFT, align: 'right' });
+      doc.line(L, 80, R, 80, { color: INK, w: 1.4 });
+      const facts = [['Person', r.name], ['Role', r.title || 'Employee'], ['Team', teamName(u.team_id) || 'No team'], ['Shift', u.shift_start ? `${hhmm(u.shift_start)} to ${hhmm(u.shift_end)}` : `${hhmm(cfg.shiftStart)} to ${hhmm(cfg.shiftEnd)}`]];
+      const fw = (R - L) / 4;
+      facts.forEach(([k, v], i) => { doc.text(L + i * fw, 100, k, { size: 7.5, bold: true, color: FAINT }); doc.text(L + i * fw, 113, v, { size: 9.5, bold: true, color: INK, maxW: fw - 8 }); });
+      // the days
+      const cols = [[L, 'Day', 'left'], [L + 86, 'Status', 'left'], [L + 250, 'Started', 'right'], [L + 312, 'Stopped', 'right'], [L + 370, 'Breaks', 'right'], [L + 432, 'Worked', 'right'], [R, 'Expected', 'right']];
+      let y = 142;
+      cols.forEach(([x, t, a]) => doc.text(x, y, t, { size: 7.5, bold: true, color: FAINT, align: a }));
+      doc.line(L, y + 6, R, y + 6, { color: INK, w: 0.8 });
+      y += 22;
+      const t = r.totals;
+      for (const d of g.days) {
+        const c = r.cells[d], off = !c.worked_secs && ['off', 'holiday', 'leave', 'upcoming'].includes(c.status);
+        const col = off ? FAINT : INK;
+        const st = c.status === 'late' && c.late_by_min ? `Late, ${c.late_by_min} min` : STATUS[c.status] || c.status;
+        const vals = [dayOf(d), st, clock(c.first_in, tz), c.running ? 'Running' : clock(c.last_out, tz), c.break_secs ? dur(c.break_secs) : '–', c.worked_secs ? dur(c.worked_secs) : '–', c.expected_secs ? dur(c.expected_secs) : '–'];
+        cols.forEach(([x, , a], i) => doc.text(x, y, vals[i], { size: 9, color: i === 1 ? SOFT : col, align: a }));
+        doc.line(L, y + 8, R, y + 8, { color: RULE });
+        y += 22;
+        if (y > PAGE_H - 230) break;
+      }
+      doc.line(L, y - 8, R, y - 8, { color: INK, w: 1.2 });
+      doc.text(L, y + 6, 'Total', { size: 9.5, bold: true, color: INK });
+      doc.text(L + 370, y + 6, dur(t.break_secs), { size: 9.5, bold: true, color: INK, align: 'right' });
+      doc.text(L + 432, y + 6, dur(t.worked_secs), { size: 9.5, bold: true, color: INK, align: 'right' });
+      doc.text(R, y + 6, dur(t.expected_secs), { size: 9.5, bold: true, color: INK, align: 'right' });
+      // four numbers
+      y += 30;
+      const diff = t.worked_secs - (t.expected_secs || 0);
+      const boxes = [['Worked', dur(t.worked_secs)], ['Expected', dur(t.expected_secs)], ['Difference', Math.abs(diff) < 60 ? 'On target' : `${dur(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'}`], ['Late starts', String(t.days_late || 0)]];
+      const bw = (R - L - 24) / 4;
+      boxes.forEach(([k, v], i) => { const x = L + i * (bw + 8); doc.rect(x, y, bw, 44, { fill: '#F4F5F8' }); doc.text(x + 10, y + 16, k, { size: 7.5, bold: true, color: FAINT }); doc.text(x + 10, y + 34, v, { size: 12, bold: true, color: INK }); });
+      y += 66;
+      doc.para(L, y, 'Worked time is from the desktop timer, without breaks. Idle time with the timer running counts as worked. Approved changes to time are included and marked in Staffwarden.', { size: 8, color: SOFT, maxW: R - L });
+      // signatures
+      const sy = PAGE_H - 110, half = (R - L - 40) / 2;
+      doc.line(L, sy, L + half, sy, { color: INK, w: 0.8 });
+      doc.line(L + half + 40, sy, R, sy, { color: INK, w: 0.8 });
+      doc.text(L, sy + 14, r.name, { size: 9, bold: true, color: INK });
+      doc.text(L, sy + 26, 'Employee signature and date', { size: 8, color: SOFT });
+      doc.text(L + half + 40, sy + 14, 'Approved by', { size: 9, bold: true, color: INK });
+      doc.text(L + half + 40, sy + 26, 'Manager signature and date', { size: 8, color: SOFT });
+      doc.line(L, PAGE_H - 46, R, PAGE_H - 46, { color: RULE });
+      doc.text(L, PAGE_H - 34, madeText, { size: 7.5, color: FAINT });
+      doc.text(R, PAGE_H - 34, `Page ${n + 1} of ${g.rows.length}`, { size: 7.5, color: FAINT, align: 'right' });
+    });
+    const one = g.rows.length === 1 ? `-${g.rows[0].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : '';
+    return { raw: doc.toBuffer({ title: `Timesheet ${from} to ${to}`, author: org }), type: 'application/pdf', headers: { 'Content-Disposition': `attachment; filename="timesheet${one}-${from}-to-${to}.pdf"`, 'Cache-Control': 'no-store' } };
+  });
+
   route('GET', '/api/audit', ({ user, query }) => {
     needManager(user);
     const limit = Math.min(500, Math.max(1, Number(query.get('limit')) || 100));
