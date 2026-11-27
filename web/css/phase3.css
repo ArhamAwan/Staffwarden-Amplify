@@ -710,3 +710,25 @@ tr.at-flash > td { background: rgba(124, 92, 255, .16) !important; transition: b
 .rpc-x small.today { color: var(--ink); font-weight: 650; }
 @container (max-width: 1px) {}
 @media (max-width: 640px) { .rpc-b em { display: none; } .rpc-b b.in { font-size: 10px; } }
+
+/* the person drawer on the dashboard closes with motion too */
+@keyframes shOut { to { transform: translateX(48px); opacity: 0; } }
+@keyframes shFadeOut { to { opacity: 0; } }
+.sh-dwrap.closing { pointer-events: none; }
+.sh-dwrap.closing > .sh-drawer { animation: shOut .2s cubic-bezier(.4, 0, 1, 1) both !important; }
+.sh-dwrap.closing > .sh-scrim { animation: shFadeOut .2s ease both !important; }
+@media (prefers-reduced-motion: reduce) { .sh-dwrap.closing > * { animation: none !important; } }
+/* the page jumper and the screenshot viewer close with a short fade too */
+.scrim.leaving .jump-p { animation: dropOut .16s ease-in forwards; }
+.viewer.leaving { animation: fadeOut .16s ease-in forwards; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .viewer.leaving, .scrim.leaving .jump-p { animation: none !important; } }
+
+/* while a drawer, dialog or the screenshot viewer is open, the page behind it does not scroll */
+html:has(#view > .sh-dwrap:not(.closing)), html:has(.scrim:not(.leaving)), html:has(.ntk-scrim:not(.leaving)), html:has(.dz-scrim:not(.leaving)), html:has(.viewer:not(.leaving)) { overflow: hidden; }
+html { scrollbar-gutter: stable; }
+.sh-drawer, .tpanel, .modal, .viewer aside, .viewer .stage, .dz, .ntk { overscroll-behavior: contain; }
+
+/* panel headers with a note and a search box: the note sits beside the title, the search on the right */
+.panel > header:has(> h2 + span.muted.small) > h2 + span.muted.small { margin: 0 auto 0 12px; text-align: left; }
+.lb-table .lb-bar i { background: #8E7CF0 !important; }
+:root[data-mode="light"] .lb-table .lb-bar i { background: #5B43CF !important; }

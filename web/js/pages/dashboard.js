@@ -511,10 +511,17 @@ actions['sh-evall'] = () => { ui.evAll = true; redraw(); };
 actions['sh-evn'] = () => { ui.evN += 10; redraw(); };
 actions['sh-evclear'] = () => { ui.evKind = null; ui.evWin = null; ui.evFind = ''; redraw(); };
 actions['sh-f'] = (el) => { ui.filter = el.dataset.f; ui.picked = true; redraw(); };
-actions['sh-person'] = (el) => { if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) loadDetail(ui.sel, here.data.day); };
+actions['sh-person'] = (el) => { if (closing) { clearTimeout(closing); closing = null; const w = here && here.root.querySelector('.sh-dwrap'); if (w) w.classList.remove('closing'); } if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) loadDetail(ui.sel, here.data.day); };
+// the drawer leaves the way it came in: slides back out to the right while the page behind fades back
+let closing = null;
 actions['sh-close'] = () => {
-  ui.sel = null; redraw();
-  if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+  const wrap = here && here.root.isConnected ? here.root.querySelector('.sh-dwrap') : null;
+  const done = () => { closing = null; ui.sel = null; redraw(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); };
+  if (closing) return;
+  let still = false; try { still = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch {}
+  if (!wrap || still) return done();
+  wrap.classList.add('closing');
+  closing = setTimeout(done, 220);
 };
 actions['sh-hide'] = (el) => {
   const key = el.dataset.k, card = el.closest('.sh-need');

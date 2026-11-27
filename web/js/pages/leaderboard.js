@@ -85,7 +85,7 @@ export default {
       return html`<tr class="${me ? 'me' : ''}${i ? '' : ' out'}" data-k="r${r.id}" style="--i:${Math.min(12, d.rows.indexOf(r))}">
         <td class="lb-pl">${badge}${moveTag(r)}</td>
         <td class="nm"><span class="person">${av(r, 36)}<span><b>${r.name}${me ? html` <em>(you)</em>` : ''}</b><span>${r.team || r.title || ''}</span></span></span></td>
-        <td class="lb-barc">${i ? html`<span class="lb-bar"><i style="width:${Math.max(2, Math.round((100 * (valueOf(r, by) || 0)) / maxV))}%"></i></span>` : html`<span class="small muted">${by === 'activity' ? 'Under 2 hours worked' : by === 'points' ? 'No points yet' : 'Hasn’t worked yet'}</span>`}</td>
+        <td class="lb-barc">${i ? html`<span class="lb-bar"><i style="width:${Math.max(2, Math.round(by === 'activity' ? Math.min(100, valueOf(r, by) || 0) : (100 * (valueOf(r, by) || 0)) / maxV))}%"></i></span>` : html`<span class="small muted">${by === 'activity' ? 'Under 2 hours worked' : by === 'points' ? 'No points yet' : 'Hasn’t worked yet'}</span>`}</td>
         ${s.columns.map((c) => html`<td class="r num ${c === by ? 'lb-main' : ''}">${show(r, c)}</td>`)}</tr>`;
     };
     // on a phone: one line per person, the main number on the right
@@ -99,7 +99,7 @@ export default {
     // a big company: find a person (their place stays), 25 at a time
     const found = findPeople([...ranked, ...unranked], q), pg = longList(found, q);
     const table = html`<section class="panel flush lb-table"><header><h2>Everyone</h2><span class="muted small">Ranked by ${RANK[by].toLowerCase()}</span>${d.rows.length > 8 ? findBox(q) : ''}</header>
-      <div class="body">${d.rows.length && !found.length ? noMatch(q) : d.rows.length ? html`<div class="tbl-wrap lb-wide"><table class="t"><thead><tr><th>Place</th><th>Person</th><th class="lb-barc">${RANK[by]}</th>${s.columns.map((c) => html`<th class="r">${COLS[c]}</th>`)}</tr></thead>
+      <div class="body">${d.rows.length && !found.length ? noMatch(q) : d.rows.length ? html`<div class="tbl-wrap lb-wide"><table class="t"><thead><tr><th>Place</th><th>Person</th><th class="lb-barc"><span class="sr">${RANK[by]}, as a bar</span></th>${s.columns.map((c) => html`<th class="r">${COLS[c]}</th>`)}</tr></thead>
         <tbody>${pg.items.map(row)}</tbody></table></div><ol class="lb-list">${pg.items.map(item)}</ol>${pg.more}` : empty('Nobody tracks time yet', 'People appear here once they track time with the desktop app.')}</div></section>`;
     // your spot
     const mine = d.rows.find((r) => r.id === d.me);

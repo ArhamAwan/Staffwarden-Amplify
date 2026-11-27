@@ -5,7 +5,7 @@ import { requireNotifications, resetGate } from './notifygate.js';
 import { html, esc, icon, ago, initials, avColor, HELM, owl, setHomeCurrency } from './util.js';
 import { S, actions, toast, errMsg, tickClocks, hydrateImages, openViewer, dial, timeProblem } from './ui.js';
 import { morph } from './morph.js';
-import { enter, snapshot, pulseChanges } from './motion.js';
+import { enter, snapshot, pulseChanges, leave } from './motion.js';
 import { maybeTour, maybeProjectGuide } from './tour.js';
 import { initNotify, onNotify, resetNotify, bellHtml } from './notify.js';
 import { openTask } from './pages/tasks.js';
@@ -534,7 +534,7 @@ actions.jump = () => {
   const input = box.querySelector('input'), list = box.querySelector('.jump-l');
   let sel = 0, shown = pages;
   const paint = () => { list.innerHTML = shown.map((p, i) => `<li><a href="${esc(p.href)}" class="${i === sel ? 'on' : ''}">${icon(p.ic)}<span>${esc(p.label)}</span></a></li>`).join('') || '<li class="jump-none">No page with that name</li>'; };
-  const close = () => box.remove();
+  const close = () => { if (box.classList.contains('leaving')) return; leave(box); };
   input.addEventListener('input', () => { const q = input.value.trim().toLowerCase(); shown = pages.filter((p) => p.label.toLowerCase().includes(q)); sel = 0; paint(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); paint(); e.preventDefault(); }

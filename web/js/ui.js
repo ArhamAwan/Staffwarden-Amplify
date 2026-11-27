@@ -394,7 +394,7 @@ export function openViewer(index, { onDeleted } = {}) {
     st.classList.toggle('zoom', zoom);
     for (const x of st.querySelectorAll('.v-fit button')) x.setAttribute('aria-pressed', String((x.dataset.v === 'actual') === zoom));
   }
-  function close() { root.remove(); document.removeEventListener('keydown', onKey, true); viewer = null; if (opener && document.contains(opener)) opener.focus(); }
+  function close() { leave(root); document.removeEventListener('keydown', onKey, true); viewer = null; if (opener && document.contains(opener)) opener.focus(); }
   function onKey(e) {
     if (!root.isConnected) return;
     if (overlay().lastElementChild !== root) return;      // a dialog is on top
