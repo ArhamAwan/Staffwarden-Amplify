@@ -1,6 +1,6 @@
-import { html, raw, esc, icon, copyText, tzLabel, hhmmText, hoursText, relTime, plural, dur, tzPlace, zoneName, zoneShort, zoneOffset, fmtMin, tod, nowMs } from '../util.js';
+import { html, raw, esc, icon, initials, avColor, copyText, tzLabel, hhmmText, hoursText, relTime, plural, dur, tzPlace, zoneName, zoneShort, zoneOffset, fmtMin, tod, nowMs } from '../util.js';
 import { get, post, patch, del, qs } from '../api.js';
-import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag, timeInput } from '../ui.js';
+import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag, timeInput, qAttr } from '../ui.js';
 import { isMgr, zoneOptions, readZone } from '../parts.js';
 import { loginsEditor, loginsResult } from '../logins.js';
 import { PRIVATE_KINDS } from './settings.js';
@@ -22,7 +22,7 @@ export default {
     const st = S.settings;
     const active = users.filter((u) => u.active);
     const working = (u) => ['working', 'break', 'idle'].includes(u.state);
-    const needs = (u) => problems(u, downloads).length > 0;
+    const needs = (u) => !!setupOf(u, downloads);
     const inTeam = active.filter((u) => !teamF || String(u.team_id) === teamF);
     const counts = { all: inTeam.length, working: inTeam.filter(working).length, offline: inTeam.filter((u) => u.tracks_time && !working(u)).length, attention: inTeam.filter(needs).length };
     // name what needs doing, so the filter says why: no desktop app yet, an update, or the policy not accepted
@@ -31,42 +31,47 @@ export default {
     const list = inTeam.filter((u) => show === 'working' ? working(u) : show === 'offline' ? u.tracks_time && !working(u) : show === 'attention' ? needs(u) : true)
       .sort((a, b) => (working(b) - working(a)) || a.name.localeCompare(b.name));
     const gone = users.filter((u) => !u.active);
-    const link = (v, label, n) => html`<a class="pfilter" href="#/people${qs({ team: teamF || null, show: v === 'all' ? null : v })}" ${show === v ? raw('aria-current="true"') : ''} data-k="f${v}">${label}<b class="num">${n}</b></a>`;
+    const setup = show === 'attention';
+    const seg = (v, label, n) => html`<button type="button" data-act="q" ${raw(qAttr('show', v === 'all' ? '' : v))} aria-pressed="${String(show === v)}" class="${v === 'attention' && n ? 'pp-warnf' : ''}" data-k="f${v}">${label} <span class="faint num">${n}</span></button>`;
+    const addItem = (act, ic, label, text) => html`<button type="button" role="menuitem" data-act="${act}" ${act === 'edit-user' ? raw('data-id=""') : ''}>${icon(ic)}<span><b>${label}</b><small>${text}</small></span></button>`;
     return html`
-      <div class="page-h"><div><h1>People</h1><p class="sub">${plural(active.length, 'person', 'people')}${counts.working ? ` · ${counts.working} working now` : ''}</p></div>
-        <div class="tools">${owner ? html`<button class="btn" data-act="new-team">New team</button>` : ''}<button class="btn" data-act="edit-user" data-id="">${raw('+')} Add person</button><button class="btn" data-act="create-logins">Create logins</button><button class="btn primary" data-act="invite-many">${icon('mail')} Invite people</button></div></div>
+      <div class="page-h"><div><h1>People</h1><p class="sub">${plural(active.length, 'person', 'people')}${counts.working ? `, ${counts.working} working now` : ''}</p></div>
+        <div class="tools">${owner ? html`<button class="btn" data-act="new-team">New team</button>` : ''}
+          <details class="hr-more pp-add" data-k="pp-add"><summary class="btn primary">${raw('+')} Add people ${icon('dn')}</summary>
+            <div class="hr-menu" role="menu" aria-label="Add people">${addItem('invite-many', 'mail', 'Invite by email', 'They get a link and set their own password.')}${addItem('create-logins', 'lock', 'Create logins', 'For people without a work email: a username and a one-time password.')}${addItem('edit-user', 'user', 'Add one person yourself', 'Fill in their details, then invite them later.')}</div></details></div></div>
 
-      <section class="panel pdefaults"><div class="body">
-        <div class="pd-h"><b>Company schedule</b><span class="muted small">Everyone follows this unless their row says otherwise</span>${owner ? html`<a class="small" href="#/settings">Change</a>` : ''}</div>
-        <dl class="pd-list">
-          <div><dt>Shift</dt><dd class="num">${shiftWords(st.shift_start, st.shift_end)}</dd></div>
-          <div><dt>Break</dt><dd class="num">${st.break_start ? `${hhmmText(st.break_start)} – ${hhmmText(st.break_end)}` : 'None set'}</dd></div>
-          <div><dt>Days</dt><dd>${daysText(st.work_days)}</dd></div>
-          <div><dt>Weekly target</dt><dd class="num">${hoursText(st.weekly_target_min * 60)}</dd></div>
-          <div><dt>Screenshots</dt><dd>${st.shots_per_10 === 0 ? 'Off' : shotsText(st.shots_per_10)}</dd></div>
-          <div><dt>Time zone</dt><dd>${tzPlace(st.tz_name, st.tz_offset_min)}</dd></div>
-        </dl></div></section>
+      <section class="p3-facts pp-sched" aria-label="Company schedule">
+        <div class="p3-fact pp-sched-h"><span class="fv">Company schedule</span>${owner ? html`<a class="fs-link" href="#/settings">Change</a>` : html`<span class="fs">Everyone, unless their row says otherwise</span>`}</div>
+        <div class="p3-fact"><span class="fl">Shift</span><span class="fv num">${shiftWords(st.shift_start, st.shift_end)}</span></div>
+        <div class="p3-fact"><span class="fl">Break</span><span class="fv num">${st.break_start ? `${hhmmText(st.break_start)} – ${hhmmText(st.break_end)}` : 'None set'}</span></div>
+        <div class="p3-fact"><span class="fl">Days</span><span class="fv">${daysText(st.work_days)}</span></div>
+        <div class="p3-fact"><span class="fl">Weekly target</span><span class="fv num">${hoursText(st.weekly_target_min * 60)}</span></div>
+        <div class="p3-fact"><span class="fl">Screenshots</span><span class="fv">${st.shots_per_10 === 0 ? 'Off' : shotsText(st.shots_per_10)}</span></div>
+        <div class="p3-fact"><span class="fl">Time zone</span><span class="fv">${tzPlace(st.tz_name, st.tz_offset_min)}</span></div>
+      </section>
 
-      <div class="pbar">
-        <nav class="pfilters" aria-label="Show">${link('all', 'Everyone', counts.all)}${link('working', 'Working now', counts.working)}${link('offline', 'Not working', counts.offline)}${link('attention', attnLabel, counts.attention)}</nav>
-        <div class="pbar-r">
-          <label class="psearch"><span class="sr">Find a person</span>${icon('search')}<input type="search" id="pfind" placeholder="Find by name or email" autocomplete="off" data-find></label>
-          ${teams.length ? html`<label class="sr" for="tf">Team</label><select id="tf" data-q="team"><option value="">All teams</option>${teams.map((t) => html`<option value="${t.id}" ${String(t.id) === teamF ? raw('selected') : ''}>${t.name}</option>`)}</select>` : ''}
-        </div>
+      <div class="p3-bar pp-bar">
+        <div class="seg" role="group" aria-label="Show">${seg('all', 'Everyone', counts.all)}${seg('working', 'Working now', counts.working)}${seg('offline', 'Not working', counts.offline)}${seg('attention', 'Needs setup', counts.attention)}</div>
+        <label class="psearch pp-find"><span class="sr">Find a person</span>${icon('search')}<input type="search" id="pfind" placeholder="Find by name, email or job" autocomplete="off" data-find></label>
+        ${teams.length ? html`<label class="sr" for="tf">Team</label><select id="tf" class="fsel${teamF ? ' set' : ''}" data-q="team"><option value="">All teams</option>${teams.map((t) => html`<option value="${t.id}" ${String(t.id) === teamF ? raw('selected') : ''}>${t.name}</option>`)}</select>` : ''}
+        ${show !== 'all' || teamF ? html`<span class="p3-count" role="status">Showing ${list.length} of ${plural(active.length, 'person', 'people')}</span>` : ''}
       </div>
 
-      <section class="panel flush plist-panel">${list.length ? html`<ul class="plist"><li class="prow phead" aria-hidden="true"><span>Person</span><span>Right now</span><span>Differs from the company schedule</span><span>Desktop app</span><span></span></li>${list.map((u) => personRow(u, teams, downloads, st))}</ul>`
-        : empty(show === 'all' ? 'No one here yet' : 'No one matches', show === 'all' ? 'Add your first team member with the button above.' : 'Try another filter.')}</section>
+      <section class="panel flush pp-panel">${list.length ? html`<ul class="pp-list"><li class="pp-row pp-head" aria-hidden="true"><span>Person</span><span class="pp-tm">Team</span><span>Right now</span><span>${setup ? 'What needs doing' : 'Schedule'}</span><span></span></li>${list.map((u) => personRow(u, teams, downloads, st, { setup }))}</ul>`
+        : empty(show === 'all' ? 'No one here yet' : show === 'attention' ? 'Everyone is set up' : 'No one matches', show === 'all' ? 'Add your first team member with Add people.' : show === 'attention' ? 'Nobody is waiting on an invite, a desktop app or an update.' : 'Try another filter.', { icon: show === 'attention' ? 'check' : 'users' })}</section>
 
-      ${gone.length ? html`<details class="panel pgone" data-k="gone"><summary>Deactivated <span class="muted">${gone.length}</span></summary><ul class="plist">${gone.map((u) => personRow(u, teams, downloads, st))}</ul></details>` : ''}
+      ${gone.length ? html`<details class="panel pgone" data-k="gone"><summary>Deactivated <span class="muted">${gone.length}</span></summary><ul class="pp-list">${gone.map((u) => personRow(u, teams, downloads, st, {}))}</ul></details>` : ''}
 
-      <section class="panel"><header><h2>Teams</h2><span class="muted small">Managers only see the teams they are assigned to</span></header><div class="body">
-        ${teams.length ? html`<div class="tcards">${teams.map((t) => html`<div class="tcard" data-k="t${t.id}">
-          <div class="tc-h"><b>${t.name}</b><span class="muted small">${plural(t.members, 'member')}</span></div>
-          <p class="small muted">${t.managers.length ? 'Managed by ' + t.managers.map((m) => m.name).join(', ') : 'No manager assigned'}</p>
-          ${(() => { const d = teamDiffs(t); return d.length ? html`<ul class="tc-diff">${d.map(([k, v]) => html`<li><span class="tc-dv"><span>${k}</span> <b>${v}</b></span></li>`)}</ul>` : html`<p class="small tc-same">Follows the company settings</p>`; })()}
-          ${owner ? html`<div class="tc-a"><button class="btn primary sm" data-act="team-settings" data-id="${t.id}">Team settings</button><button class="linkbtn" data-act="rename-team" data-id="${t.id}" data-name="${t.name}">Rename</button><button class="linkbtn danger" data-act="del-team" data-id="${t.id}" data-name="${t.name}">Delete</button></div>` : ''}
-        </div>`)}</div>` : empty('No teams yet', owner ? 'Teams let you give each manager their own group of people. Create one with New team.' : 'No teams yet.')}</div></section>`;
+      <div class="pp-sec"><h2>Teams</h2><span class="muted small">Managers only see the teams they run.</span></div>
+      ${teams.length ? html`<div class="pp-teams">${teams.map((t) => {
+        const mem = active.filter((u) => u.team_id === t.id), d = teamDiffs(t);
+        return html`<section class="pp-team" data-k="t${t.id}" aria-label="${t.name}">
+          <h3>${t.name} <span>${plural(t.members, 'person', 'people')}</span></h3>
+          <div class="pp-tline">${mem.length ? html`<span class="p3-stack">${mem.slice(0, 5).map((u) => html`<span class="avatar" style="background:${avColor(u.id)}" title="${u.name}">${initials(u.name)}</span>`)}${mem.length > 5 ? html`<span class="avatar more">+${mem.length - 5}</span>` : ''}</span>` : ''}<span>${t.managers.length ? `Run by ${t.managers.map((m) => m.name).join(', ')}` : 'No manager yet'}</span></div>
+          <div class="pp-tline">${d.length ? html`<span class="pp-chip" title="${d.map(([k, v]) => `${k}: ${v}`).join(', ')}">${d[0][0]}: ${d[0][1]}</span>${d.length > 1 ? html`<span class="pp-chip more" title="${d.slice(1).map(([k, v]) => `${k}: ${v}`).join(', ')}">+${d.length - 1}</span>` : ''}` : html`<span class="faint">Follows the company settings</span>`}</div>
+          ${owner ? html`<div class="pp-tact"><button class="btn sm" data-act="team-settings" data-id="${t.id}">Team settings</button><button class="linkbtn" data-act="rename-team" data-id="${t.id}" data-name="${t.name}">Rename</button><button class="linkbtn danger" data-act="del-team" data-id="${t.id}" data-name="${t.name}">Delete</button></div>` : ''}
+        </section>`;
+      })}</div>` : html`<section class="panel">${empty('No teams yet', owner ? 'Teams give each manager their own group of people. Create one with New team.' : 'No teams yet.', { icon: 'users' })}</section>`}`;
   },
 };
 
@@ -76,7 +81,7 @@ document.addEventListener('input', (e) => {
   if (!e.target || !e.target.matches || !e.target.matches('input[data-find]')) return;
   if (!findStyle) { findStyle = document.createElement('style'); document.head.appendChild(findStyle); }
   const v = e.target.value.trim().toLowerCase().replace(/["\\]/g, '');
-  findStyle.textContent = v ? `.prow[data-find]:not([data-find*="${v}"]) { display: none; }` : '';
+  findStyle.textContent = v ? `.prow[data-find]:not([data-find*="${v}"]), .pp-row[data-find]:not([data-find*="${v}"]) { display: none; }` : '';
 });
 
 // ---------- one person ----------
@@ -211,34 +216,74 @@ function differences(u, teams, st) {
   return out;
 }
 
-function statusOf(u) {
-  if (!u.active) return html`${tag('off', 'Deactivated')}`;
-  if (u.invited) return html`${tag('late', 'Invited')}<span class="ps-seen small muted">Sent ${relTime(u.invited_at)}, not joined yet</span>`;
+// What someone still needs before their time is tracked properly, and what to do about it.
+function setupOf(u, downloads) {
+  if (!u.active) return null;
+  if (u.invited) return { text: 'Has not joined yet', act: 'invite-again', label: 'Invite again' };
   if (u.login_waiting) {
     const out = u.login_expires_at && Date.parse(u.login_expires_at) < nowMs();
-    return html`${tag('late', out ? 'Password ran out' : 'Login not used yet')}<span class="ps-seen small muted">${out ? 'Make a new one' : `Works until ${new Date(u.login_expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}</span>`;
+    return { text: out ? 'Their one-time password ran out' : 'Has not signed in with their login yet', act: out ? 'otp-new' : null, label: 'New password' };
   }
-  if (!u.tracks_time) return html`<span class="faint small">Does not track time</span>`;
-  const label = { working: ['working', 'Working'], break: ['break', 'On a break'], idle: ['idle', 'Idle'], no_signal: ['no_signal', 'No signal'] }[u.state];
-  const seen = u.last_seen_at ? (Date.now() - Date.parse(u.last_seen_at) < 90000 ? 'Active just now' : `Last active ${relTime(u.last_seen_at)}`) : 'No work tracked yet';
-  return html`${label ? tag(label[0], label[1]) : tag('offline', 'Not working')}<span class="ps-seen small muted">${seen}</span>`;
+  const p = problems(u, downloads);
+  if (!p.length) return null;
+  const app = p.find((x) => x.kind === 'app');
+  if (app && !u.app_version) return { text: 'No desktop app yet, so nothing is tracked' };
+  if (p.some((x) => x.kind === 'policy')) return { text: 'Has not accepted the tracking policy in the desktop app' };
+  return { text: `App ${u.app_version}: updates itself to ${latestFor(u, downloads)} next time it opens`, update: true };
 }
 
-function personRow(u, teams, downloads, st) {
-  const diffs = differences(u, teams, st), probs = problems(u, downloads);
-  const kind = KIND_OF(u.app_platform);
-  return html`<li class="prow${u.active ? '' : ' off'}" data-k="u${u.id}" data-find="${(u.name + ' ' + u.email + ' ' + (u.title || '')).toLowerCase()}">
-    <div class="pr-who">${person({ id: u.id, name: u.name }, u.title || u.email)}${u.role !== 'employee' || u.hr || u.is_dev ? html`<span class="pr-tags">${u.role !== 'employee' ? html`<span class="prole ${u.role}">${ROLE[u.role]}</span>` : ''}${u.hr ? html`<span class="prole hr">HR</span>` : ''}${u.is_dev ? html`<span class="prole dev">Developer</span>` : ''}</span>` : ''}</div>
-    <div class="pr-state">${statusOf(u)}</div>
-    <div class="pr-info">${diffs.length ? html`<ul class="pchips">${diffs.map((d) => html`<li>${d}</li>`)}</ul>` : (u.tracks_time ? html`<span class="faint small">Company schedule</span>` : '')}
-      ${probs.some((p) => p.kind === 'policy') ? html`<ul class="pflags"><li class="warn">Has not accepted the policy</li></ul>` : ''}</div>
-    <div class="pr-app small">${u.app_version ? html`<span class="num">${u.app_version}${kind ? ' · ' + OS_NAME[kind] : ''}</span>${latestFor(u, downloads) ? html`<span class="pupd">Update to ${latestFor(u, downloads)}</span>` : html`<span class="faint">Up to date</span>`}` : u.tracks_time ? html`<span class="faint">Not installed</span>` : ''}</div>
-    <div class="pr-act">${u.invited && u.active ? html`<button type="button" class="btn sm" data-act="invite-again" data-id="${u.id}" data-name="${u.name}">Invite again</button>` : ''}${(u.username || u.login_waiting) && u.active && u.role !== 'owner' && u.id !== S.me.id && (S.me.role === 'owner' || u.role === 'employee') && ((!u.hr && !u.is_dev) || (S.me.role === 'owner' && !S.me.dev_owner)) ? html`<button type="button" class="btn sm" data-act="otp-new" data-id="${u.id}" data-name="${u.name}">New password</button>` : ''}${u.tracks_time && u.active && !u.invited ? html`<a class="btn sm" href="#/timeline?user=${u.id}">View day</a>` : ''}${(u.role === 'owner' && (S.me.dev_owner || S.me.role !== 'owner')) || (u.is_dev && S.me.role !== 'owner' && u.id !== S.me.id) ? '' : html`<button class="btn sm" data-act="edit-user" data-id="${u.id}">Edit</button>`}${S.me.role === 'owner' && u.active && u.role !== 'owner' ? html`<button class="btn sm${u.fun_mode ? ' gm-on-btn' : ''}" data-act="fun-edit" data-id="${u.id}" data-name="${u.name}" aria-label="Fun modes for ${u.name}" title="Fun modes">${u.fun_mode ? 'God mode' : 'Fun'}</button>` : ''}</div>
+const viewerTz = () => S.me.tz_offset_min ?? S.settings.tz_offset_min;
+function statusOf(u, downloads, { setup = false } = {}) {
+  if (!u.active) return html`${tag('off', 'Deactivated')}`;
+  if (u.invited) return html`${tag('late', 'Invited')}<small>Sent ${relTime(u.invited_at)}, not joined yet</small>`;
+  if (u.login_waiting) {
+    const out = u.login_expires_at && Date.parse(u.login_expires_at) < nowMs();
+    return html`${tag('late', out ? 'Password ran out' : 'Login not used yet')}<small>${out ? 'Make a new one' : `Works until ${new Date(u.login_expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}</small>`;
+  }
+  if (!u.tracks_time) return html`${tag('off', 'No timer')}<small>Does not track time</small>`;
+  const label = { working: ['working', 'Working'], break: ['break', 'On a break'], idle: ['idle', 'Idle'], no_signal: ['no_signal', 'No signal'] }[u.state];
+  const tz = viewerTz();
+  const hrs = u.today_secs >= 60 ? `${dur(u.today_secs)} today` : null;
+  let line;
+  if (u.state === 'working') line = [hrs, u.first_start ? `since ${tod(u.first_start, tz)}` : null].filter(Boolean).join(', ') || 'Just started';
+  else if (u.state === 'break') line = [hrs, u.state_since ? `on a break since ${tod(u.state_since, tz)}` : null].filter(Boolean).join(', ');
+  else if (u.state === 'idle') line = [hrs, u.state_since ? `idle since ${tod(u.state_since, tz)}` : null].filter(Boolean).join(', ');
+  else if (u.state === 'no_signal') line = [hrs, u.state_since ? `no signal since ${tod(u.state_since, tz)}` : null].filter(Boolean).join(', ');
+  else line = hrs ? `${hrs}, seen ${relTime(u.last_seen_at)}` : u.last_seen_at ? `Last active ${relTime(u.last_seen_at)}` : 'No work tracked yet';
+  const upd = !setup && latestFor(u, downloads);
+  return html`${label ? tag(label[0], label[1]) : tag('offline', 'Not working')}<small class="${upd ? 'warn-t' : ''}">${line}${upd ? ', update waiting' : ''}</small>`;
+}
+
+const canEditUser = (u) => !((u.role === 'owner' && (S.me.dev_owner || S.me.role !== 'owner')) || (u.is_dev && S.me.role !== 'owner' && u.id !== S.me.id));
+const canNewPassword = (u) => (u.username || u.login_waiting) && u.active && u.role !== 'owner' && u.id !== S.me.id && (S.me.role === 'owner' || u.role === 'employee') && ((!u.hr && !u.is_dev) || (S.me.role === 'owner' && !S.me.dev_owner));
+
+function personRow(u, teams, downloads, st, { setup = false } = {}) {
+  const diffs = differences(u, teams, st).filter((d) => !/^Team: |^Manages |^Sees everyone/.test(d));
+  const fix = setup ? setupOf(u, downloads) : null;
+  const tags = [u.role !== 'employee' ? html`<span class="pp-role ${u.role}">${ROLE[u.role]}</span>` : '', u.hr ? html`<span class="pp-role hr">HR</span>` : '', u.is_dev ? html`<span class="pp-role dev">Developer</span>` : ''].filter(Boolean);
+  const manages = u.role === 'manager' ? (u.manages.length ? `Manages ${u.manages.map((id) => (teams.find((t) => t.id === id) || {}).name).filter(Boolean).join(', ')}` : 'Sees everyone') : null;
+  const owner = S.me.role === 'owner';
+  const item = (attrs, ic, label, sub = '', cls = '') => html`<button type="button" role="menuitem" class="${cls}" ${raw(attrs)}>${icon(ic)}<span><b>${label}</b>${sub ? html`<small>${sub}</small>` : ''}</span></button>`;
+  const da = (act) => `data-act="${act}" data-id="${u.id}" data-name="${esc(u.name)}"`;
+  const items = [
+    canEditUser(u) ? item(da('edit-user'), 'user', 'Edit details', 'Name, job, team, role, schedule and tracking') : '',
+    owner && u.active && u.role !== 'owner' ? item(da('fun-edit'), 'bolt', u.fun_mode ? 'God mode is on' : 'Fun modes', u.fun_mode ? 'Change or turn it off' : 'Tasks as quests, with XP') : '',
+    canNewPassword(u) ? item(da('otp-new'), 'lock', 'Make a new password', 'A one-time password for them to sign in with') : '',
+    u.invited && u.active ? item(da('invite-again'), 'mail', 'Invite again', 'Send the email again') : '',
+    canEditUser(u) && u.id !== S.me.id && u.role !== 'owner' ? item(`${da('toggle-active')} data-active="${u.active ? 1 : 0}"`, u.active ? 'out' : 'refresh', u.active ? 'Deactivate' : 'Reactivate', u.active ? 'Signs them out; their history is kept' : 'Lets them sign in and track time again', u.active ? 'pp-danger' : '') : '',
+  ].filter((x) => x !== '');
+  const dayBtn = u.tracks_time && u.active && !u.invited && !(fix && fix.act);
+  return html`<li class="pp-row${u.active ? '' : ' off'}" data-k="u${u.id}" data-find="${(u.name + ' ' + u.email + ' ' + (u.title || '')).toLowerCase()}">
+    <div class="pp-who"><span class="avatar" style="background:${avColor(u.id)}" aria-hidden="true">${initials(u.name)}</span><span class="pp-two"><span class="pp-name"><b>${u.name}</b>${tags}</span><span class="pp-sub">${u.title || u.email}</span></span></div>
+    <div class="pp-tm"><span>${u.team || html`<span class="faint">No team</span>`}</span>${manages ? html`<small>${manages}</small>` : ''}</div>
+    <div class="pp-state">${statusOf(u, downloads, { setup })}</div>
+    <div class="pp-sch">${fix ? html`<span class="pp-fix">${fix.text}</span>`
+      : diffs.length ? html`<span class="pp-chip" title="${diffs.join(', ')}">${diffs[0]}</span>${diffs.length > 1 ? html`<span class="pp-chip more" title="${diffs.slice(1).join(', ')}">+${diffs.length - 1}</span>` : ''}`
+      : u.tracks_time && u.active ? html`<span class="faint">Company schedule</span>` : ''}</div>
+    <div class="pp-act">${fix && fix.act ? html`<button type="button" class="btn sm" data-act="${fix.act}" data-id="${u.id}" data-name="${u.name}">${fix.label}</button>` : ''}${dayBtn ? html`<a class="btn sm" href="#/timeline?user=${u.id}">View day</a>` : ''}${items.length ? html`<details class="hr-more pp-more" data-k="pm${u.id}"><summary class="btn sm icon" aria-label="More for ${u.name}" title="More">${raw('<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>')}</summary><div class="hr-menu" role="menu" aria-label="More for ${u.name}">${items}</div></details>` : ''}</div>
   </li>`;
 }
 
-
-// Which desktop app version the person last used, and whether a newer one is on the server.
 const cmpV = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const KIND_OF = (p) => (/^win32/.test(p || '') ? 'windows' : /^darwin arm64/.test(p || '') ? 'mac-arm' : /^darwin/.test(p || '') ? 'mac-intel' : null);
 const OS_NAME = { windows: 'Windows', 'mac-arm': 'Mac', 'mac-intel': 'Mac' };

@@ -25,8 +25,20 @@ module.exports = (ctx) => {
   route('GET', '/api/users', ({ user, query }) => {
     needManager(user);
     const includeInactive = query.get('all') === '1';
-    const live = calc.liveStates(visibleUsers(user, { includeInactive }));
-    return visibleUsers(user, { includeInactive }).map((u) => ({ ...userOut(u, user), state: (live.get(u.id) || {}).state || 'offline' }));
+    const list = visibleUsers(user, { includeInactive });
+    const live = calc.liveStates(list);
+    // hours so far on each person's own work day, and when they started, for the People list
+    const trackers = list.filter((u) => u.active && u.tracks_time);
+    const days = new Map(trackers.map((u) => [u.id, calc.todayOf(u)]));
+    const span = [...days.values()].sort();
+    let range = null;
+    try { range = trackers.length ? calc.makeRange(trackers, span[0], span[span.length - 1]) : null; } catch { range = null; }
+    return list.map((u) => {
+      const lv = live.get(u.id) || {};
+      let today = null;
+      if (range && days.has(u.id)) { try { const m = range.get(u, days.get(u.id)); today = { today_secs: m.worked_secs, first_start: m.first_start || null }; } catch { today = null; } }
+      return { ...userOut(u, user), state: lv.state || 'offline', state_since: lv.since || null, ...(today || {}) };
+    });
   });
 
   route('GET', '/api/users/:id', ({ user, params }) => userOut(targetUser(user, params.id), user));
