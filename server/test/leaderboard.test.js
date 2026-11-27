@@ -52,3 +52,18 @@ test('only the owner and developers change it; people are told when it shows mor
   assert.equal(r.rows.find((x) => x.name === 'Bilal').place, null);
   assert.ok(env.app.db.prepare("SELECT 1 FROM audit WHERE action = 'leaderboard.settings'").get());
 });
+
+test('an earlier week or month shows its whole period and final places', async () => {
+  const now = await env.ok('GET', '/api/leaderboard', { token: env.tokens.owner });
+  assert.equal(now.past, false);
+  const lastWeekDay = new Date(Date.parse(`${now.from}T00:00:00Z`) - 3 * 864e5).toISOString().slice(0, 10);
+  const lw = await env.ok('GET', `/api/leaderboard?at=${lastWeekDay}`, { token: env.tokens.owner });
+  assert.equal(lw.past, true);
+  assert.ok(lw.to < now.from, 'last week ends before this one starts');
+  assert.equal(new Date(`${lw.from}T00:00:00Z`).getUTCDay(), 1, 'starts on a Monday');
+  assert.ok(!lw.rows.some((r) => r.place), 'nobody worked last week');
+  const lm = await env.ok('GET', `/api/leaderboard?period=month&at=${new Date(Date.parse(`${now.today.slice(0, 8)}01T00:00:00Z`) - 864e5).toISOString().slice(0, 10)}`, { token: env.tokens.owner });
+  assert.equal(lm.past, true); assert.equal(lm.from.slice(8), '01'); assert.equal(lm.to, lm.ends);
+  const future = await env.ok('GET', '/api/leaderboard?at=2999-01-01', { token: env.tokens.owner });
+  assert.equal(future.past, false, 'a day after today means now');
+});

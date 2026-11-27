@@ -1,6 +1,6 @@
 import { html, raw, icon, initials, avColor, dur, pctText, dayNum, dow, addDays, monthKey, monthStart, monthEnd, addMonths, monthLabel, todayIn, tod, hhmmText, plural, LEAVE_KIND, eachDay, dayLong } from '../util.js';
-import { get, qs } from '../api.js';
-import { S, ring, kpis, person, empty, qAttr, dateNav, toneFor, tag, meter, findPeople, findBox, longList, noMatch } from '../ui.js';
+import { get, post, qs } from '../api.js';
+import { S, actions, openModal, toast, errMsg, ring, kpis, person, empty, qAttr, dateNav, toneFor, tag, meter, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { isMgr, loadPeople, select, teamSelect, dayNav, companyToday, myToday, withZone } from '../parts.js';
 
 // One word or phrase per status, the same everywhere on this page.
@@ -99,25 +99,40 @@ function dayView({ g, mg, day, today }, q) {
 // the day as a bento: who is in (a ring), who was late, who is missing
 const first = (n) => String(n).split(' ')[0];
 const face = (r) => html`<span class="avatar sm" style="background:${avColor(r.user_id)}" title="${r.name}">${initials(r.name)}</span>`;
+// "Shift began 9:00 AM, 2h 39m ago", from the person's shift and how much of it has gone by
+function began(x) {
+  const p = (S.people || []).find((u) => u.id === x.r.user_id), e = p && p.effective;
+  if (!e || !e.shift_start) return '';
+  const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+  const len = e.shift_end ? ((toMin(e.shift_end) - toMin(e.shift_start) + 1440) % 1440) || 1440 : 0;
+  const gone = len && x.c.expected_secs ? Math.round((len * (x.c.expected_done_secs || 0)) / x.c.expected_secs) : 0;
+  return `Began ${hhmmText(e.shift_start)}${gone > 0 ? ` · ${gone >= 60 ? `${Math.floor(gone / 60)}h ${String(gone % 60).padStart(2, '0')}m` : `${gone} min`} ago` : ''}`;
+}
+
 function dayBento(rows, { came, absent, waiting, planned, rate }, isToday) {
   const by = (st) => rows.filter((x) => st.includes(x.c.status));
   const inn = by(['present', 'late']), late = by(['late']), wait = by(['not_started']), off = by(['leave', 'holiday']), abs = by(['absent']);
   const working = inn.filter((x) => x.c.running).length;
   const tone = toneFor(rate, 70, 90);
+  const lateSorted = [...late].sort((a, b) => (b.c.late_by_min || 0) - (a.c.late_by_min || 0));
+  const faces = (list) => html`<span class="stack at-faces">${list.slice(0, 4).map((x) => face(x.r))}</span>`;
+  const chk = html`<span class="at-chk">${icon('check')}</span>`;
   const names = (list) => (list.length <= 2 ? list.map((x) => first(x.r.name)).join(' and ') : `${list.slice(0, 3).map((x) => first(x.r.name)).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`);
   return html`<section class="kpis bento at-bento" aria-label="The day at a glance">
     <div class="kpi bt-pr ${tone}"><div class="l">${icon('users')}Present</div>
       <div class="at-pr"><div class="bt-ringw">${ring(rate, tone)}<span class="bt-rv"><b class="num">${came} of ${planned}</b><small>present</small></span></div>
         <ul class="at-leg">${[[working, isToday ? 'working now' : 'worked', 'ok'], [inn.length - working, isToday ? 'stopped or on a break' : '', 'brk'], [wait.length, 'not started', 'late'], [off.length, 'on time off', 'leave']].filter(([n, t]) => n && t).map(([n, t, c]) => html`<li><i class="d-${c}"></i><b class="num">${n}</b> ${t}</li>`)}${!inn.length && !wait.length && !off.length ? html`<li class="muted">Nobody was due to work</li>` : ''}</ul></div>
       ${inn.length ? html`<div class="at-in"><span class="stack">${inn.slice(0, 5).map((x) => face(x.r))}</span><span class="muted small">${names(inn)} ${inn.length === 1 ? 'is' : 'are'} in</span></div>` : ''}</div>
-    <div class="kpi bt-la ${late.length ? 'warn' : ''}"><div class="l">${icon('clock')}Late</div><div class="v">${late.length}</div>
-      ${late.length ? html`<ul class="at-who">${late.slice(0, 3).map((x) => html`<li>${face(x.r)}<span><b>${first(x.r.name)}</b>, ${lateText(x.c.late_by_min || 0)}</span></li>`)}</ul>` : html`<div class="f">Everyone who started was on time</div>`}
-      <div class="f">Started after the ${S.settings.grace_min}-minute grace period</div></div>
-    <div class="kpi bt-ab ${absent ? 'bad' : ''}"><div class="l">${icon('alert')}Absent</div><div class="v">${absent}</div><div class="f">${abs.length ? names(abs) : 'No time tracked, no time off'}</div></div>
-    <div class="kpi bt-of"><div class="l">${icon('sun')}On time off</div><div class="v">${off.length}</div><div class="f">${off.length ? names(off) : 'Approved leave or a holiday'}</div></div>
-    <div class="kpi bt-ns ${waiting ? 'warn' : ''}"><div class="l">${icon('bell')}Not started yet</div><div class="v">${waiting}</div>
-      ${wait.length ? html`<ul class="at-who">${wait.slice(0, 4).map((x) => html`<li>${face(x.r)}<span><b>${first(x.r.name)}</b></span><button class="btn sm" data-act="ci-reply" data-id="${x.r.user_id}">${icon('chat')}Message</button></li>`)}</ul>${wait.length > 4 ? html`<div class="f">and ${wait.length - 4} more below</div>` : ''}`
-        : html`<div class="f">${isToday ? 'Everyone due has started' : 'Nobody was left waiting'}</div>`}</div>
+    <div class="kpi bt-la ${late.length ? 'warn' : ''}"><div class="l">${icon('clock')}Late</div>
+      <div class="at-top"><div class="v">${late.length}</div><span class="at-sub">after the ${S.settings.grace_min}-minute grace</span></div>
+      ${late.length ? html`<ul class="at-rows">${lateSorted.slice(0, 4).map((x) => html`<li>${face(x.r)}<span class="at-nm"><b>${first(x.r.name)}</b></span><span class="at-pill ${(x.c.late_by_min || 0) >= 30 ? 'red' : ''}">${lateText(x.c.late_by_min || 0)} late</span></li>`)}</ul>
+        ${late.length > 4 ? html`<button type="button" class="linkbtn at-more" data-act="at-late">and ${late.length - 4} more · Show all late</button>` : ''}` : html`<p class="at-none">${chk}Everyone who started was on time</p>`}</div>
+    <div class="kpi bt-ab ${absent ? 'bad' : ''}"><div class="l">${icon('alert')}Absent</div><div class="at-top"><div class="v">${absent}</div>${abs.length ? faces(abs) : ''}</div><div class="f">${abs.length ? names(abs) : 'No time tracked and no time off'}</div></div>
+    <div class="kpi bt-of"><div class="l">${icon('sun')}On time off</div><div class="at-top"><div class="v">${off.length}</div>${off.length ? faces(off) : ''}</div><div class="f">${off.length ? `${names(off)}, approved leave or a holiday` : 'Approved leave or a holiday'}</div></div>
+    <div class="kpi bt-ns ${waiting ? 'warn' : ''}"><div class="l">${icon('bell')}Not started yet</div>
+      <div class="at-top"><div class="v">${waiting}</div><span class="at-sub">shift began, timer not on</span></div>
+      ${wait.length ? html`<ul class="at-rows">${wait.slice(0, 4).map((x) => html`<li>${face(x.r)}<span class="at-nm"><b>${x.r.name}</b>${began(x) ? html`<small>${began(x)}</small>` : ''}</span><button type="button" class="ib at-msg" data-act="ci-reply" data-id="${x.r.user_id}" title="Message ${first(x.r.name)}" aria-label="Message ${first(x.r.name)}">${icon('chat')}</button></li>`)}</ul>${wait.length > 4 ? html`<p class="at-more">and ${wait.length - 4} more in the list below</p>` : ''}${wait.length > 1 ? html`<button type="button" class="btn sm at-all" data-act="at-msg-all" data-ids="${wait.map((x) => x.r.user_id).join(',')}">${icon('chat')}Message all ${wait.length}</button>` : ''}`
+        : html`<p class="at-none">${chk}${isToday ? 'Everyone due has started' : 'Nobody was left waiting'}</p>`}</div>
   </section>`;
 }
 
@@ -213,3 +228,26 @@ function monthCalendar({ g, month, today }) {
       </div>
     </section>`;
 }
+
+// "Show all late": the list below puts late people right after the missing ones; bring the first into view
+actions['at-late'] = () => {
+  const row = [...document.querySelectorAll('table.att-day tbody tr')].find((tr) => tr.querySelector('.tag.late, .tag.c-late, [data-st="late"]')) || document.querySelector('table.att-day');
+  if (!row) return;
+  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.classList.add('at-flash'); setTimeout(() => row.classList.remove('at-flash'), 1600);
+};
+
+// one message to everyone whose shift has begun without their timer, each in their own chat
+actions['at-msg-all'] = (el) => {
+  const ids = el.dataset.ids.split(',').map(Number).filter(Boolean);
+  openModal({
+    title: `Message ${ids.length} people`, submit: 'Send', sub: 'Each person gets it in their own chat with you.',
+    body: `<label class="f" for="at-mm">Message</label><textarea id="at-mm" name="body" rows="3" required maxlength="4000">Your shift has started. Please start your timer when you're ready.</textarea>`,
+    onSubmit: async (fd) => {
+      const body = String(fd.get('body') || '').trim();
+      if (!body) throw new Error('Write a message first');
+      for (const id of ids) { const t = await post('/api/team/dm', { user_id: id }); await post(`/api/chat/threads/${t.id}/messages`, { body }); }
+      toast(`Sent to ${ids.length} people`);
+    },
+  });
+};

@@ -3,6 +3,8 @@
 import { html, raw, icon, dur, plural, initials, avColor, dayLong, owl } from '../util.js';
 import { get, put, qs } from '../api.js';
 import { S, actions, toast, empty, openModal, qAttr, findPeople, findBox, longList, noMatch } from '../ui.js';
+import { addDays, mondayOf } from '../util.js';
+import { periodPicker } from '../period.js';
 
 const RANK = { hours: 'Hours worked', activity: 'Activity', points: 'Points' };
 const COLS = { hours: 'Hours', activity: 'Activity', tasks: 'Tasks done', points: 'Points' };
@@ -35,17 +37,39 @@ const counter = (r, by) => {
   return html`<span class="sr">${big(r, by)}</span><span aria-hidden="true"><span class="lb-cnt" style="--to:${v}"></span>${by === 'activity' ? '%' : ''}</span>`;
 };
 
+// week, month or year, now or earlier: the same period button as Reports, with arrows to go back
+const LB_MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function lbPicker(d) {
+  const t = d.today, per = d.period;
+  const lastWeek = addDays(mondayOf(t), -7), lastMonth = addDays(t.slice(0, 8) + '01', -1), lastYear = `${Number(t.slice(0, 4)) - 1}-06-30`;
+  const cur = (p, at) => p === per && (at ? d.from <= at && at <= (d.ends || d.to) : !d.past);
+  const items = [
+    { label: 'This week', set: { period: null, at: null }, on: cur('week') },
+    { label: 'Last week', set: { period: null, at: lastWeek }, on: cur('week', lastWeek) },
+    { label: 'This month', set: { period: 'month', at: null }, on: cur('month') },
+    { label: 'Last month', set: { period: 'month', at: lastMonth }, on: cur('month', lastMonth) },
+    { label: 'This year', set: { period: 'year', at: null }, on: cur('year') },
+    { label: 'Last year', set: { period: 'year', at: lastYear }, on: cur('year', lastYear) },
+  ];
+  const on = items.find((x) => x.on);
+  const name = on ? on.label : per === 'month' ? `${LB_MON[Number(d.from.slice(5, 7)) - 1]} ${d.from.slice(0, 4)}` : per === 'year' ? d.from.slice(0, 4) : 'Week';
+  const back = addDays(d.from, -1), fwd = addDays(d.ends || d.to, 1);
+  const pset = (at) => ({ period: per === 'week' ? null : per, at: at >= t || (per === 'week' ? mondayOf(at) === mondayOf(t) : per === 'month' ? at.slice(0, 7) === t.slice(0, 7) : at.slice(0, 4) === t.slice(0, 4)) ? null : at });
+  return periodPicker({ name, from: d.from, to: d.past ? d.to : (d.ends || d.to), items, prev: pset(back), next: d.past ? pset(fwd) : null, iconName: 'trophy', label: 'Leaderboard period' });
+}
+
 export default {
   title: 'Leaderboard',
   async load(q) {
     const period = ['month', 'year'].includes(q.get('period')) ? q.get('period') : 'week';
-    return get(`/api/leaderboard${qs({ period: period === 'week' ? '' : period })}`);
+    const at = /^\d{4}-\d\d-\d\d$/.test(q.get('at') || '') ? q.get('at') : undefined;
+    return get(`/api/leaderboard${qs({ period: period === 'week' ? '' : period, at })}`);
   },
   render(d, q) {
     const s = d.settings, by = s.rank_by;
     const ranked = d.rows.filter((r) => r.place != null), unranked = d.rows.filter((r) => r.place == null);
-    const sub = d.period === 'week' ? `${dayLong(d.from)} to ${dayLong(d.ends)}. Starts again on Monday.` : d.period === 'month' ? `${dayLong(d.from)} until today.` : `Since ${dayLong(d.from)}.`;
-    const seg = html`<nav class="lb-seg" aria-label="Period">${[['week', 'This week'], ['month', 'This month'], ['year', 'This year']].map(([v, n]) => html`<button type="button" data-act="q" ${raw(qAttr('period', v === 'week' ? '' : v))} aria-pressed="${String(d.period === v)}">${n}</button>`)}</nav>`;
+    const sub = d.past ? `${dayLong(d.from)} to ${dayLong(d.to)}. Final places.` : d.period === 'week' ? `${dayLong(d.from)} to ${dayLong(d.ends)}. Starts again on Monday.` : d.period === 'month' ? `${dayLong(d.from)} until today.` : `Since ${dayLong(d.from)}.`;
+    const seg = lbPicker(d);
     const top = ranked.slice(0, 3);
     const podium = top.length ? html`<div class="lb-pod" data-n="${top.length}" data-k="pod-${d.period}-${by}">${top.map((r, i) => html`<div class="lb-step p${i + 1}" data-k="pod${r.id}">
         <div class="lb-who">${i === 0 ? html`<span class="lb-owl">${raw(owl('watch', 'Warden Owl, on top of the leader'))}</span>` : ''}${av(r, i === 0 ? 96 : 76, MEDAL[i])}

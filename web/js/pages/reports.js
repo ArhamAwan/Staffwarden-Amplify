@@ -3,14 +3,28 @@ import { get, qs } from '../api.js';
 import { S, actions, kpis, empty, meter, qAttr, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { teamSelect, companyToday } from '../parts.js';
 import { exportMenu } from './timesheets.js';
+import { periodPicker, stepRange } from '../period.js';
 
 function presets(today) {
   const mon = mondayOf(today), m = monthKey(today);
   return [
+    ['Today', today, today], ['Yesterday', addDays(today, -1), addDays(today, -1)],
     ['This week', mon, addDays(mon, 6)], ['Last week', addDays(mon, -7), addDays(mon, -1)],
     ['This month', monthStart(m), monthEnd(m)], ['Last month', monthStart(addMonths(m, -1)), monthEnd(addMonths(m, -1))],
-    ['Last 30 days', addDays(today, -29), today],
+    ['Last 30 days', addDays(today, -29), today], ['This year', `${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`],
   ];
+}
+
+// the period button for any page that keeps its range in ?from=&to=
+export function rangePicker(from, to, today, extra = {}) {
+  const list = presets(today), on = list.find((p) => p[1] === from && p[2] === to);
+  const [pf, pt] = stepRange(from, to, -1), [nf, nt] = stepRange(from, to, 1);
+  return periodPicker({
+    name: on ? on[0] : 'Custom', from, to,
+    items: list.map(([label, f, t]) => ({ label, set: { ...extra, from: f, to: t }, on: on && on[0] === label })),
+    prev: { ...extra, from: pf, to: pt }, next: nf > today ? null : { ...extra, from: nf, to: nt },
+    cal: { from, to, max: today, extra },
+  });
 }
 
 export default {
@@ -38,15 +52,11 @@ export default {
     const sum = (k) => rows.reduce((n, x) => n + x[k], 0);
     const full = group !== 'project';
     const label = { member: 'Person', project: 'Project', day: 'Day' }[group];
-    const active = presets(today).find((p) => p[1] === from && p[2] === to);
     const exportQ = `from=${from}&to=${to}${q.get('team') ? '&team_id=' + q.get('team') : ''}`;
     return html`
       <div class="page-h"><div><h1>Reports</h1><p class="sub">Hours, breaks, activity and attendance for any period</p></div>
-        <div class="tools">${teamSelect(q.get('team'))}${exportMenu(exportQ, `timesheets-${from}-to-${to}`)}</div></div>
-      <section class="panel"><div class="body rp-filter">
-        <div class="seg" role="group" aria-label="Group by">${[['member', 'By person'], ['project', 'By project'], ['day', 'By day']].map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('group', v))} aria-pressed="${String(group === v)}">${t}</button>`)}</div>
-        <div class="chips" role="group" aria-label="Period">${presets(today).map((p) => html`<button type="button" class="chip" aria-pressed="${String(active === p)}" data-act="range" data-from="${p[1]}" data-to="${p[2]}">${p[0]}</button>`)}</div>
-        <div class="inline-form rp-dates"><div><label class="f" for="rf">From</label><input id="rf" type="date" value="${from}" data-q="from"></div><div><label class="f" for="rt">To</label><input id="rt" type="date" value="${to}" data-q="to"></div></div></div></section>
+        <div class="tools rp-tools"><div class="seg" role="group" aria-label="Group by">${[['member', 'By person'], ['project', 'By project'], ['day', 'By day']].map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('group', v))} aria-pressed="${String(group === v)}">${t}</button>`)}</div>
+          ${teamSelect(q.get('team'))}${rangePicker(from, to, today)}${exportMenu(exportQ, `timesheets-${from}-to-${to}`)}</div></div>
       ${reportBento({ rows, days, from, to, group, full, worked, act: worked ? Math.round(actW / worked) : null, sum, expected, today })}
       <section class="panel flush">${group !== 'day' && rows.length > 8 ? html`<header><h2>${group === 'member' ? 'People' : 'Projects'}</h2>${findBox(q, group === 'member' ? 'Find a person' : 'Find a project')}</header>` : ''}<div class="body">${rows.length && !shown.length ? empty(`Nothing called “${q.get('find')}”`, 'Check the spelling, or clear the search.') : rows.length ? html`<div class="tbl-wrap"><table class="t rp-t"><thead><tr>${sth(q, 'label', label)}${sth(q, 'worked_secs', 'Worked', 'rp-w')}${full ? html`${sth(q, 'break_secs', 'Breaks', 'r')}${sth(q, 'idle_secs', 'Idle', 'r')}${sth(q, 'activity_pct', 'Activity', 'r')}` : ''}${sth(q, 'days_worked', 'Days worked', 'r')}${full ? html`${sth(q, 'late_days', 'Late', 'r')}${sth(q, 'absent_days', 'Absent', 'r')}${sth(q, 'shots', 'Screenshots', 'r')}` : ''}</tr></thead><tbody>
         ${pg.items.map((x) => html`<tr data-k="${x.key}"><td><b>${group === 'day' ? dayShort(x.label) : x.label}</b></td>
@@ -77,11 +87,6 @@ function reportBento({ rows, days, from, to, group, full, worked, act, sum, expe
   </section>`;
 }
 
-actions.range = (el) => {
-  const p = new URLSearchParams(location.hash.split('?')[1] || '');
-  p.set('from', el.dataset.from); p.set('to', el.dataset.to);
-  location.hash = `#/reports?${p}`;
-};
 
 // the team's hours each day, on a real scale: hours up the side, the hours on every bar (when there is room),
 // a tick where the schedule expected the team to be that day, and today drawn as so far

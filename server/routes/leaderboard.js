@@ -29,16 +29,21 @@ module.exports = (ctx) => {
   const canChange = (u) => u.kind !== 'client' && (u.role === 'owner' || !!u.is_dev);
   const canSee = (u) => u.kind !== 'client' && (settings().audience === 'everyone' || isManager(u) || !!u.is_dev);
 
-  // the period's first and last day (in the company's days), and the one before it, for "moved up 2"
-  function periodOf(period, today) {
+  // the period's first and last day (in the company's days), and the one before it, for "moved up 2".
+  // at: any day in an earlier period (last week, March, last year); without it, the one holding today
+  function periodOf(period, today, at) {
+    const ref = at && at < today ? at : today, past = ref !== today && !(period === 'week' ? T.mondayOf(ref) === T.mondayOf(today) : period === 'month' ? ref.slice(0, 7) === today.slice(0, 7) : ref.slice(0, 4) === today.slice(0, 4));
     if (period === 'month') {
-      const from = today.slice(0, 8) + '01';
+      const from = ref.slice(0, 8) + '01', end = T.addDays(T.addDays(from, 32).slice(0, 8) + '01', -1);
       const prevTo = T.addDays(from, -1);
-      return { from, to: today, prev: { from: prevTo.slice(0, 8) + '01', to: prevTo }, label: 'This month' };
+      return { from, to: past ? end : today, prev: { from: prevTo.slice(0, 8) + '01', to: prevTo }, label: past ? 'Month' : 'This month', past, ends: end };
     }
-    if (period === 'year') return { from: today.slice(0, 5) + '01-01', to: today, prev: null, label: 'This year' };
-    const from = T.mondayOf(today);
-    return { from, to: today, prev: { from: T.addDays(from, -7), to: T.addDays(from, -1) }, label: 'This week', ends: T.addDays(from, 6) };
+    if (period === 'year') {
+      const y = ref.slice(0, 4);
+      return { from: `${y}-01-01`, to: past ? `${y}-12-31` : today, prev: null, label: past ? 'Year' : 'This year', past, ends: `${y}-12-31` };
+    }
+    const from = T.mondayOf(ref);
+    return { from, to: past ? T.addDays(from, 6) : today, prev: { from: T.addDays(from, -7), to: T.addDays(from, -1) }, label: past ? 'Week' : 'This week', past, ends: T.addDays(from, 6) };
   }
 
   function scores(users, from, to) {
@@ -80,9 +85,10 @@ module.exports = (ctx) => {
     const s = settings();
     const period = ['week', 'month', 'year'].includes(query.get('period')) ? query.get('period') : 'week';
     const today = calc.companyToday();
-    const p = periodOf(period, today);
+    const at = /^\d{4}-\d\d-\d\d$/.test(query.get('at') || '') ? query.get('at') : null;
+    const p = periodOf(period, today, at);
     const users = db.prepare('SELECT * FROM users WHERE active = 1 AND tracks_time = 1 ORDER BY name').all().filter((u) => !ctx.notJoined(u));
-    const key = `${period}|${today}|${s.rank_by}|${users.length}`;
+    const key = `${period}|${p.from}|${today}|${s.rank_by}|${users.length}`;
     let hit = cache.get(key);
     if (!hit || ctx.now() - hit.at > 60000) {
       const sc = scores(users, p.from, p.to);
@@ -110,7 +116,7 @@ module.exports = (ctx) => {
       if (cache.size > 30) cache.delete(cache.keys().next().value);
     }
     const notTracked = canChange(user) ? db.prepare("SELECT name FROM users WHERE active = 1 AND tracks_time = 0 AND role != 'owner' ORDER BY name").all().map((r) => r.name) : [];
-    return { not_tracked: notTracked, settings: s, can_change: canChange(user), period, label: p.label, from: p.from, to: p.to, ends: p.ends || null, today, rows: canChange(user) ? hit.rows : hit.rows.map((r) => (r.id === user.id ? r : project(r, s.columns))), teams: hit.teams, me: user.id, min_activity_secs: MIN_ACTIVITY_SECS, points: POINTS };
+    return { not_tracked: notTracked, settings: s, can_change: canChange(user), period, label: p.label, past: !!p.past, from: p.from, to: p.to, ends: p.ends || null, today, rows: canChange(user) ? hit.rows : hit.rows.map((r) => (r.id === user.id ? r : project(r, s.columns))), teams: hit.teams, me: user.id, min_activity_secs: MIN_ACTIVITY_SECS, points: POINTS };
   });
 
   route('PUT', '/api/leaderboard/settings', ({ user, body }) => {
