@@ -28,7 +28,7 @@ export function loginsEditor(el, { kit, teams = [], managers = false, rows = 3, 
   const redrawUsernames = () => people.forEach((p, k) => { const u = el.querySelector(`[data-u="${k}"]`); if (u) u.innerHTML = p.name.trim() ? esc(preview(k)) : '<span class="lg-faint">from the name</span>'; });
   const draw = () => {
     const filled = people.filter((p) => p.name.trim().length >= 2).length;
-    el.innerHTML = `<div class="lg">
+    el.innerHTML = `<div class="lg-box">
       <div class="lg-tw"><table class="lg-t"><thead><tr><th scope="col">Name</th><th scope="col">Username</th>${teams.length ? '<th scope="col">Team</th>' : ''}${managers ? '<th scope="col">Role</th>' : ''}<th scope="col"><span class="lg-sr">Remove</span></th></tr></thead>
       <tbody>${people.map((p, i) => `<tr>
         <td><input class="lg-in" data-i="${i}" data-k="name" value="${esc(p.name)}" maxlength="100" aria-label="Name ${i + 1}" autocomplete="off" placeholder="${i === 0 ? 'Full name' : ''}"></td>
@@ -90,7 +90,7 @@ export function loginsEditor(el, { kit, teams = [], managers = false, rows = 3, 
 export function loginsResult(el, r, { kit, company = 'your company', onDone, doneLabel = 'Done' }) {
   const address = (r.address || location.origin).replace(/^https?:\/\//, '');
   const until = r.expires_at ? new Date(r.expires_at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : 'in 7 days';
-  el.innerHTML = `<div class="lg">
+  el.innerHTML = `<div class="lg-box">
     <p class="lg-warn">${WARN}<span>These passwords are shown only now. Print or download them before you leave. Lost one? Make a new one from People.</span></p>
     <div class="lg-tw"><table class="lg-t lg-res"><thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">One-time password</th><th scope="col"><span class="lg-sr">Copy</span></th></tr></thead>
       <tbody>${r.people.map((p, i) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.username)}</td><td><button type="button" class="lg-pw lg-pwb" data-cpw="${i}" title="Copy just the password" aria-label="Copy ${esc(p.name)}’s one-time password">${esc(p.password)}</button></td><td class="lg-x"><button type="button" class="${kit.btn} ${kit.sm || ''}" data-cp="${i}" aria-label="Copy ${esc(p.name)}’s login details" title="Name, address, username and password">Copy all</button></td></tr>`).join('')}</tbody></table></div>
