@@ -64,7 +64,7 @@ export default {
         return html`${mineToDo.length ? html`<section class="panel flush"><header><h2>Waiting for your decision</h2></header><div class="body">${table(mineToDo, ['', ''])}</div></section>` : ''}${rest.length ? html`<section class="panel flush"><header><h2>Waiting for ${isOwner() || decidesTeam() ? 'someone else' : approver(false)}</h2></header><div class="body">${table(rest, ['', ''])}</div></section>` : ''}`; })()}
       ${requestsPanel({ reqs, status, mgr, today, q, table })}
       ${holidaysPanel(allHol, refs, today)}
-      ${mgr ? html`<section class="panel flush"><header><h2>This month</h2><span class="muted small">${monthLabel(today.slice(0, 7))} · ${plural(perMonth(), 'paid day')} each</span></header><div class="body"><div class="tbl-wrap"><table class="t"><thead><tr><th>Person</th><th class="r">Paid used</th><th class="r">Paid left</th><th class="r">Unpaid</th><th></th></tr></thead><tbody>
+      ${mgr ? html`<section class="panel flush"><header><h2>This month</h2><span class="muted small">${monthLabel(today.slice(0, 7))} · ${plural(perMonth(), 'paid day')} each</span></header><div class="body"><div class="tbl-wrap"><table class="t lv-bal"><thead><tr><th>Person</th><th class="r">Paid used</th><th class="r">Paid left</th><th class="r">Unpaid</th><th></th></tr></thead><tbody>
           ${bal.map((b) => html`<tr data-k="b${b.user_id}"><td><b>${b.name}</b></td><td class="r num">${b.taken} / ${b.allowance}</td><td class="r num"><b>${b.left}</b></td><td class="r num">${b.unpaid ? plural(b.unpaid, 'day') : '—'}</td><td class="small muted">${b.asked ? `${b.asked} paid asked for` : ''}${b.pending ? `${b.asked ? ', ' : ''}${b.pending} waiting` : ''}</td></tr>`)}</tbody></table></div></div></section>` : ''}
       `;
   },

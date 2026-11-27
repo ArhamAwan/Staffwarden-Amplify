@@ -15,25 +15,44 @@ export function enter(view) {
   view.querySelectorAll('.kpi .v').forEach((v, i) => countUp(v, 120 + i * 60));
 }
 
-// "150h 33m" -> counts 0h 00m up to it. Only the number text moves; units stay put.
+// big numbers in tiles: "27h 04m" gets a smaller h and m so the digits can be large and still fit
+const UNIT_RE = /^(\d[\d,]*)h(?: (\d+)m)?$|^(\d+)m$/;
+function unitizeOne(el) {
+  if (el.querySelector('.u')) return;
+  if (el.children.length) return;
+  const t = el.textContent.trim(), m = UNIT_RE.exec(t);
+  if (!m) return;
+  const u = (x) => `<small class="u">${x}</small>`;
+  el.innerHTML = m[3] ? `${m[3]}${u('m')}` : `${m[1]}${u('h')}${m[2] != null ? ` ${m[2]}${u('m')}` : ''}`;
+}
+export function unitize(root) {
+  if (!root || !root.querySelectorAll) return;
+  for (const el of root.querySelectorAll('.kpis .kpi .v, .sh-tile > b')) if (!el.dataset.counting) unitizeOne(el);
+}
+
+// "150h 33m" -> counts 0h 00m up to it. Only the digits move; units stay put.
 function countUp(el, delay) {
-  const node = [...el.childNodes].find((n) => n.nodeType === 3 && /\d/.test(n.data));
-  if (!node) return;
-  const final = node.data;
-  const parts = final.split(/(\d+)/);
-  const fmt = (v, i) => { const s = parts[i]; return s[0] === '0' || /h $/.test(parts[i - 1]) ? String(v).padStart(s.length, '0') : String(v); };
-  const at = (e) => parts.map((s, i) => (i % 2 ? fmt(Math.round(Number(s) * e), i) : s)).join('');
+  unitizeOne(el);
+  const nodes = [];
+  const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3 && /\d/.test(c.data)) nodes.push(c); else if (c.nodeType === 1 && !c.classList.contains('u')) walk(c); } };
+  walk(el);
+  if (!nodes.length) return;
+  const anims = nodes.map((node, k) => {
+    const final = node.data, parts = final.split(/(\d+)/);
+    // minutes after an hours unit keep two digits (04, not 4)
+    const pad = k > 0 && /h$/.test((node.previousSibling && node.previousSibling.textContent) || '');
+    const fmt = (v, i) => { const s = parts[i]; return s[0] === '0' || pad || /h $/.test(parts[i - 1]) ? String(v).padStart(s.length, '0') : String(v); };
+    return { node, final, at: (e) => parts.map((s, i) => (i % 2 ? fmt(Math.round(Number(s) * e), i) : s)).join(''), last: null };
+  });
+  el.dataset.counting = '1';
   const t0 = performance.now() + delay, len = 750;
-  let last = null;
   const frame = (now) => {
-    if (!node.isConnected || node.data !== last) return; // re-rendered meanwhile: leave it alone
+    if (anims.some((a) => !a.node.isConnected || a.node.data !== a.last)) { delete el.dataset.counting; return; } // re-rendered meanwhile
     const p = Math.min(1, Math.max(0, (now - t0) / len));
-    node.data = p >= 1 ? final : at(1 - Math.pow(1 - p, 3));
-    last = node.data;
-    if (p < 1) requestAnimationFrame(frame);
+    for (const a of anims) { a.node.data = p >= 1 ? a.final : a.at(1 - Math.pow(1 - p, 3)); a.last = a.node.data; }
+    if (p < 1) requestAnimationFrame(frame); else delete el.dataset.counting;
   };
-  node.data = at(0);
-  last = node.data;
+  for (const a of anims) { a.node.data = a.at(0); a.last = a.node.data; }
   requestAnimationFrame(frame);
 }
 

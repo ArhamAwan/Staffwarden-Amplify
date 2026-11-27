@@ -1,7 +1,7 @@
 // Shared building blocks: app state, toasts, dialogs, the screenshot viewer, ribbons, KPI cells.
 import { nowMs, html, raw, esc, icon, dur, initials, avColor, tod, todOn, fmtMin, hourLabel, pctText, reasonLabel, clock, ATT, tzLabel, dayShort, plural } from './util.js';
 import { shotUrl, cachedThumb, del, forgetShot, get, put } from './api.js';
-import { leave } from './motion.js';
+import { leave, unitize } from './motion.js';
 
 export const S = { me: null, settings: null, teams: [], shots: [], refresh: () => {}, navigate: () => {} };
 export const actions = {};
@@ -307,20 +307,6 @@ function loadThumb(img) {
   const id = Number(img.dataset.shot);
   shotUrl(id, 'thumb').then((u) => { if (img.isConnected) img.src = u; }).catch(() => { img.alt = 'Image unavailable'; }).finally(() => { delete img.dataset.loading; });
 }
-// big numbers in tiles: "27h 04m" gets a smaller h and m so the digits can be large and still fit
-const UNIT_RE = /^(\d[\d,]*)h(?: (\d+)m)?$|^(\d+)m$/;
-export function unitize(root) {
-  if (!root || !root.querySelectorAll) return;
-  for (const el of root.querySelectorAll('.kpis .kpi .v, .sh-tile > b')) {
-    if (el.children.length && !el.querySelector('.u')) continue;
-    const t = el.textContent.trim(), m = UNIT_RE.exec(t);
-    if (!m || el.dataset.u === t) continue;
-    const u = (x) => `<small class="u">${x}</small>`;
-    el.innerHTML = m[3] ? `${m[3]}${u('m')}` : `${m[1]}${u('h')}${m[2] != null ? ` ${m[2]}${u('m')}` : ''}`;
-    el.dataset.u = t;
-  }
-}
-
 export function hydrateImages(root) {
   unitize(root);
   if (!thumbObserver && 'IntersectionObserver' in window) {

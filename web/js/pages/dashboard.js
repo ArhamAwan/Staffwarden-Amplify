@@ -196,19 +196,20 @@ function standout(M, list) {
   if (needle) shown = shown.filter((e) => e.name.toLowerCase().includes(needle));
   const counts = KINDS.map(([k, one, more]) => [k, list.filter((e) => e.kind === k).length, one, more]).filter(([, n]) => n);
   const chips = html`<div class="sh-sum" role="group" aria-label="Show">
-    ${many ? html`<button type="button" class="sh-chip" data-act="sh-evmode" data-v="person" aria-pressed="${String(mode === 'person')}">By person</button><button type="button" class="sh-chip" data-act="sh-evmode" data-v="time" aria-pressed="${String(mode === 'time')}">In time order</button>` : html`<button type="button" class="sh-chip" data-act="sh-evkind" data-v="" aria-pressed="${String(!ui.evKind)}">All ${list.length}</button>`}
-    ${counts.length > 1 || many ? counts.map(([k, n, one, more]) => html`<button type="button" class="sh-chip" data-act="sh-evkind" data-v="${ui.evKind === k ? '' : k}" aria-pressed="${String(ui.evKind === k)}"><i class="c-${k === 'miss' ? 'late' : k}"></i>${n} ${n === 1 ? one : more}</button>`) : ''}</div>`;
-  const head = html`<div class="sh-sohd"><h3>What stood out${many ? html` <span>· ${plural(list.length, 'moment')}, ${plural(people, 'person', 'people')}</span>` : ''}</h3>${chips}</div>`;
+    ${many ? html`<button type="button" class="sh-evc" data-act="sh-evmode" data-v="person" aria-pressed="${String(mode === 'person')}">By person</button><button type="button" class="sh-evc" data-act="sh-evmode" data-v="time" aria-pressed="${String(mode === 'time')}">In time order</button>` : html`<button type="button" class="sh-evc" data-act="sh-evkind" data-v="" aria-pressed="${String(!ui.evKind)}">All ${list.length}</button>`}
+    ${counts.length > 1 || many ? counts.map(([k, n, one, more]) => html`<button type="button" class="sh-evc" data-act="sh-evkind" data-v="${ui.evKind === k ? '' : k}" aria-pressed="${String(ui.evKind === k)}"><i class="c-${k === 'miss' ? 'late' : k}"></i>${n} ${n === 1 ? one : more}</button>`) : ''}</div>`;
+  const showChips = many || counts.length > 1;
+  const head = html`<div class="sh-sohd"><h3>What stood out${many ? html` <span>· ${plural(list.length, 'moment')}, ${plural(people, 'person', 'people')}</span>` : ''}</h3>${showChips ? chips : ''}</div>`;
   const tools = html`${findOn ? html`<label class="sh-evfind">${icon('search')}<input type="search" placeholder="Find a person" value="${ui.evFind || ''}" aria-label="Find a person in this list" data-sh-find></label>` : ''}
     ${ui.evWin ? html`<span class="sh-evwin">${M.clock(ui.evWin[0])} to ${M.clock(ui.evWin[1])}<button type="button" class="linkbtn" data-act="sh-evwin" data-v="">Show the whole ${M.isToday ? 'shift' : 'day'}</button></span>` : ''}`;
   const face = (e) => html`<span class="avatar sm" style="background:${avColor(e.who)}">${initials(e.name)}</span>`;
-  const pill = (e) => html`<span class="sh-pill k-${e.kind}${e.bad ? ' bad' : ''}">${e.pill}</span>`;
+  const pill = (e) => html`<span class="sh-evp k-${e.kind}${e.bad ? ' bad' : ''}">${e.pill}</span>`;
   let body;
-  if (!shown.length) body = html`<p class="sh-none">Nothing matches. <button type="button" class="linkbtn" data-act="sh-evclear">Show everything</button></p>`;
+  if (!shown.length) body = html`<p class="sh-evnone">Nothing matches. <button type="button" class="linkbtn" data-act="sh-evclear">Show everything</button></p>`;
   else if (mode === 'time') {
     const cap = many ? (ui.evN || 10) : shown.length;
-    body = html`<div class="sh-evg">${shown.slice(0, cap).map((e) => html`<button type="button" class="sh-evr" data-ev="${e.n}" data-act="sh-person" data-id="${e.who}" title="${e.label}"><i class="sh-n c-${e.c}">${e.n}</i><span class="sh-t num">${M.clock(e.at)}</span>${face(e)}<span class="sh-who"><b>${e.f}</b>${e.again ? html`<small>${e.again}</small>` : ''}</span>${pill(e)}</button>`)}</div>
-      ${shown.length > cap ? html`<p class="sh-more"><span>${cap} of ${shown.length}</span><button type="button" class="linkbtn" data-act="sh-evn">Show ${Math.min(10, shown.length - cap)} more</button></p>` : ''}`;
+    body = html`<div class="sh-evg">${shown.slice(0, cap).map((e) => html`<button type="button" class="sh-evr" data-ev="${e.n}" data-act="sh-person" data-id="${e.who}" title="${e.label}"><i class="sh-n c-${e.c}">${e.n}</i><span class="sh-t num">${M.clock(e.at)}</span>${face(e)}<span class="sh-evwho"><b>${e.f}</b>${e.again ? html`<small>${e.again}</small>` : ''}</span>${pill(e)}</button>`)}</div>
+      ${shown.length > cap ? html`<p class="sh-evmore"><span>${cap} of ${shown.length}</span><button type="button" class="linkbtn" data-act="sh-evn">Show ${Math.min(10, shown.length - cap)} more</button></p>` : ''}`;
   } else {
     const by = new Map();
     for (const e of shown) { const r = by.get(e.who) || { who: e.who, name: e.name, f: e.f, team: e.team, items: [], lost: 0 }; r.items.push(e); r.lost += e.len; by.set(e.who, r); }
@@ -224,17 +225,17 @@ function standout(M, list) {
       const t = parts.join(' · ');
       return t.charAt(0).toUpperCase() + t.slice(1);
     };
-    const row = (r) => html`<button type="button" class="sh-evr pr" data-act="sh-person" data-id="${r.who}" data-evs="${r.items.map((e) => e.n).join(',')}">${face(r)}<span class="sh-who"><b>${r.name}</b><small>${say(r)}</small></span>
+    const row = (r) => html`<button type="button" class="sh-evr pr" data-act="sh-person" data-id="${r.who}" data-evs="${r.items.map((e) => e.n).join(',')}">${face(r)}<span class="sh-evwho"><b>${r.name}</b><small>${say(r)}</small></span>
       <span class="sh-bars" aria-hidden="true">${['brk', 'late', 'idle'].map((k) => { const v = r.items.filter((e) => e.kind === k).reduce((n, e) => n + e.len, 0); return v ? html`<i class="k-${k}" style="width:${((100 * v) / top).toFixed(1)}%"></i>` : ''; })}</span>
-      <span class="sh-pill${r.items.some((e) => e.bad) ? ' bad' : r.items.some((e) => e.kind === 'brk') ? ' k-brk' : ''}">${r.lost ? dur(r.lost * 60) : r.items[0].pill}</span></button>`;
+      <span class="sh-evp${r.items.some((e) => e.bad) ? ' bad' : r.items.some((e) => e.kind === 'brk') ? ' k-brk' : ''}">${r.lost ? dur(r.lost * 60) : r.items[0].pill}</span></button>`;
     const teams = new Set(rows.map((r) => r.team));
     if (people > 12 && teams.size > 1 && !needle) {
       const groups = [...teams].map((t) => ({ t, rows: rows.filter((r) => r.team === t) })).map((g) => ({ ...g, lost: g.rows.reduce((n, r) => n + r.lost, 0) })).sort((a, b) => b.lost - a.lost);
-      body = html`<div class="sh-teams">${groups.map((g, i) => html`<details class="sh-tm" data-k="tm${g.t}" ${i === 0 ? raw('open') : ''}><summary><b>${g.t || 'No team'}</b><span>${plural(g.rows.length, 'person', 'people')}${g.lost ? ` · ${dur(g.lost * 60)} lost` : ''}</span></summary><div class="sh-evg">${g.rows.slice(0, ui.evTeams.has(g.t) ? g.rows.length : 6).map(row)}</div>${g.rows.length > 6 && !ui.evTeams.has(g.t) ? html`<p class="sh-more"><span>6 of ${g.rows.length}</span><button type="button" class="linkbtn" data-act="sh-evteam" data-v="${g.t}">Show all ${g.rows.length} in ${g.t || 'no team'}</button></p>` : ''}</details>`)}</div>`;
+      body = html`<div class="sh-teams">${groups.map((g, i) => html`<details class="sh-tm" data-k="tm${g.t}" ${i === 0 ? raw('open') : ''}><summary><b>${g.t || 'No team'}</b><span>${plural(g.rows.length, 'person', 'people')}${g.lost ? ` · ${dur(g.lost * 60)} lost` : ''}</span></summary><div class="sh-evg">${g.rows.slice(0, ui.evTeams.has(g.t) ? g.rows.length : 6).map(row)}</div>${g.rows.length > 6 && !ui.evTeams.has(g.t) ? html`<p class="sh-evmore"><span>6 of ${g.rows.length}</span><button type="button" class="linkbtn" data-act="sh-evteam" data-v="${g.t}">Show all ${g.rows.length} in ${g.t || 'no team'}</button></p>` : ''}</details>`)}</div>`;
     } else {
       const cap = ui.evAll || needle ? rows.length : 6;
       body = html`<div class="sh-evg">${rows.slice(0, cap).map(row)}</div>
-        ${rows.length > cap ? html`<p class="sh-more"><span>${cap} of ${plural(rows.length, 'person', 'people')}. Select a person to see their shift.</span><button type="button" class="linkbtn" data-act="sh-evall">Show all ${rows.length} people</button></p>` : ''}`;
+        ${rows.length > cap ? html`<p class="sh-evmore"><span>${cap} of ${plural(rows.length, 'person', 'people')}. Select a person to see their shift.</span><button type="button" class="linkbtn" data-act="sh-evall">Show all ${rows.length} people</button></p>` : ''}`;
     }
   }
   return html`<div class="sh-so" data-k="so">${head}${tools}${body}

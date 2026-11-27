@@ -516,7 +516,7 @@ table.t.grid.tsg thead th.today { background: linear-gradient(rgba(101, 75, 206,
 :root[data-mode="light"] .panel .tbl-wrap > table.t:not(.grid) > thead > tr > :first-child { background: #FFFFFF; }
 @media (max-width: 640px) { .panel .tbl-wrap > table.t.stack > :is(thead, tbody, tfoot) > tr > :first-child { position: static; background: transparent; } }
 /* short status notes in a table cell stay on one line */
-.tbl-wrap td.small.muted { white-space: nowrap; }
+table.lv-bal td.small.muted { white-space: nowrap; }
 /* timesheet tiles between 1101 and 1420px: two tiles a row beside the week card, so a 30px "34h 33m" fits */
 @media (min-width: 1101px) and (max-width: 1420px) {
   .kpis.bento.ts-bento { grid-template-areas: "wk wk wk wk wk wk a a a b b b" "wk wk wk wk wk wk c c c d d d" "wk wk wk wk wk wk e e e f f f"; }
@@ -618,11 +618,11 @@ tr.at-flash > td { background: rgba(124, 92, 255, .16) !important; transition: b
 .sh-sohd h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .sh-sohd h3 span { color: var(--muted); font-weight: 500; }
 .sh-sum { display: flex; flex-wrap: wrap; gap: 6px; }
-.sh-chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); font: 500 13px var(--body); cursor: pointer; }
-.sh-chip:hover { border-color: var(--muted); }
-.sh-chip[aria-pressed="true"] { background: rgba(124, 92, 255, .22); border-color: rgba(142, 124, 240, .7); color: var(--ink); font-weight: 600; }
-:root[data-mode="light"] .sh-chip[aria-pressed="true"] { background: #E9E4FF; border-color: #8E7CF0; color: #2B1C80; }
-.sh-chip i { width: 9px; height: 9px; border-radius: 50%; }
+.sh-evc { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); font: 500 13px var(--body); cursor: pointer; }
+.sh-evc:hover { border-color: var(--muted); }
+.sh-evc[aria-pressed="true"] { background: rgba(124, 92, 255, .22); border-color: rgba(142, 124, 240, .7); color: var(--ink); font-weight: 600; }
+:root[data-mode="light"] .sh-evc[aria-pressed="true"] { background: #E9E4FF; border-color: #8E7CF0; color: #2B1C80; }
+.sh-evc i { width: 9px; height: 9px; border-radius: 50%; }
 .sh-evfind { display: flex; align-items: center; gap: 8px; max-width: 320px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); color: var(--muted); }
 .sh-evfind input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; outline: none; }
 .sh-evfind .ic { width: 16px; height: 16px; }
@@ -634,21 +634,21 @@ tr.at-flash > td { background: rgba(124, 92, 255, .16) !important; transition: b
 .sh-evr .sh-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--c-868); }
 .sh-evr .sh-t { color: var(--muted); font-size: 13px; }
 .sh-evr .avatar { width: 28px; height: 28px; font-size: 10.5px; }
-.sh-who { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.sh-who b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sh-who small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sh-pill { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: rgba(200, 205, 215, .12); color: var(--ink-2); }
-.sh-pill.k-brk { background: rgba(240, 166, 58, .16); color: #FFC274; }
-.sh-pill.k-late, .sh-pill.k-miss { background: rgba(255, 138, 112, .14); color: #FF9F8E; }
-.sh-pill.bad { background: rgba(255, 120, 100, .16); color: #FF9F8E; }
-:root[data-mode="light"] .sh-pill { background: #ECEEF2; color: #2A2F3B; }
-:root[data-mode="light"] .sh-pill.k-brk { background: #FBE7C2; color: #7A4A00; }
-:root[data-mode="light"] .sh-pill.k-late, :root[data-mode="light"] .sh-pill.k-miss, :root[data-mode="light"] .sh-pill.bad { background: #FBD9D3; color: #9B1C0C; }
+.sh-evwho { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.sh-evwho b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-evwho small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-evp { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: rgba(200, 205, 215, .12); color: var(--ink-2); }
+.sh-evp.k-brk { background: rgba(240, 166, 58, .16); color: #FFC274; }
+.sh-evp.k-late, .sh-evp.k-miss { background: rgba(255, 138, 112, .14); color: #FF9F8E; }
+.sh-evp.bad { background: rgba(255, 120, 100, .16); color: #FF9F8E; }
+:root[data-mode="light"] .sh-evp { background: #ECEEF2; color: #2A2F3B; }
+:root[data-mode="light"] .sh-evp.k-brk { background: #FBE7C2; color: #7A4A00; }
+:root[data-mode="light"] .sh-evp.k-late, :root[data-mode="light"] .sh-evp.k-miss, :root[data-mode="light"] .sh-evp.bad { background: #FBD9D3; color: #9B1C0C; }
 .sh-bars { display: flex; height: 8px; border-radius: 4px; background: rgba(127, 127, 127, .12); overflow: hidden; }
 .sh-bars i { display: block; height: 100%; }
 .sh-bars .k-idle { background: var(--idle-ink); } .sh-bars .k-brk { background: var(--brk); } .sh-bars .k-late { background: var(--late-ink); }
-.sh-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; color: var(--muted); }
-.sh-none { margin: 0; color: var(--muted); font-size: 13.5px; }
+.sh-evmore { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; color: var(--muted); }
+.sh-evnone { margin: 0; color: var(--muted); font-size: 13.5px; }
 .sh-sofoot { margin: 0; font-size: 12.5px; color: var(--faint); }
 .sh-teams { display: flex; flex-direction: column; gap: 8px; }
 .sh-tm { border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; }
@@ -663,10 +663,10 @@ tr.at-flash > td { background: rgba(124, 92, 255, .16) !important; transition: b
 .sh-so { container-type: inline-size; }
 @container (max-width: 900px) { .sh-so .sh-evg { grid-template-columns: minmax(0, 1fr); } }
 .sh-evr > * { min-width: 0; }
-.sh-evr .sh-who small { text-align: left; }
-.sh-evr .sh-who { align-items: flex-start; text-align: left; }
-.sh-tm > .sh-more { padding: 0 2px 10px; }
-.sh-evr .sh-who > * { max-width: 100%; display: block; }
+.sh-evr .sh-evwho small { text-align: left; }
+.sh-evr .sh-evwho { align-items: flex-start; text-align: left; }
+.sh-tm > .sh-evmore { padding: 0 2px 10px; }
+.sh-evr .sh-evwho > * { max-width: 100%; display: block; }
 
 /* number tiles: the label at the top, the number big and in the middle, the note at the bottom.
    Tiles that hold a list or a ring keep their number at the top, above it. */
