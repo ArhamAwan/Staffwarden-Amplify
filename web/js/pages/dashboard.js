@@ -31,7 +31,7 @@ function axisTicks([lo, hi], ds, nowRel) {
   const far = (m) => (nowRel == null || Math.abs(m - nowRel) / span > 0.07);
   out.push({ l: '0%', tx: 'none', label: short(clock(lo)), show: far(lo) });
   for (let t = Math.ceil((lo + ds) / step) * step - ds; t < hi; t += step) {
-    if ((t - lo) / span < 0.12 || (hi - t) / span < 0.18) continue;
+    if ((t - lo) / span < 0.16 || (hi - t) / span < 0.18) continue;
     out.push({ l: P(t), tx: 'translateX(-50%)', label: short(clock(t)), show: far(t), cls: `mid${out.length % 2 ? '' : ' odd'}` });
   }
   out.push({ l: '100%', tx: 'translateX(-100%)', label: short(clock(hi)), show: far(hi) });

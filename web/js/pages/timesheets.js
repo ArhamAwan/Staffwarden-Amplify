@@ -26,7 +26,7 @@ function dayCell(r, d, c, today) {
   const cls = `tsg-d${dow(d) % 6 === 0 ? ' we' : ''}${isToday ? ' today' : ''}`;
   if (c.worked_secs > 0 || c.running) {
     const tip = [dayShort(d), `${dur(c.worked_secs)} worked${c.expected_secs ? ` of ${dur(c.expected_secs)}` : ''}`,
-      c.late_by_min ? `started ${c.late_by_min} min late` : '', c.running ? 'timer running now' : '', c.extra ? 'on a day off' : ''].filter(Boolean).join('. ');
+      c.late_by_min ? `started ${dur(c.late_by_min * 60)} late` : '', c.running ? 'timer running now' : '', c.extra ? 'on a day off' : ''].filter(Boolean).join('. ');
     const f = c.expected_secs ? fill(c.worked_secs, c.expected_secs) : 100;
     return html`<td class="${cls}"><a class="tsg-c${c.late_by_min ? ' late' : ''}${c.running ? ' live' : ''}${c.extra ? ' extra' : ''}" href="#/timeline?user=${r.user_id}&day=${d}" title="${tip}" aria-label="${tip}">
       <span class="tsg-h num">${dur(c.worked_secs)}</span><span class="tsg-bar"><i class="${f >= 100 ? 'full' : ''}" style="width:${f}%"></i></span></a></td>`;
@@ -94,7 +94,7 @@ export default {
       const r = g.rows[0];
       table = html`<div class="tbl-wrap"><table class="t stack"><thead><tr><th>Day</th><th>Status</th><th>First start</th><th>Last stop</th><th class="r">Worked</th><th class="r">Breaks</th><th class="r">Idle</th><th class="r">Activity</th><th class="r">Expected</th><th class="r">Shots</th></tr></thead><tbody>
         ${days.map((d) => { const c = r.cells[d]; const link = `#/timeline?user=${r.user_id === S.me.id && !isMgr() ? 'me' : r.user_id}&day=${d}`; return html`<tr class="link" data-k="d${d}" data-act="go" data-href="${link}" tabindex="0">
-          <td><b>${dayShort(d)}</b></td><td>${attTag(c.status)}${c.late_by_min ? html` <span class="small muted">${c.late_by_min} min</span>` : ''}${c.holiday ? html` <span class="small muted">${c.holiday}</span>` : ''}</td>
+          <td><b>${dayShort(d)}</b></td><td>${attTag(c.status)}${c.late_by_min ? html` <span class="small muted">${dur(c.late_by_min * 60)}</span>` : ''}${c.holiday ? html` <span class="small muted">${c.holiday}</span>` : ''}</td>
           <td class="num">${c.first_in ? tod(c.first_in, r.tz_offset_min) : html`<span class="faint">–</span>`}</td><td class="num">${c.running ? tag('working', 'Running') : c.last_out ? tod(c.last_out, r.tz_offset_min) : html`<span class="faint">–</span>`}</td>
           <td class="r num"><b>${c.worked_secs ? dur(c.worked_secs) : '–'}</b></td><td class="r num">${c.break_secs ? dur(c.break_secs) : '–'}</td><td class="r num">${c.idle_secs ? dur(c.idle_secs) : '–'}</td>
           <td class="r num">${pctText(c.activity_pct)}</td><td class="r num muted">${c.expected_secs ? dur(c.expected_secs) : '–'}</td><td class="r num">${c.shots || '–'}</td></tr>`; })}

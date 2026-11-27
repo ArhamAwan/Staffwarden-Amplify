@@ -333,3 +333,33 @@
 /* the dashboard's header tools stay on the right, also when they wrap under the title */
 .sh-page-h > .tools { margin-left: auto; justify-content: flex-end; }
 .btn.icon.dz-open { width: 40px; padding: 0; justify-content: center; }
+
+/* ---------- UI audit at 1190px (web219) */
+/* Team activity: the shift chart takes the full width under the readout when its panel is narrow */
+.sh-hero { container: shhero / inline-size; }
+@container shhero (max-width: 760px) {
+  .sh-chartrow, .sh-evs { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+  .sh-plot { margin-right: 74px; }
+  .sh-lane, .sh-chartrow .sh-ticks { margin-right: 74px; }
+  .sh-read { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  .sh-read > b { font-size: 22px; }
+  .sh-read ul { flex-direction: row; flex-wrap: wrap; gap: 4px 14px; }
+  .sh-read li b { margin-left: 4px; }
+  .sh-hint { display: none; }
+}
+/* tiles: a number never breaks over two lines; it shrinks to fit a narrow tile */
+.kpis.bento > .kpi { container-type: inline-size; }
+.kpis.bento > .kpi .v { white-space: nowrap; font-size: clamp(20px, 16cqi, 30px); }
+/* a screen-reader label inside a scrolling table stays inside it (it was widening the People and pay page) */
+.tbl-wrap { position: relative; }
+/* Leaderboard: the side cards go under the table until there is room for both */
+@media (min-width: 1101px) and (max-width: 1320px) {
+  .lb-cols { grid-template-columns: minmax(0, 1fr); }
+  .lb-side { display: flex; flex-direction: column; gap: 18px; }
+  .lb-side > .lb-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* Attendance: the Late card gets room for names (desktop only; phones have their own layout) */
+@media (min-width: 901px) and (max-width: 1320px) {
+  .kpis.bento.at-bento { grid-template-areas: "pr pr pr pr la la la ab ab ns ns ns" "pr pr pr pr la la la of of ns ns ns"; }
+}
+.hr-soon li b, .hr-soon li small { white-space: normal; overflow: visible; text-overflow: clip; }

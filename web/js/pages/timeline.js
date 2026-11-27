@@ -38,7 +38,7 @@ export default {
     }
     const hours = Array.from(byHour.keys()).sort((a, b) => rel(a * 60, ds) - rel(b * 60, ds));   // in shift order, also past midnight
     const cells = [   // worked, breaks, idle and activity are in the band above
-      { label: 'First start', value: d.first_start ? tod(d.first_start, tz) : '–', tone: att.late_by_min ? 'warn' : '', foot: att.late_by_min ? `${att.late_by_min} min after shift start` : `Shift starts ${hhmmText(d.user.shift_start)}` },
+      { label: 'First start', value: d.first_start ? tod(d.first_start, tz) : '–', tone: att.late_by_min ? 'warn' : '', foot: att.late_by_min ? `${dur(att.late_by_min * 60)} after shift start` : `Shift starts ${hhmmText(d.user.shift_start)}` },
       { label: 'Last stop', value: d.running ? 'Running' : d.last_end ? tod(d.last_end, tz) : '–', foot: `Shift ends ${hhmmText(d.user.shift_end)}` },
       { label: 'Sessions', value: String(d.sessions), foot: d.sessions === 1 ? 'One start and stop' : 'Starts and stops' },
       { label: 'Screenshots', value: String(d.shots), foot: d.last_shot_at ? `Last at ${tod(d.last_shot_at, tz)}` : 'None yet' },
