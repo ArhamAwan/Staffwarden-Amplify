@@ -63,7 +63,7 @@ const segAt = (segs, x) => { for (const [s, e, t] of segs) if (x >= s && x < e) 
 
 // what stays between refreshes: the moment picked on the chart, the filter, the open person, hidden cards
 // the list opens on who's working; a filter someone picks stays until they change it
-const ui = { key: '', at: null, filter: 'working', picked: false, sel: null, hidden: new Set() };
+const ui = { key: '', at: null, filter: 'working', picked: false, sel: null, hidden: new Set(), evMode: null, evKind: null, evWin: null, evAll: false, evN: 10, evFind: '', evTeams: new Set() };
 let here = null;   // { root, data, q } of the manager page on screen, so a click can redraw it at once
 function redraw(focus) {
   if (!here || !here.root.isConnected) return;
@@ -129,30 +129,116 @@ function staffChart(M) {
   </div>`;
 }
 
-// what went differently tonight, as numbered markers along the axis and a list underneath
+// what went differently tonight, as numbered markers along the axis and a list underneath.
+// Every moment is kept (kind, how long, who); the chart and the list decide how to show many of them.
 function eventsOf(M) {
   const ev = [];
   for (const p of M.P) {
     const m = p.m, f = first(m.name);
-    if (M.isToday && m.attendance === 'not_started' && p.plan && M.nowRel >= p.plan[0]) ev.push({ at: p.plan[0], c: 'late', who: m.user_id, short: `${f} hasn’t started`, label: `${m.name} was due at ${M.clock(p.plan[0])} and hasn’t started` });
-    if (m.attendance === 'absent' && p.plan) ev.push({ at: p.plan[0], c: 'late', who: m.user_id, short: `${f} was absent`, label: `${m.name} was due at ${M.clock(p.plan[0])} and didn’t work` });
-    if (m.late_by_min > 0 && p.segs.length) ev.push({ at: p.segs[0][0], c: 'brk', who: m.user_id, short: `${f} started ${dur(m.late_by_min * 60)} late`, label: `${m.name} started at ${M.clock(p.segs[0][0])}, ${dur(m.late_by_min * 60)} late` });
+    const base = { who: m.user_id, name: m.name, f, team: m.team || '', team_id: m.team_id || 0 };
+    if (M.isToday && m.attendance === 'not_started' && p.plan && M.nowRel >= p.plan[0]) ev.push({ ...base, at: p.plan[0], c: 'late', kind: 'miss', len: 0, pill: 'Not started', short: `${f} hasn’t started`, label: `${m.name} was due at ${M.clock(p.plan[0])} and hasn’t started` });
+    if (m.attendance === 'absent' && p.plan) ev.push({ ...base, at: p.plan[0], c: 'late', kind: 'miss', len: 0, pill: 'Absent', short: `${f} was absent`, label: `${m.name} was due at ${M.clock(p.plan[0])} and didn’t work` });
+    if (m.late_by_min > 0 && p.segs.length) ev.push({ ...base, at: p.segs[0][0], c: 'late', kind: 'late', len: m.late_by_min, pill: `Late ${dur(m.late_by_min * 60)}`, bad: m.late_by_min >= 30, short: `${f} started ${dur(m.late_by_min * 60)} late`, label: `${m.name} started at ${M.clock(p.segs[0][0])}, ${dur(m.late_by_min * 60)} late` });
     for (const [s, e, t] of p.segs) {
       const len = Math.round(e - s);
-      if (t === 'i' && len >= 15) ev.push({ at: s, c: 'idle', who: m.user_id, short: `${f} idle for ${dur(len * 60)}`, label: `${m.name} was idle from ${M.clock(s)} for ${dur(len * 60)}` });
-      if (t === 'b' && len >= M.longBreak) ev.push({ at: s, c: 'brk', who: m.user_id, short: `${f}’s break ran ${dur(len * 60)}`, label: `${m.name}’s break from ${M.clock(s)} lasted ${dur(len * 60)}` });
+      if (t === 'i' && len >= 15) ev.push({ ...base, at: s, c: 'idle', kind: 'idle', len, pill: `Idle ${dur(len * 60)}`, bad: len >= 30, short: `${f} idle for ${dur(len * 60)}`, label: `${m.name} was idle from ${M.clock(s)} for ${dur(len * 60)}` });
+      if (t === 'b' && len >= M.longBreak) ev.push({ ...base, at: s, c: 'brk', kind: 'brk', len, pill: `Break ${dur(len * 60)}`, bad: len >= 2 * M.longBreak, short: `${f}’s break ran ${dur(len * 60)}`, label: `${m.name}’s break from ${M.clock(s)} lasted ${dur(len * 60)}` });
     }
   }
-  // several people missing make one marker, not a row of them
-  const miss = ev.filter((e) => e.c === 'late' && /hasn’t started|was absent/.test(e.short));
-  if (miss.length > 1) {
-    const at = Math.min(...miss.map((e) => e.at)), names = miss.map((e) => first(M.P.find((p) => p.m.user_id === e.who).m.name));
-    ev.splice(0, ev.length, ...ev.filter((e) => !miss.includes(e)), { at, c: 'late', who: miss[0].who, short: `${plural(miss.length, 'person', 'people')} ${M.isToday ? 'didn’t start' : 'absent'}`, label: `${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''} ${M.isToday ? 'didn’t start' : 'were absent'}`, filter: 'not_started' });
-  }
-  const list = ev.filter((e) => e.at >= M.lo && e.at <= M.hi).sort((a, b) => a.at - b.at).slice(-8);
-  // a marker never sits on the one before it: each starts at least a marker's width further right
-  list.forEach((e, i) => { e.n = i + 1; e.left = i ? `max(calc(${list[i - 1].left} + 24px), ${M.X(e.at)})` : `max(11px, ${M.X(e.at)})`; });
+  const list = ev.filter((e) => e.at >= M.lo && e.at <= M.hi).sort((a, b) => a.at - b.at || a.name.localeCompare(b.name));
+  list.forEach((e, i) => { e.n = i + 1; });
+  // the same person more than once says so on their first row
+  const per = new Map();
+  for (const e of list) per.set(e.who, [...(per.get(e.who) || []), e]);
+  for (const arr of per.values()) if (arr.length > 1) { const idle = arr.filter((e) => e.kind === 'idle'); arr[0].again = `${times(arr.length)} ${M.isToday ? 'tonight' : 'that day'}${idle.length === arr.length ? `, ${dur(arr.reduce((n, e) => n + e.len, 0) * 60)} in all` : ''}`; }
   return list;
+}
+const times = (n) => (n === 2 ? 'Twice' : `${n} times`);
+const KINDS = [['idle', 'idle', 'idle'], ['brk', 'long break', 'long breaks'], ['late', 'late start', 'late starts'], ['miss', 'missing', 'missing']];
+
+// markers on the chart: one each when there is room; ones that would sit on each other become one "+5"
+function markersOf(M, list) {
+  // a few: every one numbered, each nudged at least a marker's width right of the one before
+  if (list.length <= 8) return list.map((e, i, a) => ({ one: true, e, items: [e], at: e.at, c: e.c }));
+  const gap = M.span * (typeof innerWidth === 'number' && innerWidth < 700 ? 0.085 : 0.034), out = [];
+  for (const e of list) {
+    const last = out[out.length - 1];
+    if (last && e.at - last.items[last.items.length - 1].at < gap) last.items.push(e); else out.push({ items: [e] });
+  }
+  return out.map((g) => {
+    const one = g.items.length === 1, e = g.items[0], at = one ? e.at : (g.items[0].at + g.items[g.items.length - 1].at) / 2;
+    return { one, e, items: g.items, at, from: g.items[0].at, to: g.items[g.items.length - 1].at, c: one ? e.c : g.items.some((x) => x.c === 'late') ? 'late' : g.items.some((x) => x.c === 'brk') ? 'brk' : 'idle' };
+  });
+}
+// where each marker sits: on its time, but never on top of the one before (and never past the ends)
+function placeMarkers(M, gs) {
+  let prev = null;
+  for (const g of gs) {
+    const w = g.one ? 26 : 42, at = `max(${w / 2}px, ${M.X(g.at)})`;
+    g.left = prev ? `min(calc(100% - ${w / 2}px), max(calc(${prev.left} + ${(prev.w + w) / 2}px), ${M.X(g.at)}))` : `min(calc(100% - ${w / 2}px), ${at})`;
+    g.w = w; prev = g;
+  }
+  return gs;
+}
+
+// the list under the chart: every moment when there are a few; one row a person (worst first) when there are many,
+// in teams when the company is big, with a search box
+function standout(M, list) {
+  if (!list.length) return html`<span class="sh-calm">${icon('check')}Nothing unusual ${M.isToday ? 'so far' : 'that day'}.</span>`;
+  const many = list.length > 8;
+  const mode = ui.evMode || (many ? 'person' : 'time');
+  let shown = list;
+  if (ui.evKind) shown = shown.filter((e) => e.kind === ui.evKind);
+  if (ui.evWin) shown = shown.filter((e) => e.at >= ui.evWin[0] && e.at <= ui.evWin[1]);
+  const people = new Set(list.map((e) => e.who)).size;
+  const findOn = people > 12;
+  const needle = findOn ? (ui.evFind || '').trim().toLowerCase() : '';
+  if (needle) shown = shown.filter((e) => e.name.toLowerCase().includes(needle));
+  const counts = KINDS.map(([k, one, more]) => [k, list.filter((e) => e.kind === k).length, one, more]).filter(([, n]) => n);
+  const chips = html`<div class="sh-sum" role="group" aria-label="Show">
+    ${many ? html`<button type="button" class="sh-chip" data-act="sh-evmode" data-v="person" aria-pressed="${String(mode === 'person')}">By person</button><button type="button" class="sh-chip" data-act="sh-evmode" data-v="time" aria-pressed="${String(mode === 'time')}">In time order</button>` : html`<button type="button" class="sh-chip" data-act="sh-evkind" data-v="" aria-pressed="${String(!ui.evKind)}">All ${list.length}</button>`}
+    ${counts.length > 1 || many ? counts.map(([k, n, one, more]) => html`<button type="button" class="sh-chip" data-act="sh-evkind" data-v="${ui.evKind === k ? '' : k}" aria-pressed="${String(ui.evKind === k)}"><i class="c-${k === 'miss' ? 'late' : k}"></i>${n} ${n === 1 ? one : more}</button>`) : ''}</div>`;
+  const head = html`<div class="sh-sohd"><h3>What stood out${many ? html` <span>· ${plural(list.length, 'moment')}, ${plural(people, 'person', 'people')}</span>` : ''}</h3>${chips}</div>`;
+  const tools = html`${findOn ? html`<label class="sh-evfind">${icon('search')}<input type="search" placeholder="Find a person" value="${ui.evFind || ''}" aria-label="Find a person in this list" data-sh-find></label>` : ''}
+    ${ui.evWin ? html`<span class="sh-evwin">${M.clock(ui.evWin[0])} to ${M.clock(ui.evWin[1])}<button type="button" class="linkbtn" data-act="sh-evwin" data-v="">Show the whole ${M.isToday ? 'shift' : 'day'}</button></span>` : ''}`;
+  const face = (e) => html`<span class="avatar sm" style="background:${avColor(e.who)}">${initials(e.name)}</span>`;
+  const pill = (e) => html`<span class="sh-pill k-${e.kind}${e.bad ? ' bad' : ''}">${e.pill}</span>`;
+  let body;
+  if (!shown.length) body = html`<p class="sh-none">Nothing matches. <button type="button" class="linkbtn" data-act="sh-evclear">Show everything</button></p>`;
+  else if (mode === 'time') {
+    const cap = many ? (ui.evN || 10) : shown.length;
+    body = html`<div class="sh-evg">${shown.slice(0, cap).map((e) => html`<button type="button" class="sh-evr" data-ev="${e.n}" data-act="sh-person" data-id="${e.who}" title="${e.label}"><i class="sh-n c-${e.c}">${e.n}</i><span class="sh-t num">${M.clock(e.at)}</span>${face(e)}<span class="sh-who"><b>${e.f}</b>${e.again ? html`<small>${e.again}</small>` : ''}</span>${pill(e)}</button>`)}</div>
+      ${shown.length > cap ? html`<p class="sh-more"><span>${cap} of ${shown.length}</span><button type="button" class="linkbtn" data-act="sh-evn">Show ${Math.min(10, shown.length - cap)} more</button></p>` : ''}`;
+  } else {
+    const by = new Map();
+    for (const e of shown) { const r = by.get(e.who) || { who: e.who, name: e.name, f: e.f, team: e.team, items: [], lost: 0 }; r.items.push(e); r.lost += e.len; by.set(e.who, r); }
+    const rows = [...by.values()].sort((a, b) => b.lost - a.lost || b.items.length - a.items.length || a.name.localeCompare(b.name));
+    const top = Math.max(1, ...rows.map((r) => r.lost));
+    const say = (r) => {
+      const g = (k) => r.items.filter((e) => e.kind === k), parts = [];
+      const idle = g('idle'), brk = g('brk'), late = g('late'), miss = g('miss');
+      if (brk.length) parts.push(brk.length === 1 ? `Break ${dur(brk[0].len * 60)}` : `${brk.length} long breaks`);
+      if (idle.length) parts.push(idle.length === 1 ? `idle ${dur(idle[0].len * 60)}` : `idle ${times(idle.length).toLowerCase()}, ${dur(idle.reduce((n, e) => n + e.len, 0) * 60)}`);
+      if (late.length) parts.push(`started ${dur(late[0].len * 60)} late`);
+      if (miss.length) parts.push(miss[0].pill.toLowerCase());
+      const t = parts.join(' · ');
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    };
+    const row = (r) => html`<button type="button" class="sh-evr pr" data-act="sh-person" data-id="${r.who}" data-evs="${r.items.map((e) => e.n).join(',')}">${face(r)}<span class="sh-who"><b>${r.name}</b><small>${say(r)}</small></span>
+      <span class="sh-bars" aria-hidden="true">${['brk', 'late', 'idle'].map((k) => { const v = r.items.filter((e) => e.kind === k).reduce((n, e) => n + e.len, 0); return v ? html`<i class="k-${k}" style="width:${((100 * v) / top).toFixed(1)}%"></i>` : ''; })}</span>
+      <span class="sh-pill${r.items.some((e) => e.bad) ? ' bad' : r.items.some((e) => e.kind === 'brk') ? ' k-brk' : ''}">${r.lost ? dur(r.lost * 60) : r.items[0].pill}</span></button>`;
+    const teams = new Set(rows.map((r) => r.team));
+    if (people > 12 && teams.size > 1 && !needle) {
+      const groups = [...teams].map((t) => ({ t, rows: rows.filter((r) => r.team === t) })).map((g) => ({ ...g, lost: g.rows.reduce((n, r) => n + r.lost, 0) })).sort((a, b) => b.lost - a.lost);
+      body = html`<div class="sh-teams">${groups.map((g, i) => html`<details class="sh-tm" data-k="tm${g.t}" ${i === 0 ? raw('open') : ''}><summary><b>${g.t || 'No team'}</b><span>${plural(g.rows.length, 'person', 'people')}${g.lost ? ` · ${dur(g.lost * 60)} lost` : ''}</span></summary><div class="sh-evg">${g.rows.slice(0, ui.evTeams.has(g.t) ? g.rows.length : 6).map(row)}</div>${g.rows.length > 6 && !ui.evTeams.has(g.t) ? html`<p class="sh-more"><span>6 of ${g.rows.length}</span><button type="button" class="linkbtn" data-act="sh-evteam" data-v="${g.t}">Show all ${g.rows.length} in ${g.t || 'no team'}</button></p>` : ''}</details>`)}</div>`;
+    } else {
+      const cap = ui.evAll || needle ? rows.length : 6;
+      body = html`<div class="sh-evg">${rows.slice(0, cap).map(row)}</div>
+        ${rows.length > cap ? html`<p class="sh-more"><span>${cap} of ${plural(rows.length, 'person', 'people')}. Select a person to see their shift.</span><button type="button" class="linkbtn" data-act="sh-evall">Show all ${rows.length} people</button></p>` : ''}`;
+    }
+  }
+  return html`<div class="sh-so" data-k="so">${head}${tools}${body}
+    <p class="sh-sofoot">Idle means the timer ran with no keyboard or mouse for 15 minutes or more. Click the chart to see any moment.</p></div>`;
 }
 
 // the box beside the chart: the moment being looked at, in numbers
@@ -277,7 +363,7 @@ export const teamPage = {
   after(root, data, q) { here = { root, data, q }; },
   render(d, q) {
     const key = `${d.day}|${q.get('team') || ''}`;
-    if (ui.key !== key) { ui.key = key; ui.at = null; ui.sel = null; }
+    if (ui.key !== key) { ui.key = key; ui.at = null; ui.sel = null; ui.evMode = null; ui.evKind = null; ui.evWin = null; ui.evAll = false; ui.evN = 10; ui.evFind = ''; ui.evTeams = new Set(); }
     const M = model(d), { k, isToday, P, X } = M;
     if (ui.at != null && !(M.slots[ui.at] && M.slots[ui.at].past)) ui.at = null;
     const n = P.length, g = (x) => P.filter((p) => p.g === x).length;
@@ -341,11 +427,12 @@ export const teamPage = {
               <div class="sh-chart"><div class="sh-ch"><h2>People working through the shift</h2>
                 <span class="sh-key"><span><i class="k-work"></i>Working</span><span><i class="k-brk"></i>On a break</span><span><i class="k-idle"></i>Idle</span>${M.slots.some((s) => s.pl) ? html`<span><i class="k-plan"></i>Planned, not there</span>` : ''}</span></div>
                 ${staffChart(M)}
-                <div class="sh-lane" data-k="lane">${ev.map((e) => html`<button type="button" class="sh-pin c-${e.c}" style="left:min(calc(100% - 11px), ${e.left})" ${raw(e.filter ? `data-act="sh-f" data-f="${e.filter}"` : `data-act="sh-person" data-id="${e.who}"`)} aria-label="${e.n}. ${e.label}" title="${e.label}">${e.n}</button>`)}</div>
+                <div class="sh-lane" data-k="lane">${placeMarkers(M, markersOf(M, ev)).map((g) => g.one
+                  ? html`<button type="button" class="sh-pin c-${g.c}" data-ev="${g.e.n}" style="left:${g.left}" data-act="sh-person" data-id="${g.e.who}" aria-label="${g.e.n}. ${g.e.label}" title="${g.e.label}">${g.e.n}</button>`
+                  : html`<button type="button" class="sh-pin sh-cl c-${g.c}" data-evs="${g.items.map((e) => e.n).join(',')}" style="left:${g.left}" data-act="sh-evwin" data-v="${g.from},${g.to}" aria-label="${g.items.length} moments: ${g.items.map((e) => e.short).join('; ')}. Show only these" title="${g.items.map((e) => `${M.clock(e.at)} ${e.short}`).join('\n')}">+${g.items.length}</button>`)}</div>
                 <div class="sh-ticks">${axisTicks(M.win, M.ds, M.nowIn ? M.nowRel : null)}${M.nowIn ? nowTag(X(M.nowRel)) : ''}</div>
               </div></div>
-            <div class="sh-evs"><span class="sh-hint">Click the chart to see any moment.</span>
-              ${ev.length ? html`<ul aria-label="What happened">${ev.map((e) => html`<li><button type="button" ${raw(e.filter ? `data-act="sh-f" data-f="${e.filter}"` : `data-act="sh-person" data-id="${e.who}"`)} title="${e.label}"><i class="c-${e.c}">${e.n}</i>${e.short}</button></li>`)}</ul>` : html`<span class="sh-calm">${icon('check')}Nothing unusual ${isToday ? 'so far' : 'that day'}.</span>`}</div>` : ''}
+            ${standout(M, ev)}` : ''}
           </section>`,
       nudges: isToday && d.idle ? nudgeBoard(d.idle) : '',
       people: html`<section class="panel sh-people" data-k="people" aria-labelledby="sh-ph">
@@ -415,6 +502,13 @@ function boostTop(d, isToday) {
 // ---------- what a click on the manager page does
 let opener = null;
 actions['sh-at'] = (el) => { const i = Number(el.dataset.i); ui.at = ui.at === i ? null : i; redraw(); };
+actions['sh-evmode'] = (el) => { ui.evMode = el.dataset.v; ui.evN = 10; redraw(); };
+actions['sh-evkind'] = (el) => { ui.evKind = el.dataset.v || null; redraw(); };
+actions['sh-evwin'] = (el) => { ui.evWin = el.dataset.v ? el.dataset.v.split(',').map(Number) : null; if (ui.evWin) ui.evMode = 'time'; redraw(); };
+actions['sh-evteam'] = (el) => { ui.evTeams.add(el.dataset.v); redraw(); };
+actions['sh-evall'] = () => { ui.evAll = true; redraw(); };
+actions['sh-evn'] = () => { ui.evN += 10; redraw(); };
+actions['sh-evclear'] = () => { ui.evKind = null; ui.evWin = null; ui.evFind = ''; redraw(); };
 actions['sh-f'] = (el) => { ui.filter = el.dataset.f; ui.picked = true; redraw(); };
 actions['sh-person'] = (el) => { if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) loadDetail(ui.sel, here.data.day); };
 actions['sh-close'] = () => {
@@ -585,3 +679,16 @@ export const mePage = {
         ${recent.length ? html`<div class="shots" style="margin-bottom:0">${recent.map((s, i) => shotTile(s, base + i))}</div><p class="small muted mt">Only you and your managers can see these. You can open any of them and delete it.</p>` : empty('No screenshots yet', 'They appear here a minute after they are taken, only while your timer is running.')}</div></section>` })}`;
   },
 };
+
+// the list and the chart point at each other: a row lights its marker, a marker its row
+const evLight = (on, el) => {
+  const ns = el ? (el.dataset.ev ? [el.dataset.ev] : (el.dataset.evs || '').split(',')) : [];
+  for (const x of document.querySelectorAll('.sh-hl')) x.classList.remove('sh-hl');
+  if (!on) return;
+  for (const n of ns) for (const x of document.querySelectorAll(`.sh-lane [data-ev="${n}"], .sh-so [data-ev="${n}"]`)) x.classList.add('sh-hl');
+  for (const x of document.querySelectorAll('.sh-lane .sh-cl')) if (ns.some((n) => x.dataset.evs.split(',').includes(n))) x.classList.add('sh-hl');
+  if (el && el.classList.contains('sh-cl')) for (const n of el.dataset.evs.split(',')) for (const x of document.querySelectorAll(`.sh-so [data-ev="${n}"]`)) x.classList.add('sh-hl');
+};
+document.addEventListener('mouseover', (e) => { const el = e.target.closest && e.target.closest('.sh-lane .sh-pin, .sh-so .sh-evr'); if (el) evLight(true, el); });
+document.addEventListener('mouseout', (e) => { const el = e.target.closest && e.target.closest('.sh-lane .sh-pin, .sh-so .sh-evr'); if (el && !el.contains(e.relatedTarget)) evLight(false); });
+document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('[data-sh-find]')) { ui.evFind = e.target.value; ui.evAll = false; redraw('[data-sh-find]'); } });

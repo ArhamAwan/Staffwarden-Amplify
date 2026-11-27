@@ -99,9 +99,14 @@ function dayChart(ds, expected, today) {
   return html`<div class="rpc" role="img" aria-label="Hours worked each day: ${ds.map((x) => `${dayShort(x.label)} ${hoursText(x.worked_secs)}${expected[x.label] ? ` of ${hoursText(expected[x.label])} expected` : ''}`).join(', ')}">
     <div class="rpc-y" aria-hidden="true">${ticks.map((v) => html`<span style="bottom:${(100 * v) / top}%">${v}h</span>`)}</div>
     <div class="rpc-plot" aria-hidden="true">${ticks.map((v) => html`<i class="rpc-g" style="bottom:${(100 * v) / top}%"></i>`)}
-      <div class="rpc-bars">${ds.map((x) => { const e = expected[x.label] || 0, now = x.label === today; return html`<span class="rpc-b${now ? ' now' : ''}${x.worked_secs ? '' : ' zero'}" title="${dayShort(x.label)}: ${dur(x.worked_secs)}${e ? ` of ${dur(e)} expected` : ''}${now ? ', so far' : ''}">
-        ${roomy && x.worked_secs ? html`<b class="num" style="bottom:calc(${pc(x.worked_secs)} + 4px)">${hoursText(x.worked_secs)}</b>` : ''}<i style="height:${x.worked_secs ? pc(x.worked_secs) : '2px'}"></i>${e ? html`<s style="bottom:${pc(e)}"></s>` : ''}</span>`; })}</div></div>
-    <div class="rpc-x" aria-hidden="true">${ds.map((x, i) => html`<small>${i % every === 0 ? dayMD(x.label) : ''}</small>`)}</div>
+      <div class="rpc-bars">${ds.map((x) => {
+        const e = expected[x.label] || 0, now = x.label === today, w = x.worked_secs, future = x.label > today;
+        const inside = w / (top * H) >= 0.14, rest = !w && !e;
+        // the hours sit inside the top of the bar; a short bar has them just above, clear of the expected tick
+        const lbl = roomy && w ? (inside ? html`<b class="num in" style="bottom:calc(${pc(w)} - 24px)">${hoursText(w)}</b>` : html`<b class="num" style="bottom:calc(${e > w ? pc(e) : pc(w)} + 6px)">${hoursText(w)}</b>`) : '';
+        return html`<span class="rpc-b${now ? ' now' : ''}${w ? '' : ' zero'}${rest ? ' rest' : ''}" title="${dayShort(x.label)}: ${dur(w)}${e ? ` of ${dur(e)} expected` : ''}${now ? ', so far' : ''}">
+        ${lbl}${w ? html`<i style="height:${pc(w)}"></i>` : rest ? (roomy ? html`<em>${future ? 'Nothing due' : 'No work due'}</em>` : '') : html`<i class="none" style="height:2px"></i>`}${e ? html`<s style="bottom:${pc(e)}"></s>` : ''}</span>`; })}</div></div>
+    <div class="rpc-x" aria-hidden="true">${ds.map((x, i) => html`<small class="${x.label === today ? 'today' : ''}">${x.label === today && roomy ? 'Today' : i % every === 0 ? dayMD(x.label) : ''}</small>`)}</div>
     <div class="rpc-key" aria-hidden="true"><span><i></i>Worked</span>${anyExp ? html`<span><i class="e"></i>Expected that day</span>` : ''}${ds.some((x) => x.label === today) ? html`<span><i class="n"></i>Today, so far</span>` : ''}</div></div>`;
 }
 

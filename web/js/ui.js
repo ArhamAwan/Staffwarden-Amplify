@@ -307,7 +307,22 @@ function loadThumb(img) {
   const id = Number(img.dataset.shot);
   shotUrl(id, 'thumb').then((u) => { if (img.isConnected) img.src = u; }).catch(() => { img.alt = 'Image unavailable'; }).finally(() => { delete img.dataset.loading; });
 }
+// big numbers in tiles: "27h 04m" gets a smaller h and m so the digits can be large and still fit
+const UNIT_RE = /^(\d[\d,]*)h(?: (\d+)m)?$|^(\d+)m$/;
+export function unitize(root) {
+  if (!root || !root.querySelectorAll) return;
+  for (const el of root.querySelectorAll('.kpis .kpi .v, .sh-tile > b')) {
+    if (el.children.length && !el.querySelector('.u')) continue;
+    const t = el.textContent.trim(), m = UNIT_RE.exec(t);
+    if (!m || el.dataset.u === t) continue;
+    const u = (x) => `<small class="u">${x}</small>`;
+    el.innerHTML = m[3] ? `${m[3]}${u('m')}` : `${m[1]}${u('h')}${m[2] != null ? ` ${m[2]}${u('m')}` : ''}`;
+    el.dataset.u = t;
+  }
+}
+
 export function hydrateImages(root) {
+  unitize(root);
   if (!thumbObserver && 'IntersectionObserver' in window) {
     thumbObserver = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { thumbObserver.unobserve(e.target); loadThumb(e.target); } }, { rootMargin: '600px 0px' });
   }
