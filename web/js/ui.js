@@ -230,13 +230,15 @@ export const noMatch = (q) => empty(`Nobody called “${q.get('find')}”`, 'Che
 export function setShots(list) { S.shots = list; }
 export function shotTile(s, i, { showName = false } = {}) {
   const tz = s.tz_offset_min ?? 0;
-  return html`<button class="shot" data-k="s${s.id}" data-act="openshot" data-i="${i}" aria-label="Open screenshot taken at ${tod(s.taken_at, tz)}${showName ? ' by ' + s.user_name : ''}">
+  const low = s.activity != null && s.activity < 30, on = [s.task, s.project].filter(Boolean).join(' · ');
+  return html`<button class="shot${low ? ' low' : ''}" data-k="s${s.id}" data-act="openshot" data-i="${i}" aria-label="Open screenshot taken at ${tod(s.taken_at, tz)}${showName ? ' by ' + s.user_name : ''}${on ? `, ${on}` : ''}${s.activity != null ? `, ${s.activity}% active` : ''}">
     ${s.privacy === 'full'
       ? html`<span class="im private" title="This whole screenshot was hidden on the employee's computer to protect a private window">${icon('lock')}<span>Private window<br>Screenshot hidden</span></span>`
       : html`<span class="im"><img data-shot="${s.id}" alt="" decoding="async">${s.privacy === 'partial' ? html`<span class="privtag">${icon('lock')} Private window hidden</span>` : ''}${s.viewers ? html`<span class="seen" title="Opened by ${s.viewers === 1 ? 'one person' : s.viewers + ' people'}. Open it to see who.">${icon('eye')} ${s.viewers}</span>` : ''}${s.note ? html`<span class="noted" title="Has a note: ${s.note}">${icon('chat')} Note</span>` : ''}</span>`}
     ${showName ? html`<span class="who">${s.user_name}</span>` : ''}
-    <footer><b class="num">${tod(s.taken_at, tz)}</b><span class="muted num">${s.activity == null ? 'no activity data' : s.activity + '% active'}</span></footer>
-    ${s.activity != null ? html`<span class="meter" style="display:block"><i style="width:${s.activity}%"></i></span>` : ''}
+    <footer><b class="num">${tod(s.taken_at, tz)}</b><span class="muted num${low ? ' act-low' : ''}">${s.activity == null ? 'no activity data' : s.activity + '% active'}</span></footer>
+    ${s.activity != null ? html`<span class="meter${low ? ' low' : ''}" style="display:block"><i style="width:${s.activity}%"></i></span>` : ''}
+    ${on ? html`<span class="shot-on" title="${on}">${on}</span>` : ''}
   </button>`;
 }
 // groups screenshots under their hour heading, in each person's own clock
@@ -335,6 +337,7 @@ export function openViewer(index, { onDeleted } = {}) {
     const s = list[i], my = ++token, tz = s.tz_offset_min ?? 0;
     const canDelete = S.me && (S.me.role === 'owner' || s.user_id === S.me.id || s.user_id == null);
     root.innerHTML = `<div class="stage${zoom ? ' zoom' : ''}">
+        <div class="v-top"><span class="v-ct num">${i + 1} of ${list.length}</span><span class="v-fit" role="group" aria-label="Size"><button type="button" data-v="fit" aria-pressed="${!zoom}">Fit</button><button type="button" data-v="actual" aria-pressed="${zoom}">Actual size</button></span></div>
         <button class="nav-b prev" data-v="prev" aria-label="Previous screenshot" ${i === 0 ? 'disabled' : ''}>${icon('left')}</button>
         <img alt="Screenshot of ${esc(s.user_name)}'s screen at ${esc(tod(s.taken_at, tz))}" data-zoom>
         <button class="nav-b next" data-v="next" aria-label="Next screenshot" ${i === list.length - 1 ? 'disabled' : ''}>${icon('right')}</button>
@@ -345,6 +348,7 @@ export function openViewer(index, { onDeleted } = {}) {
         <dl>
           <dt>Activity</dt><dd class="num">${s.activity == null ? 'Not recorded' : s.activity + '%'}</dd>
           ${s.privacy ? `<dt>Privacy</dt><dd>${s.privacy === 'full' ? 'The whole screenshot was hidden to protect a private window' : 'Private windows were blacked out'}</dd>` : ''}
+          ${s.task ? `<dt>Task</dt><dd>${esc(s.task)}</dd>` : ''}
           ${s.project ? `<dt>Project</dt><dd>${esc(s.project)}</dd>` : ''}
           ${S.me && s.user_id === S.me.id ? `<dt>Opened by</dt><dd id="shot-views" class="small">Checking…</dd>` : ''}
           <dt>Screenshot</dt><dd class="num">${i + 1} of ${list.length}</dd>
@@ -358,7 +362,7 @@ export function openViewer(index, { onDeleted } = {}) {
           ${S.me && s.user_id === S.me.id ? `<button class="btn" data-v="note">${icon('chat')} ${s.note ? 'Edit your note' : 'Add a note'}</button>` : ''}
           ${canDelete ? `<button class="btn danger" data-v="delete">${icon('trash')} Delete screenshot</button>` : ''}
         </div>
-        <p class="small faint">Use the left and right arrow keys to move between screenshots. Esc closes.</p>
+        <p class="small faint">Left and right arrow keys move between screenshots, Z switches between fit and actual size, Esc closes.</p>
       </aside>`;
     const img = root.querySelector('img[data-zoom]');
     const th = cachedThumb(s.id);
@@ -384,6 +388,11 @@ export function openViewer(index, { onDeleted } = {}) {
     const f = root.querySelector('[data-v="close"]'); if (f && !root.contains(document.activeElement)) f.focus();
   }
   const go = (d) => { const n = i + d; if (n < 0 || n >= list.length) return; i = n; zoom = false; show(); };
+  function setZoom(v) {
+    zoom = v; const st = root.querySelector('.stage'); if (!st) return;
+    st.classList.toggle('zoom', zoom);
+    for (const x of st.querySelectorAll('.v-fit button')) x.setAttribute('aria-pressed', String((x.dataset.v === 'actual') === zoom));
+  }
   function close() { root.remove(); document.removeEventListener('keydown', onKey, true); viewer = null; if (opener && document.contains(opener)) opener.focus(); }
   function onKey(e) {
     if (!root.isConnected) return;
@@ -391,12 +400,14 @@ export function openViewer(index, { onDeleted } = {}) {
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+    else if ((e.key === 'z' || e.key === 'Z') && !e.metaKey && !e.ctrlKey && !e.target.closest('input, textarea')) { e.preventDefault(); setZoom(!zoom); }
     else trap(root, e);
   }
   document.addEventListener('keydown', onKey, true);
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-v]'), z = e.target.closest('[data-zoom]');
-    if (z && !b) { zoom = !zoom; root.querySelector('.stage').classList.toggle('zoom', zoom); return; }
+    if (z && !b) { setZoom(!zoom); return; }
+    if (b && (b.dataset.v === 'fit' || b.dataset.v === 'actual')) { setZoom(b.dataset.v === 'actual'); return; }
     if (!b) { if (e.target.classList.contains('stage')) close(); return; }
     const v = b.dataset.v;
     if (v === 'prev') go(-1); else if (v === 'next') go(1); else if (v === 'close') close();

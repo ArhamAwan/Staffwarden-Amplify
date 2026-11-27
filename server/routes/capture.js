@@ -75,8 +75,10 @@ module.exports = (ctx) => {
 
   const shotRows = (userIds, startI, endI, limit) => {
     if (!userIds.length) return [];
-    return db.prepare(`SELECT s.id, s.user_id, u.name AS user_name, s.slot_start, s.taken_at, s.thumb IS NOT NULL AS has_thumb, s.entry_id, s.privacy,
+    return db.prepare(`SELECT s.id, s.user_id, u.name AS user_name, u.team_id, s.slot_start, s.taken_at, s.thumb IS NOT NULL AS has_thumb, s.entry_id, s.privacy,
         (SELECT p.name FROM time_entries e JOIN projects p ON p.id = e.project_id WHERE e.id = s.entry_id) AS project,
+        (SELECT e.project_id FROM time_entries e WHERE e.id = s.entry_id) AS project_id,
+        (SELECT t.title FROM time_entries e JOIN tasks t ON t.id = e.task_id WHERE e.id = s.entry_id) AS task,
         (SELECT n.text FROM notes n WHERE n.user_id = s.user_id AND n.kind = 'shot' AND n.ref = CAST(s.id AS TEXT)) AS note,
         (SELECT ROUND(100.0 * a.active_secs / NULLIF(a.tracked_secs,0)) FROM activity_slots a WHERE a.user_id = s.user_id AND a.slot_start <= s.taken_at AND a.slot_start > strftime('%Y-%m-%dT%H:%M:%fZ', s.taken_at, '-10 minutes') ORDER BY a.slot_start DESC LIMIT 1) AS activity
       FROM screenshots s JOIN users u ON u.id = s.user_id
@@ -86,23 +88,45 @@ module.exports = (ctx) => {
 
   ctx.shotRows = shotRows;
 
-  route('GET', '/api/screenshots', ({ user, query }) => {
+  // Filters a manager can narrow the day by: a team, a project, and how much keyboard and mouse there was
+  // in the 10 minutes around each screenshot (low: under 30%, mid: 30 to 60%, high: over 60%).
+  const ACT = { low: (a) => a != null && a < 30, mid: (a) => a != null && a >= 30 && a <= 60, high: (a) => a != null && a > 60 };
+  function shotsFor(user, query) {
     const day = query.get('day');
     need(T.isDay(day), 400, 'day=YYYY-MM-DD is required');
     const who = query.get('user_id');
     let users;
     if (who === 'all') { need(isManager(user), 403, 'Not allowed'); users = visibleUsers(user, { tracking: true }); }
     else users = [targetUser(user, who)];
-    // each person's own midnight-to-midnight
-    const out = [];
-    // your own screenshots say how many times others opened them
+    const team = Number(query.get('team_id')) || null, project = Number(query.get('project_id')) || null, act = ACT[query.get('act')] || null;
+    if (team) users = users.filter((u) => u.team_id === team);
+    // only these people (a page of the list): ids the manager may see anyway
+    const only = String(query.get('users') || '').split(',').map(Number).filter((n) => n > 0);
+    if (only.length) { const want = new Set(only); users = users.filter((u) => want.has(u.id)); }
     const viewsOf = db.prepare('SELECT COUNT(*) n FROM shot_views WHERE shot_id = ?');
+    const out = [];
     for (const u of users) {
       const tz = calc.tzOn(u, day), mine = u.id === user.id;
       const [ws, we] = T.dayWindow(day, calc.dayTz(u, day));
-      for (const r of shotRows([u.id], T.iso(ws), T.iso(we), 1500)) out.push({ ...r, has_thumb: !!r.has_thumb, tz_offset_min: tz, ...(mine ? { viewers: viewsOf.get(r.id).n } : {}) });
+      for (const r of shotRows([u.id], T.iso(ws), T.iso(we), 1500)) {
+        if (project && r.project_id !== project) continue;
+        if (act && !act(r.activity)) continue;
+        out.push({ ...r, has_thumb: !!r.has_thumb, tz_offset_min: tz, ...(mine ? { viewers: viewsOf.get(r.id).n } : {}) });
+      }
     }
-    return out.sort((a, b) => (a.taken_at < b.taken_at ? -1 : 1)).slice(-2000);
+    return out;
+  }
+  route('GET', '/api/screenshots', ({ user, query }) => shotsFor(user, query).sort((a, b) => (a.taken_at < b.taken_at ? -1 : 1)).slice(-2000));
+  // The day's people with screenshots that match, without the screenshots: a big company's page asks for
+  // this first, then for one page of people's pictures at a time.
+  route('GET', '/api/screenshots/people', ({ user, query }) => {
+    const by = new Map();
+    for (const r of shotsFor(user, query)) {
+      const p = by.get(r.user_id) || { user_id: r.user_id, name: r.user_name, count: 0, act_sum: 0, act_n: 0 };
+      p.count++; if (r.activity != null) { p.act_sum += r.activity; p.act_n++; }
+      by.set(r.user_id, p);
+    }
+    return [...by.values()].map(({ act_sum, act_n, ...p }) => ({ ...p, activity: act_n ? Math.round(act_sum / act_n) : null })).sort((a, b) => a.name.localeCompare(b.name));
   });
 
   function loadShot(user, id) {

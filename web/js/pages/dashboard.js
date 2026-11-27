@@ -294,7 +294,7 @@ export const teamPage = {
     const started = P.filter((p) => p.m.first_start), late = P.filter((p) => p.m.late_by_min > 0), missing = P.filter((p) => p.g === 'not_started' || p.g === 'absent');
     const lateWords = [...late.map((p) => `${first(p.m.name)} late`), ...missing.map((p) => `${first(p.m.name)} ${isToday ? 'missing' : 'absent'}`)];
     const tiles = [
-      { l: isToday ? 'Worked so far' : 'Worked', v: dur(k.worked_secs), f: ofPlan != null ? `${ofPlan}% of plan` : `${plural(started.length, 'person', 'people')}`, t: ofPlan == null ? '' : ofPlan >= 90 ? 'good' : ofPlan >= 70 ? 'warn' : 'bad' },
+      { l: isToday ? 'Worked so far' : 'Worked', v: dur(k.worked_secs), f: ofPlan != null ? (Math.abs(k.worked_secs / 60 - plannedSoFar) < 15 ? `On plan: ${dur(plannedSoFar * 60)} by now` : `${dur(Math.abs(k.worked_secs - plannedSoFar * 60))} ${k.worked_secs / 60 > plannedSoFar ? 'ahead of' : 'behind'} plan`) : `${plural(started.length, 'person', 'people')}`, t: ofPlan == null ? '' : ofPlan >= 90 ? 'good' : ofPlan >= 70 ? 'warn' : 'bad' },
       { l: 'Started on time', v: `${started.length - late.length} of ${started.length + missing.length}`, f: lateWords.length ? (lateWords.length > 2 ? `${lateWords.slice(0, 2).join(', ')} +${lateWords.length - 2}` : lateWords.join(', ')) : started.length ? 'Everyone on time' : 'Nobody started yet', t: lateWords.length ? 'bad' : started.length ? 'good' : '' },
       { l: 'Activity', v: pctText(k.activity_pct), f: 'Keyboard and mouse', t: k.activity_pct == null ? '' : k.activity_pct < 35 ? 'bad' : k.activity_pct < 50 ? 'warn' : '' },
     ];
@@ -529,7 +529,8 @@ export const mePage = {
     // the sentence: pace against the plan, how the day started, the break still to come
     const expected = shift && isToday ? Math.max(0, Math.min(shift[1], nowRel) - shift[0]) : 0;
     const bits = [];
-    if (isToday && expected > 30) { const diff = k.worked_secs / 60 - expected * (k.daily_target_secs / 60 / Math.max(1, shift[1] - shift[0])); bits.push(Math.abs(diff) < 15 ? `On pace for your ${dur(k.daily_target_secs)}.` : diff > 0 ? `${dur(diff * 60)} ahead of pace.` : `${dur(-diff * 60)} behind pace for your ${dur(k.daily_target_secs)}.`); }
+    // two figures, never one blended: done against the day's target, then ahead or behind where they'd be by now
+    if (isToday && expected > 30) { const due = expected * (k.daily_target_secs / 60 / Math.max(1, shift[1] - shift[0])), diff = k.worked_secs / 60 - due; bits.push(`${dur(k.worked_secs)} of your ${dur(k.daily_target_secs)} today.`, Math.abs(diff) < 15 ? `On pace: ${dur(due * 60)} was due by now.` : diff > 0 ? `${dur(diff * 60)} ahead of where you’d be by now.` : `${dur(-diff * 60)} behind where you’d be by now (${dur(due * 60)}).`); }
     if (att.first_in) bits.push(att.late_by_min ? `You started at ${tod(att.first_in, tz)}, ${dur(att.late_by_min * 60)} late.` : `You started on time at ${tod(att.first_in, tz)}.`);
     if (isToday && brk && nowRel < brk[0]) bits.push(`Your planned break is at ${clock(brk[0])}.`);
     if (!bits.length) bits.push(shift ? `Your shift ${isToday ? 'is' : 'was'} ${clock(shift[0])} to ${clock(shift[1])}.` : `Your target is ${dur(k.daily_target_secs)}.`);

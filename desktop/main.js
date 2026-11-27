@@ -217,7 +217,7 @@ async function captureScreens() {
       const { width, height } = img.getSize();
       img = img.resize({ width: Math.max(16, Math.round(width / 14)), quality: 'good' }).resize({ width, height, quality: 'better' });
     }
-    return { buf: img.toJPEG(60), thumb: img.resize({ width: 480 }).toJPEG(55), privacy: priv };
+    return { buf: img.toJPEG(60), thumb: img.resize({ width: 720 }).toJPEG(62), privacy: priv };
   });
   if (!shots.length) throw new Error('The system returned no screen image');
   shots.masked = masked; shots.full = fullCount; shots.categories = d.matched;

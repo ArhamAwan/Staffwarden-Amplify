@@ -121,6 +121,40 @@ module.exports = (ctx) => {
     return { raw: Buffer.from(csv(rows)), type: 'text/csv; charset=utf-8', headers: { 'Content-Disposition': `attachment; filename="timesheets-${from}-to-${to}.csv"`, 'Cache-Control': 'no-store' } };
   });
 
+  // The same hours as an Excel workbook: a sheet with one row a person (each day, the week, what was due,
+  // ahead or behind, late and absent days, activity) and a sheet with every day, ready to sort and filter.
+  route('GET', '/api/reports/export.xlsx', ({ user, query }) => {
+    const X = require('../lib/xlsx');
+    const { from, to } = rangeParams(query);
+    const g = calc.grid(members(user, query), from, to);
+    const h2 = (s) => Math.round((s / 3600) * 100) / 100;
+    const days = g.days, title = `Timesheets, ${from} to ${to}`;
+    const rows1 = [[{ v: title, s: 'title' }], [{ v: 'Hours as decimals (7.50 = 7 hours 30 minutes). Due is what the schedule expects for the whole period.', s: 'sub' }], []];
+    const head1 = rows1.length;
+    rows1.push([{ v: 'Person', s: 'head' }, ...days.map((d) => ({ v: d, s: 'headR' })), { v: 'Worked', s: 'headR' }, { v: 'Due', s: 'headR' }, { v: 'Ahead (+) or behind (−)', s: 'headR' }, { v: 'Breaks', s: 'headR' }, { v: 'Idle', s: 'headR' }, { v: 'Activity %', s: 'headR' }, { v: 'Late days', s: 'headR' }, { v: 'Absent days', s: 'headR' }]);
+    for (const r of g.rows) {
+      const t = r.totals;
+      rows1.push([r.name, ...days.map((d) => ({ v: h2(r.cells[d].worked_secs), s: 'money' })), { v: h2(t.worked_secs), s: 'boldMoney' }, { v: h2(t.expected_secs || 0), s: 'money' }, { v: h2(t.worked_secs - (t.expected_secs || 0)), s: 'money' }, { v: h2(t.break_secs), s: 'money' }, { v: h2(t.idle_secs), s: 'money' }, { v: t.activity_pct ?? '', s: 'center' }, { v: t.days_late || 0, s: 'center' }, { v: t.days_absent || 0, s: 'center' }]);
+    }
+    const last1 = rows1.length - 1;
+    const sumOf = (f) => g.rows.reduce((n, r) => n + f(r), 0);
+    rows1.push([{ v: 'Everyone', s: 'total' }, ...days.map((d) => ({ v: h2(sumOf((r) => r.cells[d].worked_secs)), s: 'totalMoney' })), { v: h2(sumOf((r) => r.totals.worked_secs)), s: 'totalMoney' }, { v: h2(sumOf((r) => r.totals.expected_secs || 0)), s: 'totalMoney' }, { v: h2(sumOf((r) => r.totals.worked_secs - (r.totals.expected_secs || 0))), s: 'totalMoney' }, { v: h2(sumOf((r) => r.totals.break_secs)), s: 'totalMoney' }, { v: h2(sumOf((r) => r.totals.idle_secs)), s: 'totalMoney' }, { v: '', s: 'total' }, { v: sumOf((r) => r.totals.days_late || 0), s: 'totalC' }, { v: sumOf((r) => r.totals.days_absent || 0), s: 'totalC' }]);
+    const rows2 = [[{ v: `Every day, ${from} to ${to}`, s: 'title' }], []];
+    const head2 = rows2.length;
+    rows2.push(['Date', 'Person', 'Status', 'First start', 'Last stop', 'Worked', 'Due', 'Breaks', 'Idle', 'Activity %', 'Screenshots', 'Late by (min)'].map((v, i) => ({ v, s: i > 4 ? 'headR' : 'head' })));
+    for (const r of g.rows) for (const d of days) {
+      const c = r.cells[d];
+      if (!c.worked_secs && !c.break_secs && ['off', 'upcoming'].includes(c.status)) continue;
+      rows2.push([d, r.name, c.status.replace('_', ' '), hm(c.first_in, r.tz_offset_min), hm(c.last_out, r.tz_offset_min), { v: h2(c.worked_secs), s: 'money' }, { v: h2(c.expected_secs || 0), s: 'money' }, { v: h2(c.break_secs), s: 'money' }, { v: h2(c.idle_secs), s: 'money' }, { v: c.activity_pct ?? '', s: 'center' }, { v: c.shots || 0, s: 'center' }, { v: c.late_by_min || '', s: 'center' }]);
+    }
+    const last2 = rows2.length - 1, nc = days.length + 8;
+    const buf = X.workbook([
+      { name: 'By person', cols: [24, ...days.map(() => 11), 10, 10, 14, 10, 10, 10, 10, 10], rows: rows1, freeze: head1 + 1, filter: { row: head1, last: last1, from: 0, to: nc }, heights: { 0: 26, [head1]: 34 }, landscape: true },
+      { name: 'Every day', cols: [12, 24, 13, 11, 11, 10, 10, 10, 10, 11, 12, 12], rows: rows2, freeze: head2 + 1, filter: { row: head2, last: last2, from: 0, to: 11 }, heights: { 0: 26, [head2]: 24 } },
+    ], { title });
+    return { raw: buf, type: X.XLSX_TYPE, headers: { 'Content-Disposition': `attachment; filename="timesheets-${from}-to-${to}.xlsx"`, 'Cache-Control': 'no-store' } };
+  });
+
   route('GET', '/api/audit', ({ user, query }) => {
     needManager(user);
     const limit = Math.min(500, Math.max(1, Number(query.get('limit')) || 100));

@@ -2,6 +2,7 @@ import { html, raw, icon, dur, pctText, dayShort, dayMD, addDays, mondayOf, mont
 import { get, qs } from '../api.js';
 import { S, actions, kpis, empty, meter, qAttr, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { teamSelect, companyToday } from '../parts.js';
+import { exportMenu } from './timesheets.js';
 
 function presets(today) {
   const mon = mondayOf(today), m = monthKey(today);
@@ -18,13 +19,17 @@ export default {
     const today = companyToday();
     const from = q.get('from') || mondayOf(today), to = q.get('to') || addDays(mondayOf(today), 6);
     const group = q.get('group') || 'member';
-    const [r, teams, byDay] = await Promise.all([get(`/api/reports${qs({ from, to, group, team_id: q.get('team') })}`), get('/api/teams'),
-      group === 'day' ? null : get(`/api/reports${qs({ from, to, group: 'day', team_id: q.get('team') })}`).catch(() => null)]);
+    const [r, teams, byDay, sheet] = await Promise.all([get(`/api/reports${qs({ from, to, group, team_id: q.get('team') })}`), get('/api/teams'),
+      group === 'day' ? null : get(`/api/reports${qs({ from, to, group: 'day', team_id: q.get('team') })}`).catch(() => null),
+      // what the schedule expected each day, for the line on the chart
+      get(`/api/timesheets${qs({ from, to, team_id: q.get('team') })}`).catch(() => null)]);
     S.teams = teams;
-    return { r, from, to, group, today, days: group === 'day' ? r.rows : byDay ? byDay.rows : [] };
+    const expected = {};
+    if (sheet) for (const row of sheet.rows) for (const [d, c] of Object.entries(row.cells)) expected[d] = (expected[d] || 0) + (c.expected_secs || 0);
+    return { r, from, to, group, today, expected, days: group === 'day' ? r.rows : byDay ? byDay.rows : [] };
   },
-  render({ r, from, to, group, today, days }, q) {
-    const rows = r.rows;
+  render({ r, from, to, group, today, days, expected }, q) {
+    const rows = sortRows(r.rows, q.get('rsort'));
     // many people or projects: find one by name, 25 at a time (by day stays whole)
     const shown = group === 'day' ? rows : findPeople(rows, q, (x) => x.label), pg = group === 'day' ? { items: rows, more: '' } : longList(shown, q);
     const worked = rows.reduce((n, x) => n + x.worked_secs, 0);
@@ -37,13 +42,13 @@ export default {
     const exportQ = `from=${from}&to=${to}${q.get('team') ? '&team_id=' + q.get('team') : ''}`;
     return html`
       <div class="page-h"><div><h1>Reports</h1><p class="sub">Hours, breaks, activity and attendance for any period</p></div>
-        <div class="tools">${teamSelect(q.get('team'))}<button class="btn" data-act="csv" data-query="${exportQ}" data-name="timesheets-${from}-to-${to}.csv">Export CSV</button></div></div>
+        <div class="tools">${teamSelect(q.get('team'))}${exportMenu(exportQ, `timesheets-${from}-to-${to}`)}</div></div>
       <section class="panel"><div class="body rp-filter">
         <div class="seg" role="group" aria-label="Group by">${[['member', 'By person'], ['project', 'By project'], ['day', 'By day']].map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('group', v))} aria-pressed="${String(group === v)}">${t}</button>`)}</div>
         <div class="chips" role="group" aria-label="Period">${presets(today).map((p) => html`<button type="button" class="chip" aria-pressed="${String(active === p)}" data-act="range" data-from="${p[1]}" data-to="${p[2]}">${p[0]}</button>`)}</div>
         <div class="inline-form rp-dates"><div><label class="f" for="rf">From</label><input id="rf" type="date" value="${from}" data-q="from"></div><div><label class="f" for="rt">To</label><input id="rt" type="date" value="${to}" data-q="to"></div></div></div></section>
-      ${reportBento({ rows, days, from, to, group, full, worked, act: worked ? Math.round(actW / worked) : null, sum })}
-      <section class="panel flush">${group !== 'day' && rows.length > 8 ? html`<header><h2>${group === 'member' ? 'People' : 'Projects'}</h2>${findBox(q, group === 'member' ? 'Find a person' : 'Find a project')}</header>` : ''}<div class="body">${rows.length && !shown.length ? empty(`Nothing called “${q.get('find')}”`, 'Check the spelling, or clear the search.') : rows.length ? html`<div class="tbl-wrap"><table class="t"><thead><tr><th>${label}</th><th style="min-width:200px">Worked</th>${full ? html`<th class="r">Breaks</th><th class="r">Idle</th><th class="r">Activity</th>` : ''}<th class="r">Days worked</th>${full ? html`<th class="r">Late</th><th class="r">Absent</th><th class="r">Screenshots</th>` : ''}</tr></thead><tbody>
+      ${reportBento({ rows, days, from, to, group, full, worked, act: worked ? Math.round(actW / worked) : null, sum, expected, today })}
+      <section class="panel flush">${group !== 'day' && rows.length > 8 ? html`<header><h2>${group === 'member' ? 'People' : 'Projects'}</h2>${findBox(q, group === 'member' ? 'Find a person' : 'Find a project')}</header>` : ''}<div class="body">${rows.length && !shown.length ? empty(`Nothing called “${q.get('find')}”`, 'Check the spelling, or clear the search.') : rows.length ? html`<div class="tbl-wrap"><table class="t rp-t"><thead><tr>${sth(q, 'label', label)}${sth(q, 'worked_secs', 'Worked', '', 'min-width:200px')}${full ? html`${sth(q, 'break_secs', 'Breaks', 'r')}${sth(q, 'idle_secs', 'Idle', 'r')}${sth(q, 'activity_pct', 'Activity', 'r')}` : ''}${sth(q, 'days_worked', 'Days worked', 'r')}${full ? html`${sth(q, 'late_days', 'Late', 'r')}${sth(q, 'absent_days', 'Absent', 'r')}${sth(q, 'shots', 'Screenshots', 'r')}` : ''}</tr></thead><tbody>
         ${pg.items.map((x) => html`<tr data-k="${x.key}"><td><b>${group === 'day' ? dayShort(x.label) : x.label}</b></td>
           <td><span class="pct"><b class="num" style="min-width:64px">${dur(x.worked_secs)}</b>${meter((100 * x.worked_secs) / maxW)}</span></td>
           ${full ? html`<td class="r num">${dur(x.break_secs)}</td><td class="r num">${dur(x.idle_secs)}</td><td class="r num">${pctText(x.activity_pct)}</td>` : ''}
@@ -52,7 +57,7 @@ export default {
 };
 
 // the period as a bento: the total, the team's hours each day, the other numbers, and who did the most
-function reportBento({ rows, days, from, to, group, full, worked, act, sum }) {
+function reportBento({ rows, days, from, to, group, full, worked, act, sum, expected, today }) {
   const ds = [...days].sort((a, b) => (a.label < b.label ? -1 : 1)), dmax = Math.max(1, ...ds.map((x) => x.worked_secs));
   const workedDays = ds.filter((x) => x.worked_secs > 0).length;
   const step = Math.max(1, Math.ceil(ds.length / 6));
@@ -61,7 +66,7 @@ function reportBento({ rows, days, from, to, group, full, worked, act, sum }) {
   return html`<section class="kpis bento rp-bento${full ? '' : ' short'}" aria-label="The period at a glance">
     <div class="kpi bt-tw"><div class="l">${icon('clock')}Total worked</div><div class="v rp-big">${dur(worked)}</div><div class="f">${dayMD(from)} to ${dayMD(to)}${full && rows.length ? `, ${plural(rows.length, group === 'day' ? 'day' : 'person', group === 'day' ? 'days' : 'people')}` : ''}</div></div>
     <div class="kpi bt-ch"><div class="l">${icon('chart')}Team hours per day${workedDays ? html`<span class="bt-r">Average ${hoursText(worked / workedDays)} on working days</span>` : ''}</div>
-      ${ds.length ? html`<div class="rp-bars">${ds.map((x, i) => html`<span class="rp-b" title="${dayShort(x.label)}: ${dur(x.worked_secs)}"><i style="height:${x.worked_secs ? Math.max(3, Math.round((100 * x.worked_secs) / dmax)) : 2}%" class="${x.worked_secs ? '' : 'zero'}"></i><small>${i % step === 0 ? dayMD(x.label) : ''}</small></span>`)}</div>` : html`<div class="bt-noshot">${icon('chart')}<span>No hours in this period.</span></div>`}</div>
+      ${ds.length ? dayChart(ds, expected, today) : html`<div class="bt-noshot">${icon('chart')}<span>No hours in this period.</span></div>`}</div>
     ${full ? html`${t('bt-ac', 'Activity', 'pulse', pctText(act), 'Weighted by hours')}
       ${t('bt-br', 'Breaks', 'pause', dur(sum('break_secs')), 'Not counted as work')}
       ${t('bt-id', 'Idle', 'sun', dur(sum('idle_secs')), 'Still counted as work')}
@@ -77,3 +82,35 @@ actions.range = (el) => {
   p.set('from', el.dataset.from); p.set('to', el.dataset.to);
   location.hash = `#/reports?${p}`;
 };
+
+// the team's hours each day, on a real scale: hours up the side, the hours on every bar (when there is room),
+// a tick where the schedule expected the team to be that day, and today drawn as so far
+function dayChart(ds, expected, today) {
+  const H = 3600, max = Math.max(1, ...ds.map((x) => Math.max(x.worked_secs, expected[x.label] || 0))) / H;
+  const step = [1, 2, 4, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((s) => max / s <= 4) || 1000, top = Math.max(step, Math.ceil(max / step) * step);
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+  const pc = (secs) => `${Math.min(100, (100 * secs) / (top * H)).toFixed(2)}%`;
+  const roomy = ds.length <= 16, every = Math.max(1, Math.ceil(ds.length / 8)), anyExp = ds.some((x) => expected[x.label]);
+  return html`<div class="rpc" role="img" aria-label="Hours worked each day: ${ds.map((x) => `${dayShort(x.label)} ${hoursText(x.worked_secs)}${expected[x.label] ? ` of ${hoursText(expected[x.label])} expected` : ''}`).join(', ')}">
+    <div class="rpc-y" aria-hidden="true">${ticks.map((v) => html`<span style="bottom:${(100 * v) / top}%">${v}h</span>`)}</div>
+    <div class="rpc-plot" aria-hidden="true">${ticks.map((v) => html`<i class="rpc-g" style="bottom:${(100 * v) / top}%"></i>`)}
+      <div class="rpc-bars">${ds.map((x) => { const e = expected[x.label] || 0, now = x.label === today; return html`<span class="rpc-b${now ? ' now' : ''}${x.worked_secs ? '' : ' zero'}" title="${dayShort(x.label)}: ${dur(x.worked_secs)}${e ? ` of ${dur(e)} expected` : ''}${now ? ', so far' : ''}">
+        ${roomy && x.worked_secs ? html`<b class="num" style="bottom:calc(${pc(x.worked_secs)} + 4px)">${hoursText(x.worked_secs)}</b>` : ''}<i style="height:${x.worked_secs ? pc(x.worked_secs) : '2px'}"></i>${e ? html`<s style="bottom:${pc(e)}"></s>` : ''}</span>`; })}</div></div>
+    <div class="rpc-x" aria-hidden="true">${ds.map((x, i) => html`<small>${i % every === 0 ? dayMD(x.label) : ''}</small>`)}</div>
+    <div class="rpc-key" aria-hidden="true"><span><i></i>Worked</span>${anyExp ? html`<span><i class="e"></i>Expected that day</span>` : ''}${ds.some((x) => x.label === today) ? html`<span><i class="n"></i>Today, so far</span>` : ''}</div></div>`;
+}
+
+// the table sorts by any column: click once for the biggest first (A to Z for names), again to reverse
+const sortRows = (rows, key) => {
+  if (!key) return rows;
+  const desc = !key.startsWith('-'), k = key.replace(/^-/, '');
+  const val = (x) => (k === 'label' ? String(x.label) : x[k] ?? -1);
+  const out = [...rows].sort((a, b) => { const x = val(a), y = val(b); return typeof x === 'string' ? x.localeCompare(y) : y - x; });
+  return k === 'label' ? (desc ? out : out.reverse()) : (desc ? out : out.reverse());
+};
+function sth(q, k, label, cls = '', style = '') {
+  const cur = q.get('rsort') || '', on = cur.replace(/^-/, '') === k, first = k === 'label' ? k : k;
+  const next = on && !cur.startsWith('-') ? `-${k}` : first;
+  const dir = !on ? 'none' : (k === 'label') === !cur.startsWith('-') ? 'ascending' : 'descending';
+  return html`<th class="${cls}" style="${style}" aria-sort="${dir}"><button type="button" class="tsg-sb" data-act="q" ${raw(qAttr('rsort', next))}>${label}<svg class="ic tsg-ar${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${!on ? 'M8 9l4-4 4 4M8 15l4 4 4-4' : dir === 'ascending' ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'}"/></svg></button></th>`;
+}
