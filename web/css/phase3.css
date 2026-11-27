@@ -363,3 +363,19 @@
   .kpis.bento.at-bento { grid-template-areas: "pr pr pr pr la la la ab ab ns ns ns" "pr pr pr pr la la la of of ns ns ns"; }
 }
 .hr-soon li b, .hr-soon li small { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* ---------- popup audit (web220) */
+/* a long dialog: its buttons stay at the bottom while the form scrolls */
+.modal > footer { position: sticky; bottom: 0; z-index: 2; background: inherit !important; box-shadow: inset 0 0 0 9999px var(--c-35); }
+/* New project: a little room between "Colour" and the swatches, and the selected ring isn't cut off */
+.modal .swatches { margin-top: 6px; padding: 3px; }
+/* Payroll rules: the tax brackets fit their panel instead of being cut off on the right */
+.tax-br table { table-layout: fixed; width: 100%; }
+.tax-br th { white-space: normal; }
+.tax-br input { width: 100%; min-width: 0; box-sizing: border-box; }
+/* Boost: when nobody else is working the button is plainly off and still readable */
+.bp-send:disabled { opacity: 1; background: transparent; box-shadow: inset 0 0 0 1px var(--line-2, #3A4152); color: var(--muted); }
+/* small grey text that was just under readable */
+.ntk-create kbd { color: #FFFFFF; }
+.sh-facts small { color: var(--muted); }
+:root[data-mode="light"] .bp-v button[aria-checked="true"] { color: #8A4B0A; }

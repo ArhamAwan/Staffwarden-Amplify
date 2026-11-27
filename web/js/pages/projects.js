@@ -249,7 +249,7 @@ function projectFields(p, people) {
   return html`
     <div class="grid2" style="grid-template-columns:minmax(0,1fr) 120px">
       <div class="field"><label class="f" for="pn">Project name</label><input id="pn" name="name" maxlength="100" required value="${p ? p.name : ''}" placeholder="Mobile app"></div>
-      <div class="field"><label class="f" for="pk">Key</label><input id="pk" name="key" maxlength="6" value="${p ? p.key : ''}" placeholder="MA" style="text-transform:uppercase"><p class="hint" data-key-hint>Tasks become ${p ? p.key : 'MA'}-1, -2…</p></div></div>
+      <div class="field"><label class="f" for="pk">Key</label><input id="pk" name="key" maxlength="6" value="${p ? p.key : ''}" placeholder="MA" style="text-transform:uppercase"><p class="hint" data-key-hint>Tasks: ${p ? p.key : 'MA'}-1, ${p ? p.key : 'MA'}-2…</p></div></div>
     <div class="field"><label class="f" for="pd">Description</label><textarea id="pd" name="description" maxlength="5000" placeholder="What is this project for?">${p ? p.description : ''}</textarea></div>
     <div class="grid3">
       <div class="field"><label class="f" for="pcl">Client (optional)</label><input id="pcl" name="client" maxlength="100" value="${(p && p.client) || ''}"></div>
@@ -296,7 +296,7 @@ actions['project-new'] = async () => {
   const name = m.form.querySelector('#pn'), key = m.form.querySelector('#pk');
   let touched = false;
   const hint = m.form.querySelector('[data-key-hint]');
-  const showKey = () => { if (hint) hint.textContent = `Tasks become ${(key.value || 'MA').toUpperCase()}-1, -2…`; };
+  const showKey = () => { if (hint) hint.textContent = `Tasks: ${(key.value || 'MA').toUpperCase()}-1, ${(key.value || 'MA').toUpperCase()}-2…`; };
   key.addEventListener('input', () => { touched = true; showKey(); });
   name.addEventListener('input', () => { if (!touched) key.value = suggestKey(name.value); showKey(); });
 };
