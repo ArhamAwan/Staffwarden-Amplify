@@ -50,7 +50,7 @@ export default {
       <div class="tools">${sub}</div>${hr ? ptabs('expenses') : ''}</div>`;
     if (tab === 'advances' && hr) return html`${head}${advancesView(advances, q)}`;
     const sum = (list) => list.reduce((n, e) => n + (e.currency === homeCurrency() ? e.amount : 0), 0);
-    if (!claims.length) return html`${head}<section class="panel">${empty('No expense claims yet', 'People send them from their Pay page with a photo of the receipt.')}</section>`;
+    if (!claims.length) return html`${head}<section class="panel">${empty('No expense claims yet', 'People send them from their Pay page with a photo of the receipt.', { icon: 'clip' })}</section>`;
     const c = claims.find((x) => x.id === sel) || claims[0];
     // a big company: find a person, 25 at a time (waiting ones come first from the server)
     const found = findPeople(claims, q), pg = longList(found, q);
@@ -75,7 +75,7 @@ export default {
 };
 
 function advancesView(all, q) {
-  if (!all.length) return html`<section class="panel">${empty('No advances', 'People ask for one from their Pay page. You decide here.')}</section>`;
+  if (!all.length) return html`<section class="panel">${empty('No advances', 'People ask for one from their Pay page. You decide here.', { icon: 'clip' })}</section>`;
   const found = findPeople(all, q), pg = longList(found, q), list = pg.items;
   const st = { pending: ['break', 'Waiting for you'], approved: ['working', 'Being paid back'], repaid: ['offline', 'Paid back'], declined: ['absent', 'Declined'] };
   return html`<section class="panel flush"><header><h2>Advances</h2>${findBox(q)}</header><div class="body">${found.length ? html`<div class="tbl-wrap"><table class="t"><thead><tr><th>Person</th><th class="r">Amount</th><th>Paid back</th><th>Why</th><th>Status</th><th></th></tr></thead><tbody>

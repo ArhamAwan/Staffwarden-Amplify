@@ -2,7 +2,7 @@
 // timer, so nobody types them. It posts in #check-ins, and managers see everyone's on one page.
 import { html, raw, esc, dur, plural, dayLong, initials, avColor, hhmmText, dayShort } from '../util.js';
 import { get, post, put, qs } from '../api.js';
-import { S, actions, toast, errMsg, openModal, findPeople, findBox, longList } from '../ui.js';
+import { S, actions, toast, errMsg, openModal, findPeople, findBox, longList, empty } from '../ui.js';
 import { dayNav, companyToday } from '../parts.js';
 import { gameSaved } from '../v4.js';
 
@@ -149,7 +149,7 @@ export const checkinsPage = {
       <div class="tools">${S.me.tracks_time && !mine && d.day === today ? html`<a class="btn primary" href="#/checkin">Check in yourself</a>` : ''}${dayNav(d.day, today)}</div></div>
       ${d.week ? ciBento(d, d.day === today) : stats}
       <div class="csub"><nav class="cseg" aria-label="Show">${seg('Everyone', '', d.items.length)}${seg('Blocked', 'blocked', c.blocked)}${seg('Rough shift', 'rough', c.moods.rough)}</nav>${d.items.length + d.missing.length > 8 ? findBox(q) : ''}</div>
-      <div class="cols ci-team"><div>${list.length ? html`<div class="cic-grid">${pg.items.map(card)}</div>${pg.more}` : html`<section class="panel"><div class="body"><div class="empty"><b>${q.get('find') ? `No check-in from anyone called “${q.get('find')}”` : d.items.length ? 'Nobody here with this filter' : 'No check-ins yet'}</b>${q.get('find') ? 'Check the spelling, or clear the search.' : d.items.length ? 'Try Everyone.' : 'They show up here as people finish their shift.'}</div></div></section>`}${d.week && list.length < 5 ? weekPanel(d.week, q, true) : ''}</div><div>${miss}${blocks}${d.week && list.length >= 5 ? weekPanel(d.week, q) : ''}</div></div>`;
+      <div class="cols ci-team"><div>${list.length ? html`<div class="cic-grid">${pg.items.map(card)}</div>${pg.more}` : html`<section class="panel">${empty(q.get('find') ? `No check-in from anyone called “${q.get('find')}”` : d.items.length ? 'Nobody here with this filter' : 'No check-ins yet', q.get('find') ? 'Check the spelling, or clear the search.' : d.items.length ? 'Try Everyone.' : 'They show up here as people finish their shift.', { icon: 'checkin' })}</section>`}${d.week && list.length < 5 ? weekPanel(d.week, q, true) : ''}</div><div>${miss}${blocks}${d.week && list.length >= 5 ? weekPanel(d.week, q) : ''}</div></div>`;
   },
 };
 

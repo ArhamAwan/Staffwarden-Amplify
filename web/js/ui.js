@@ -125,7 +125,12 @@ export function liveTag(r) {
   return attTag(a || 'off');
 }
 
-export function empty(title, text) { return html`<div class="empty"><b>${title}</b>${text || ''}</div>`; }
+// An empty state: what goes here, in one line, and at most one thing to do about it. Compact, so an
+// empty page never turns into one big box. (opts.icon: an icon name; opts.action: a button.)
+export function empty(title, text, opts = {}) {
+  const { icon: ic, action } = opts || {};
+  return html`<div class="empty${ic ? ' has-ic' : ''}${action ? ' has-act' : ''}">${ic ? html`<span class="em-ic" aria-hidden="true">${icon(ic)}</span>` : ''}<div class="em-t"><b>${title}</b>${text ? html`<div class="em-x">${text}</div>` : ''}</div>${action || ''}</div>`;
+}
 
 // ---------- ribbon: one person's day as coloured segments
 // rows: lists of segments; base: the part of the day always shown (usually the shift), in day minutes.

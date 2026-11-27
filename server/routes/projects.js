@@ -50,10 +50,10 @@ module.exports = (ctx) => {
   function trackedByProject(ids, sinceIso = null) {
     const out = new Map(ids.map((i) => [i, 0]));
     if (!ids.length) return out;
-    const entries = db.prepare(`SELECT id, project_id, user_id, started_at, ended_at FROM time_entries WHERE project_id IN (${ids.map(() => '?').join(',')})${sinceIso ? ' AND (ended_at IS NULL OR ended_at >= ?)' : ''}`)
+    const entries = db.prepare(`SELECT id, project_id, user_id, task_id, started_at, ended_at FROM time_entries WHERE project_id IN (${ids.map(() => '?').join(',')})${sinceIso ? ' AND (ended_at IS NULL OR ended_at >= ?)' : ''}`)
       .all(...ids, ...(sinceIso ? [sinceIso] : []));
-    const perUser = new Map();
-    if (!entries.length) return Object.assign(out, { perUser });
+    const perUser = new Map(), perTask = new Map();
+    if (!entries.length) return Object.assign(out, { perUser, perTask });
     const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')}) AND reason NOT IN ('away', 'idle')`).all(...entries.map((e) => e.id));
     const byEntry = new Map();
     for (const p of pauses) { if (!byEntry.has(p.entry_id)) byEntry.set(p.entry_id, []); byEntry.get(p.entry_id).push(p); }
@@ -66,10 +66,12 @@ module.exports = (ctx) => {
       out.set(e.project_id, out.get(e.project_id) + ms);
       const k = `${e.project_id}:${e.user_id}`;
       perUser.set(k, (perUser.get(k) || 0) + ms);
+      if (e.task_id) perTask.set(e.task_id, (perTask.get(e.task_id) || 0) + ms);
     }
     for (const [k, v] of out) out.set(k, Math.round(v / 1000));
     for (const [k, v] of perUser) perUser.set(k, Math.round(v / 1000));
-    out.perUser = perUser;
+    for (const [k, v] of perTask) perTask.set(k, Math.round(v / 1000));
+    out.perUser = perUser; out.perTask = perTask;
     return out;
   }
 
@@ -83,11 +85,22 @@ module.exports = (ctx) => {
     return c;
   }
 
+  // Hours planned on a project's tasks, and how many tasks ran past their estimate.
+  function estimates(rows, perTask) {
+    let est = 0, withEst = 0, over = 0;
+    for (const t of rows) {
+      if (t.estimate_min == null) continue;
+      est += t.estimate_min; withEst++;
+      if (t.estimate_min > 0 && perTask && (perTask.get(t.id) || 0) > t.estimate_min * 60) over++;
+    }
+    return { estimate_min: est, estimated_tasks: withEst, over_estimate: over };
+  }
+
   function out(projects, user, { detail = false } = {}) {
     if (!projects.length) return [];
     const ids = projects.map((p) => p.id);
     const ph = ids.map(() => '?').join(',');
-    const tasks = db.prepare(`SELECT id, project_id, number, title, status, assignee_id, due_day FROM tasks WHERE project_id IN (${ph}) ORDER BY status = 'done', number`).all(...ids);
+    const tasks = db.prepare(`SELECT id, project_id, number, title, status, assignee_id, due_day, estimate_min FROM tasks WHERE project_id IN (${ph}) ORDER BY status = 'done', number`).all(...ids);
     const members = db.prepare(`SELECT m.project_id, m.role, u.id, u.name, u.title, u.active FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id IN (${ph}) ORDER BY u.name`).all(...ids);
     const tracked = trackedByProject(ids);
     const day = today();
@@ -108,7 +121,7 @@ module.exports = (ctx) => {
         members: mem, member_count: mem.length,
         my_role: p.lead_id === user.id ? 'lead' : p.deputy_id === user.id && dep && dep.active ? 'deputy' : mem.some((m) => m.id === user.id) ? 'member' : null,
         can_manage: canManageProject(user, p), can_plan: canRunProject(user, p), can_pick_manager: isManager(user),
-        counts: counts(mine, day), tracked_secs: tracked.get(p.id) || 0, week_secs: week.get(p.id) || 0, month_secs: month.get(p.id) || 0,
+        counts: counts(mine, day), ...estimates(mine, tracked.perTask), tracked_secs: tracked.get(p.id) || 0, week_secs: week.get(p.id) || 0, month_secs: month.get(p.id) || 0,
         // kept for the desktop app and older pages: the project's tasks
         tasks: mine.map((t) => ({ id: t.id, key: `${p.key}-${t.number}`, name: t.title, done: t.status === 'done', status: t.status, assignee_id: t.assignee_id })),
       };

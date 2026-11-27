@@ -654,7 +654,7 @@ export function mountChat(el, opts) {
         <div class="grid2"><div class="field"><label class="f" for="mt-proj">Project</label><select id="mt-proj" name="project_id">${opt('', 'No project')}${projects.map((p) => opt(p.id, `${p.key ? `${p.key} · ` : ''}${p.name}`, p.id === here)).join('')}</select></div>
           <div class="field"><label class="f" for="mt-who">Who does it</label><select id="mt-who" name="assignee_id">${opt(d.me.id, 'Me')}</select></div>
           <div class="field"><label class="f" for="mt-due">Due <span class="muted">(optional)</span></label><input id="mt-due" name="due_day" type="date"></div>
-          <div class="field"><label class="f" for="mt-pri">Priority</label><select id="mt-pri" name="priority">${opt('normal', 'Normal', true)}${opt('high', 'High')}${opt('urgent', 'Urgent')}${opt('low', 'Low')}</select></div></div>
+          <div class="field"><label class="f" for="mt-pri">Priority</label><select id="mt-pri" name="priority">${opt('normal', 'Medium', true)}${opt('high', 'High')}${opt('urgent', 'Urgent')}${opt('low', 'Low')}</select></div></div>
         ${d.thread.team ? '<label class="check"><input type="checkbox" name="announce" value="1" checked><span>Tell the chat it’s now a task</span></label>' : ''}` },
       onSubmit: async (fd) => {
         const t = await post(`/api/chat/messages/${m.id}/task`, { title: fd.get('title'), project_id: fd.get('project_id') || null, assignee_id: fd.get('assignee_id') || null, due_day: fd.get('due_day') || null, priority: fd.get('priority'), announce: fd.get('announce') === '1' });

@@ -118,3 +118,24 @@ test('the project page: progress, workload per member, deadlines, activity and t
   assert.ok(p.activity.length >= 5 && p.activity[0].key.startsWith('MA-'));
   assert.equal(p.can_manage, true); assert.equal(p.my_role, 'lead');
 });
+
+test('a project adds up the estimates on its tasks and counts the tasks that ran past theirs', async () => {
+  const { ok, advance } = env;
+  const p = await ok('POST', '/api/projects', { token: T('owner'), body: { name: 'Estimates', lead_id: ids.lena, member_ids: [ids.ali] } });
+  const a = await ok('POST', '/api/tasks', { token: T('owner'), body: { title: 'Short one', project_id: p.id, assignee_id: ids.ali, estimate_min: 30 } });
+  await ok('POST', '/api/tasks', { token: T('owner'), body: { title: 'Long one', project_id: p.id, assignee_id: ids.ali, estimate_min: 120 } });
+  await ok('POST', '/api/tasks', { token: T('owner'), body: { title: 'No estimate', project_id: p.id, assignee_id: ids.ali } });
+  let got = await ok('GET', `/api/projects/${p.id}`, { token: T('owner') });
+  assert.equal(got.estimate_min, 150);
+  assert.equal(got.estimated_tasks, 2);
+  assert.equal(got.over_estimate, 0);
+  await ok('POST', '/api/timer/start', { token: T('ali'), body: { project_id: p.id, task_id: a.id } });
+  advance(45 * MIN);
+  await ok('POST', '/api/timer/stop', { token: T('ali'), body: {} });
+  got = await ok('GET', `/api/projects/${p.id}`, { token: T('owner') });
+  assert.equal(got.over_estimate, 1, '45 minutes on a 30-minute task');
+  assert.ok(got.tracked_secs >= 45 * 60);
+  const listed = (await ok('GET', '/api/projects', { token: T('owner') })).find((x) => x.id === p.id);
+  assert.equal(listed.estimate_min, 150);
+  assert.equal(listed.over_estimate, 1);
+});

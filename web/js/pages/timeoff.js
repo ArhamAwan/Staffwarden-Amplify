@@ -93,7 +93,7 @@ function requestsPanel({ reqs, status, mgr, today, q, table }) {
         <div class="seg" role="group" aria-label="When">${seg('up', 'Now and coming up', up.length)}${seg('past', 'Past', past.length)}${seg('all', 'All')}</div>
         ${select({ q: 'status', value: status, label: 'Status', options: [['', 'Any status'], ['pending', 'Waiting'], ['approved', 'Approved'], ['denied', 'Declined'], ['cancelled', 'Cancelled']] })}
       </div></header>
-    <div class="body">${list.length ? table(rows, null) : empty(find ? `Nobody called “${q.get('find')}”` : when === 'up' ? 'Nothing coming up' : 'No requests yet', find ? 'Check the spelling, or clear the search.' : when === 'up' ? 'Approved and declined requests from today on show here. See “Past” for earlier ones.' : mgr ? 'Requests from your people appear here.' : 'Use "Request time off" to ask for days off.')}
+    <div class="body">${list.length ? table(rows, null) : empty(find ? `Nobody called “${q.get('find')}”` : when === 'up' ? 'Nothing coming up' : 'No requests yet', find ? 'Check the spelling, or clear the search.' : when === 'up' ? 'Approved and declined requests from today on show here. See “Past” for earlier ones.' : mgr ? 'Requests from your people appear here.' : 'Use "Request time off" to ask for days off.', { icon: 'sun' })}
       ${left > 0 ? html`<div class="lv-pg"><span class="muted small">Showing ${page.length} of ${list.length}</span><button class="btn sm" type="button" data-act="q" ${raw(qAttr('n', String(shown + PAGE)))}>Show ${Math.min(PAGE, left)} more</button></div>` : ''}</div></section>`;
 }
 

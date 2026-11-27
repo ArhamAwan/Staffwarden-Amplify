@@ -16,7 +16,7 @@ import { isMgr, loadPeople } from '../parts.js';
 const PRI = {
   urgent: { label: 'Urgent', sub: 'Drop other work for this', key: '1' },
   high: { label: 'High', sub: 'Before normal work', key: '2' },
-  normal: { label: 'Normal', sub: 'The usual', key: '3' },
+  normal: { label: 'Medium', sub: 'The usual', key: '3' },
   low: { label: 'Low', sub: 'When there is time', key: '4' },
 };
 const STAT = { todo: 'To do', in_progress: 'In progress' };

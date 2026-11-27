@@ -4,7 +4,7 @@ import { html, raw, esc, dur, hoursText, plural, dayShort, todayIn, daysBetween,
 import { get, post, patch, del, put, qs } from '../api.js';
 import { S, actions, empty, toast, errMsg, openModal, confirmBox, kpis, meter, toneFor, qAttr, person } from '../ui.js';
 import { isMgr, loadPeople, select } from '../parts.js';
-import { boardHtml, listHtml, setTasks, dueChip, STATUS } from './tasks.js';
+import { boardHtml, listHtml, setTasks, dueChip, STATUS, fsel, taskFilters, PRI_OPTS, DUE_OPTS, ST_OPTS } from './tasks.js';
 import { loadClientTab, clientTab, mountClientTab } from './clients.js';
 import { loadAssets, assetsPanel, assetsAfter } from './assets.js';
 import { teamTab, planTab, planAfter, loadPlan, setPlanRedraw } from './pm.js';
@@ -14,7 +14,16 @@ export const COLORS = ['#6B55D6', '#B45309', '#7C3AED', '#0F766E', '#BE185D', '#
 const PSTATUS = { active: 'Active', on_hold: 'On hold', done: 'Done' };
 const today = () => todayIn((S.me.tz_offset_min ?? S.settings.tz_offset_min) - (S.me.day_start_min || 0));
 
-const keyBlock = (p, big = false) => html`<span class="pkey${big ? ' big' : ''}" style="background:${p.color}" aria-hidden="true">${p.key}</span>`;
+// A project's colour, darkened just enough for its white key letters to read (4.5:1).
+const lumOf = (rgb) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+export function keyColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return hex;
+  let rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  for (let i = 0; i < 12 && 1.05 / (lumOf(rgb) + 0.05) < 4.6; i++) rgb = rgb.map((v) => Math.round(v * 0.88));
+  return `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+const keyBlock = (p, big = false) => html`<span class="pkey${big ? ' big' : ''}" style="background:${keyColor(p.color)}" aria-hidden="true">${p.key}</span>`;
 function faces(members, max = 5) {
   const shown = members.slice(0, max), more = members.length - shown.length;
   return html`<span class="faces">${shown.map((m) => html`<span class="avatar sm" style="background:${avColor(m.id)}" title="${m.name}${m.role === 'lead' ? ' (project manager)' : m.role === 'deputy' ? ' (stand-in)' : ''}">${initials(m.name)}</span>`)}${more > 0 ? html`<span class="avatar sm more">+${more}</span>` : ''}</span>`;
@@ -28,6 +37,46 @@ function dueText(p) {
   return html`<span class="due ${d <= 7 ? 'today' : ''}">${icon('cal')}Due ${dayShort(p.due_day)}</span>`;
 }
 const statusTag = (p) => (p.archived ? html`<span class="tag off"><i></i>Archived</span>` : p.status === 'on_hold' ? html`<span class="tag late"><i></i>On hold</span>` : p.status === 'done' ? html`<span class="tag present"><i></i>Done</span>` : '');
+
+const hrsOf = (min) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`; };
+// Where a project stands, as the header row and the Projects list both show it.
+export function standing(p) {
+  const c = p.counts, d = p.due_day ? daysBetween(today(), p.due_day) : null;
+  const pct = c.total ? Math.round((100 * c.done) / c.total) : 0;
+  const deadline = !p.due_day ? { value: 'Not set', sub: 'No end date', cls: '' }
+    : p.status === 'done' ? { value: dayShort(p.due_day), sub: 'Project done', cls: '' }
+    : d < 0 ? { value: dayShort(p.due_day), sub: `${plural(-d, 'day')} late`, cls: 'bad' }
+    : d === 0 ? { value: dayShort(p.due_day), sub: 'Due today', cls: 'warn' }
+    : { value: dayShort(p.due_day), sub: `${plural(d, 'day')} left`, cls: d <= 7 ? 'warn' : '' };
+  const status = p.archived ? ['Archived', 'plain'] : p.status === 'on_hold' ? ['On hold', 'warn'] : p.status === 'done' ? ['Done', 'ok']
+    : c.overdue ? [`${c.overdue} overdue`, 'warn'] : !c.total ? ['Active', 'plain'] : ['On track', 'ok'];
+  const est = p.estimate_min || 0, sec = p.tracked_secs || 0;
+  const hours = { value: sec >= 60 ? dur(sec) : '0h', pct: est ? Math.min(100, (sec / 60 / est) * 100) : 0, over: est && sec > est * 60,
+    sub: est ? `of ${hrsOf(est)} estimated${p.over_estimate ? `, ${p.over_estimate} over` : ''}` : sec ? 'No estimates on its tasks' : 'No time yet',
+    warn: !!p.over_estimate || (est && sec > est * 60) };
+  return { pct, deadline, status, hours, donePct: c.total ? (100 * c.done) / c.total : 0, reviewPct: c.total ? (100 * c.in_review) / c.total : 0 };
+}
+const bar2 = (st, label) => html`<span class="p3-meter" role="img" aria-label="${label}"><b class="m-done" style="width:${st.donePct}%"></b><b class="m-rev" style="width:${st.reviewPct}%"></b></span>`;
+function stack(members, max = 5) {
+  const shown = members.slice(0, max), more = members.length - shown.length;
+  return html`<span class="p3-stack">${shown.map((m) => html`<span class="avatar" style="background:${avColor(m.id)}" title="${m.name}">${initials(m.name)}</span>`)}${more > 0 ? html`<span class="avatar more" title="${plural(more, 'more person', 'more people')}">+${more}</span>` : ''}</span>`;
+}
+function facts(p) {
+  const c = p.counts, st = standing(p), me = S.me.id;
+  const lead = p.lead;
+  const leads = p.members.filter((m) => m.role === 'lead').length;
+  const fact = (label, value, sub, subCls = '') => html`<div class="p3-fact"><span class="fl">${label}</span><span class="fv">${value}</span><span class="fs ${subCls}">${sub}</span></div>`;
+  const link = (act, text, extra = '') => html`<button type="button" class="fs-link" data-act="${act}" ${raw(extra)}>${text}</button>`;
+  return html`<section class="p3-facts" aria-label="Project at a glance">
+    ${fact('Project manager', lead ? html`<span class="avatar" style="background:${avColor(lead.id)}" aria-hidden="true">${initials(lead.name)}</span><span class="ell">${lead.id === me ? 'You' : lead.name}</span>` : html`<span class="ell faint-v">Nobody yet</span>`,
+      lead ? (p.deputy ? `Stand-in: ${p.deputy.id === me ? 'you' : p.deputy.name}` : lead.away ? 'On leave today' : lead.id === me ? lead.name : 'Runs the project') : p.can_pick_manager ? link('project-settings', 'Choose one') : 'Ask a manager to choose one')}
+    ${fact('Deadline', html`<span class="ell">${st.deadline.value}</span>`, !p.due_day && p.can_manage ? link('project-settings', 'Set a deadline') : st.deadline.sub, st.deadline.cls)}
+    ${fact('Progress', html`<span class="num">${st.pct}%</span>${bar2(st, c.total ? `${c.done} of ${c.total} done, ${c.in_review} in review` : 'No tasks yet')}`, c.total ? `${c.done} done, ${c.total - c.done} pending` : 'No tasks yet')}
+    ${fact('Status', html`<span class="tag3 t-${st.status[1]}"><i></i>${st.status[0]}</span>`, p.status === 'active' && !p.archived ? (!c.total ? 'Nothing planned yet' : c.unassigned ? `${c.unassigned} not assigned yet` : p.start_day ? `Started ${dayShort(p.start_day)}` : 'Active') : p.status === 'on_hold' ? 'Paused for now' : p.archived ? 'Hidden from lists' : 'Finished')}
+    ${fact('Team', p.members.length ? stack(p.members) : html`<span class="faint-v">Nobody yet</span>`, p.members.length <= 1 && p.can_manage ? link('q', 'Add people', qAttr('tab', 'members')) : `${plural(p.members.length, 'person', 'people')}${leads ? ', 1 manager' : ''}`)}
+    ${fact('Hours', html`<span class="num">${st.hours.value}</span>${p.estimate_min ? html`<span class="p3-meter" role="img" aria-label="${st.hours.value} tracked ${st.hours.sub}"><b class="m-hrs${st.hours.over ? ' over' : ''}" style="width:${st.hours.pct}%"></b></span>` : ''}`, st.hours.sub, st.hours.warn ? 'warn' : '')}
+  </section>`;
+}
 
 // ---------------- the list of projects ----------------
 export const projectsPage = {
@@ -53,19 +102,21 @@ export const projectsPage = {
       <div class="v5-filters">
         <div class="seg" role="group" aria-label="Which projects">${[['open', 'Active', openList.length], ...(mgr && mineN ? [['mine', 'Mine', mineN]] : []), ['done', 'Finished'], ['archived', 'Archived']].map(([v, n, c]) => html`<button type="button" data-act="q" ${raw(qAttr('show', v === 'open' ? '' : v))} aria-pressed="${String(show === v)}">${n}${c != null ? html` <span class="faint">${c}</span>` : ''}</button>`)}</div>
         <label class="sr" for="pq">Search projects</label><input id="pq" class="search" type="search" placeholder="Search projects or clients" value="${q.get('q') || ''}" data-q="q"></div>
-      ${shown.length ? html`<section class="panel flush"><div class="tbl-wrap"><table class="t v5-projects"><thead><tr><th>Project</th><th>Run by</th><th>Progress</th><th>Needs attention</th><th class="r">This month</th></tr></thead><tbody>
+      ${shown.length ? html`<section class="panel flush"><div class="tbl-wrap"><table class="t p3-projects"><thead><tr><th>Project</th><th>Manager</th><th>Deadline</th><th>Progress</th><th>Status</th><th>Team</th><th class="r">Hours</th></tr></thead><tbody>
         ${sorted.map((p) => {
-          const c = p.counts;
-          const flags = [c.overdue ? html`<span class="v5-chip c-bad">${c.overdue} overdue</span>` : '', c.in_review ? html`<span class="v5-chip c-warn">${c.in_review} to review</span>` : '', c.unassigned ? html`<span class="v5-chip">${c.unassigned} not assigned</span>` : ''].filter(Boolean);
-          return html`<tr class="link" data-k="p${p.id}" data-act="go" data-href="#/project?id=${p.id}" tabindex="0">
-            <td><span class="v5-pn"><i style="background:${p.color}" aria-hidden="true"></i><span><b>${p.name}</b><span class="v5-sub">${p.client_id ? p.client : 'Internal'}${p.status === 'on_hold' ? ', on hold' : ''}${p.due_day && p.status !== 'done' ? html`, ${dueText(p)}` : ''}</span></span></span></td>
-            <td>${p.lead ? (p.lead.id === S.me.id ? 'You' : p.lead.name) : html`<span class="faint">Nobody yet</span>`}</td>
-            <td><span class="v5-prog"><span class="v5-bar"><i style="width:${c.progress_pct || 0}%"></i></span><span class="v5-sub">${c.total ? `${c.done} of ${c.total} done` : 'Nothing planned yet'}</span></span></td>
-            <td>${flags.length ? html`<span class="v5-flags">${flags}</span>` : c.total ? html`<span class="good-ink small">On track</span>` : html`<span class="faint small">No tasks yet</span>`}</td>
-            <td class="r num">${p.month_secs ? dur(p.month_secs) : html`<span class="faint">–</span>`}</td></tr>`;
+          const c = p.counts, st = standing(p);
+          return html`<tr class="link" data-k="p${p.id}" data-act="go" data-href="#/project?id=${p.id}" tabindex="0" aria-label="Open ${p.name}">
+            <td><span class="p3-pn">${keyBlock(p)}<span class="p3-two"><b>${p.name}</b><span>${p.client_id || p.client ? `For ${p.client}` : 'Internal'}</span></span></span></td>
+            <td>${p.lead ? html`<span class="p3-who"><span class="avatar sm" style="background:${avColor(p.lead.id)}" aria-hidden="true">${initials(p.lead.name)}</span><span class="ell">${p.lead.id === S.me.id ? 'You' : p.lead.name}</span></span>` : html`<span class="faint">Nobody yet</span>`}</td>
+            <td><span class="p3-two"><b>${p.due_day ? st.deadline.value : 'No deadline'}</b><span class="${st.deadline.cls ? `${st.deadline.cls}-t` : ''}">${p.due_day ? st.deadline.sub : 'Ongoing'}</span></span></td>
+            <td><span class="p3-two">${bar2(st, c.total ? `${c.done} of ${c.total} done` : 'No tasks yet')}<span>${c.total ? `${st.pct}%, ${c.done} of ${c.total} done` : 'No tasks yet'}</span></span></td>
+            <td><span class="tag3 t-${st.status[1]}"><i></i>${st.status[0]}</span>${c.in_review ? html`<span class="p3-rv">${c.in_review} to review</span>` : ''}</td>
+            <td>${p.members.length ? stack(p.members, 4) : html`<span class="faint">Nobody yet</span>`}</td>
+            <td class="r"><span class="p3-two r"><b class="num">${st.hours.value}</b><span class="${st.hours.warn ? 'warn-t' : ''}">${p.estimate_min ? st.hours.sub : 'No estimates'}</span></span></td></tr>`;
         })}</tbody></table></div></section>`
         : html`<section class="panel">${empty(term ? 'No projects match' : show === 'open' ? (mgr ? 'No projects yet' : 'You are not in any project yet') : show === 'mine' ? 'No projects of yours' : `No ${show === 'done' ? 'finished' : show} projects`,
-          !mgr ? 'A manager or project manager adds you to a project. Its tasks then show up here and in the desktop app.' : show === 'open' ? html`<button class="btn primary mt" data-act="project-new">${raw('+')} Create the first project</button>` : '')}</section>`}`;
+          term ? 'Check the spelling, or clear the search.' : !mgr ? 'A manager or project manager adds you to a project. Its tasks then show up here and in the desktop app.' : show === 'open' ? 'Group tasks for a client or a piece of work, with a manager and a deadline.' : '',
+          { icon: 'folder', action: mgr && show === 'open' && !term ? html`<button class="btn primary sm" data-act="project-new">${raw('+')} New project</button>` : '' })}</section>`}`;
   },
 };
 
@@ -104,7 +155,7 @@ export const projectPage = {
     }
     if (data && data.assets) assetsAfter(view);
     // on a narrow screen the tabs scroll sideways: keep the open one in sight
-    const bar = view.querySelector('.page-h > .tabs'), t = bar && bar.querySelector('.tab[aria-current="page"]');
+    const bar = view.querySelector('.p3h > .tabs'), t = bar && bar.querySelector('.tab[aria-current="page"]');
     if (t && bar.scrollWidth > bar.clientWidth) { const l = t.offsetLeft - bar.offsetLeft, r = l + t.offsetWidth; if (l < bar.scrollLeft || r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = Math.max(0, r - bar.clientWidth + 16); }
   },
   render({ p, tasks, client, assets, plan }, q) {
@@ -122,14 +173,26 @@ export const projectPage = {
     else if (tab === 'client') body = clientTab(p, client);
     else if (tab === 'assets') body = assetsPanel(assets, { onProject: true });
     else {
-      const filter = select({ q: 'who', value: whoF, label: 'Assignee', options: [['', 'Everyone'], ['none', 'Unassigned'], ...p.members.map((m) => [String(m.id), m.id === S.me.id ? 'Me' : m.name])] });
-      sub = html`<div class="subbar"><div class="seg" role="group" aria-label="View">${[['board', 'Board'], ['list', 'List']].map(([v, n]) => html`<button type="button" data-act="q" ${raw(qAttr('view', v === 'board' ? '' : v))} aria-pressed="${String(tview === v)}">${n}</button>`)}</div>${filter}<span class="muted small">${plural(shown.filter((t) => t.status !== 'done').length, 'open task')}.${tview === 'board' ? ' Drag cards between columns. Finished work goes to In review.' : ' Open a task to change it.'}</span></div>`;
-      body = html`${shown.length ? (tview === 'board' ? boardHtml(shown, { showProject: false }) : listHtml(shown, { showProject: false })) : html`<section class="panel">${empty('No tasks here yet', html`<button class="btn primary mt" data-act="task-new" data-project="${p.id}">${raw('+')} Add the first task</button>`)}</section>`}`;
+      const { f, match, any: anyF } = taskFilters(q, { status: tview === 'list' });
+      const shownF = shown.filter(match);
+      const anyFilter = anyF || !!whoF;
+      const starter = !tasks.length;
+      const openN = shownF.filter((t) => t.status !== 'done').length;
+      const count = starter ? 'No tasks yet' : anyFilter ? `Showing ${shownF.length} of ${plural(tasks.length, 'task')}` : plural(openN, 'open task');
+      sub = html`<div class="p3-bar"><div class="seg" role="group" aria-label="View">${[['board', 'Board'], ['list', 'List']].map(([v, n]) => html`<button type="button" data-act="q" ${raw(qAttr('view', v === 'board' ? '' : v))} aria-pressed="${String(tview === v)}">${n}</button>`)}</div>
+        ${starter ? '' : html`${fsel({ q: 'who', value: whoF, label: 'Person', options: [['', 'Everyone'], ['none', 'Not assigned'], ...p.members.map((m) => [String(m.id), m.id === S.me.id ? 'Me' : m.name])] })}
+        ${fsel({ q: 'pri', value: f.pri, label: 'Priority', options: PRI_OPTS })}${fsel({ q: 'due', value: f.due, label: 'Deadline', options: DUE_OPTS })}${tview === 'list' ? fsel({ q: 'st', value: f.st, label: 'Status', options: ST_OPTS }) : ''}
+        ${anyFilter ? html`<button type="button" class="p3-clear" data-act="f-clear" data-keys="who,pri,due,st">Clear filters</button>` : ''}`}
+        <span class="p3-count" role="status">${count}</span></div>`;
+      const nomatch = anyFilter && !shownF.length ? html`<p class="p3-nomatch" role="status">No tasks match these filters. Clear one or more of them to see more.</p>` : '';
+      body = html`${nomatch}${tview === 'board' || starter ? boardHtml(shownF, { showProject: false, project: p.id, starter, doneDays: 30 }) : shownF.length ? listHtml(shownF, { showProject: false }) : ''}`;
     }
+    const isEmpty = !tasks.length && p.counts.total === 0;
     return html`
-      <div class="page-h phead" style="--pc:${p.color}"><a class="crumb" href="#/projects">${icon('left')}Projects</a><div class="ph-id">${keyBlock(p, true)}<div><h1>${p.name} ${statusTag(p)}</h1>
-          <p class="sub">${p.client ? `For ${p.client}. ` : ''}${p.lead ? `Run by ${p.lead.id === S.me.id ? 'you' : p.lead.name}.` : 'No project manager yet.'} ${p.counts.total ? `${p.counts.done} of ${plural(p.counts.total, 'task')} done` : 'No tasks yet'}${p.counts.overdue ? html`, <b class="bad-ink">${p.counts.overdue} overdue</b>` : ''}.${p.due_day && p.status !== 'done' ? ` Due ${dayShort(p.due_day)}.` : ''}</p></div></div>
-        <div class="tools">${waiting ? html`<a class="btn" href="#/review">${icon('check')} Waiting for you <span class="tab-n">${waiting}</span></a>` : ''}${p.can_manage ? html`<button class="btn" data-act="project-settings">${icon('gear')} Settings</button>` : html`<button class="btn" data-act="guide-projects">${icon('help')} How it works</button>`}<button class="btn primary" data-act="task-new" data-project="${p.id}">${raw('+')} New task</button></div>
+      <div class="p3h" style="--pc:${p.color}"><a class="crumb" href="#/projects">${icon('left')}Projects</a>
+        <div class="p3-id">${keyBlock(p)}<h1>${p.name}</h1>${p.client ? html`<span class="p3-client">for ${p.client}</span>` : ''}
+          <div class="tools">${waiting ? html`<a class="btn" href="#/review">${icon('check')} Waiting for you <span class="tab-n">${waiting}</span></a>` : ''}${p.can_manage ? html`<button class="btn" data-act="project-settings">${icon('gear')} Settings</button>` : html`<button class="btn" data-act="guide-projects">${icon('help')} How it works</button>`}<button class="btn${isEmpty && tab === 'tasks' ? '' : ' primary'}" data-act="task-new" data-project="${p.id}">${raw('+')} New task</button></div></div>
+        ${facts(p)}
         <nav class="tabs" aria-label="Project views">${tabs.map(([v, n, count]) => html`<button type="button" class="tab" data-act="q" ${raw(qAttr('tab', v === 'tasks' ? '' : v))} aria-current="${tab === v ? 'page' : 'false'}">${n}${count != null ? html`<span class="tab-n" aria-label="${plural(count, 'person', 'people')}">${count}</span>` : ''}${v === 'client' && client && client.pj && client.pj.unread ? html`<span class="badge" aria-label="${client.pj.unread} unread">${client.pj.unread}</span>` : ''}</button>`)}</nav>
         ${sub}</div>
       ${body}`;

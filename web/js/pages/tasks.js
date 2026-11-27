@@ -13,7 +13,7 @@ export const STATUS = { todo: 'To do', in_progress: 'In progress', in_review: 'I
 const GOD_COLS = { todo: 'Not started', in_progress: 'In battle', in_review: 'Awaiting judgment', done: 'Looted' };
 const godOn = () => !!(S.me && S.me.fun_mode);
 const questXp = (t) => Math.max(20, Math.round(t.estimate_min || 60));
-export const PRIORITY = { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'Low' };
+export const PRIORITY = { urgent: 'Urgent', high: 'High', normal: 'Medium', low: 'Low' };
 const RECUR = { none: 'Does not repeat', daily: 'Every day', weekdays: 'Every weekday', weekly: 'Every week', monthly: 'Every month' };
 const COLS = ['todo', 'in_progress', 'in_review', 'done'];
 let cache = { tasks: [], projects: [], people: [] };
@@ -30,8 +30,49 @@ const prio = (p) => (p === 'normal' ? '' : html`<span class="prio p-${p}" title=
 const who = (t) => (t.assignee ? html`<span class="avatar sm" style="background:${avColor(t.assignee_id)}" title="${t.assignee}">${initials(t.assignee)}</span>` : html`<span class="avatar sm none" title="Unassigned">?</span>`);
 
 export const projTag = (t) => (t.project ? html`<span class="proj"><i style="background:${t.project_color || '#9E98B6'}"></i><span class="proj-n">${t.project}</span></span>` : '');
+// Time on a task against its estimate: "2h" before it starts, "1h 15m / 1h" once time is tracked.
+export function hoursOf(t) {
+  const est = t.estimate_min || 0, sec = t.tracked_secs || 0;
+  if (!est && !sec) return null;
+  const h = (m) => { const H = Math.floor(m / 60), M = Math.round(m % 60); return H ? (M ? `${H}h ${M}m` : `${H}h`) : `${M}m`; };
+  const over = !!est && sec > est * 60;
+  const text = !est ? dur(sec) : sec ? `${dur(sec)} / ${h(est)}` : h(est);
+  const title = !est ? 'Time tracked (no estimate)' : over ? `Over its estimate of ${h(est)}` : sec ? `Tracked of ${h(est)} estimated` : 'Estimated';
+  return { text, title, over };
+}
+const estChip = (t) => { const x = hoursOf(t); return x ? html`<span class="est${x.over ? ' over' : ''}" title="${x.title}">${x.text}</span>` : ''; };
 const keyTag = (t) => (t.key ? html`<span class="tkey">${t.key}</span>` : '');
 export function setTasks(list) { cache.tasks = list; }
+
+// ---------------- filters shared by the Tasks page and a project's tasks ----------------
+// Priority and deadline (and status, in a list) narrow what's shown; the choices live in the address.
+export function fsel({ q, value, label, options }) {
+  return html`<label class="sr" for="sel-${q}" data-k="lbl-${q}">${label}</label><select id="sel-${q}" class="fsel${value ? ' set' : ''}" data-q="${q}" data-k="sel-${q}" aria-label="${label}">${options.map(([v, t]) => html`<option value="${v}" ${String(v) === String(value) ? raw('selected') : ''}>${t}</option>`)}</select>`;
+}
+export const PRI_OPTS = [['', 'Any priority'], ['urgent', 'Urgent'], ['high', 'High'], ['normal', 'Medium'], ['low', 'Low']];
+export const DUE_OPTS = [['', 'Any deadline'], ['overdue', 'Overdue'], ['today', 'Due today'], ['week', 'Due this week'], ['none', 'No deadline']];
+export const ST_OPTS = [['', 'Any status'], ['todo', 'To do'], ['in_progress', 'In progress'], ['in_review', 'In review'], ['done', 'Done']];
+export function taskFilters(q, { status = false } = {}) {
+  const pick = (k, opts) => { const v = q.get(k) || ''; return opts.some(([o]) => o === v) ? v : ''; };
+  const f = { pri: pick('pri', PRI_OPTS), due: pick('due', DUE_OPTS), st: status ? pick('st', ST_OPTS) : '' };
+  const today = myToday(), week = addDays(today, 6);
+  const match = (t) => (!f.pri || t.priority === f.pri)
+    && (!f.st || t.status === f.st)
+    && (!f.due || (f.due === 'none' ? !t.due_day
+      : t.status === 'done' || !t.due_day ? false
+      : f.due === 'overdue' ? t.due_day < today
+      : f.due === 'today' ? t.due_day === today
+      : t.due_day <= week));
+  return { f, match, any: !!(f.pri || f.due || f.st) };
+}
+// clear the filters named on the button, keeping the rest of the address
+actions['f-clear'] = (el) => {
+  const [h, rest] = location.hash.split('?');
+  const u = new URLSearchParams(rest || '');
+  for (const k of (el.dataset.keys || '').split(',')) u.delete(k);
+  const s = u.toString();
+  location.hash = h + (s ? `?${s}` : '');
+};
 
 function card(t, { showProject = true } = {}) {
   return html`<article class="tcard${t.overdue ? ' is-over' : ''}" data-k="t${t.id}" draggable="true" data-task="${t.id}" data-act="open-task" data-id="${t.id}" tabindex="0" aria-label="${t.key ? t.key + ' ' : ''}${t.title}">
@@ -40,7 +81,7 @@ function card(t, { showProject = true } = {}) {
     ${godOn() && t.status !== 'done' && t.assignee_id === S.me.id ? html`<span class="px tc-xp${t.overdue ? ' boss' : ''}">${t.overdue ? 'BOSS · ' : ''}+${questXp(t)} XP</span>` : ''}
     ${t.steps && t.steps.total ? html`<span class="tc-steps"><span class="meter"><i style="width:${Math.round((t.steps.done / t.steps.total) * 100)}%"></i></span><span class="faint small">${t.steps.done} of ${t.steps.total} steps</span></span>` : ''}
     ${t.status === 'in_progress' && t.review_rounds ? html`<span class="tag late" style="margin-bottom:6px">Changes requested</span>` : ''}
-    <div class="tc-foot">${who(t)}${dueChip(t)}<span class="tc-meta">${t.tracked_secs ? html`<span title="Time tracked">${icon('clock')}${dur(t.tracked_secs)}</span>` : ''}${t.comment_count ? html`<span title="Comments">${icon('chat')}${t.comment_count}</span>` : ''}${t.file_count ? html`<span title="Files">${icon('clip')}${t.file_count}</span>` : ''}</span></div>
+    <div class="tc-foot">${who(t)}${dueChip(t)}<span class="tc-meta">${t.comment_count ? html`<span title="Comments">${icon('chat')}${t.comment_count}</span>` : ''}${t.file_count ? html`<span title="Files">${icon('clip')}${t.file_count}</span>` : ''}${estChip(t)}</span></div>
   </article>`;
 }
 
@@ -126,9 +167,11 @@ export default {
     cache = { tasks, projects, people: mgr ? (S.staff || S.people) : [] };
     return { tasks, projects, assignee, day, review };
   },
-  render({ tasks, projects, assignee, day, review }, q) {
+  render({ tasks: all, projects, assignee, day, review }, q) {
     const mgr = isMgr(), today = myToday();
     const view = q.get('view') === 'board' ? 'board' : 'list';
+    const { f, match, any: anyF } = taskFilters(q);
+    const tasks = all.filter(match);
     const open = tasks.filter((t) => t.status !== 'done');
     const pid = /^\d+$/.test(q.get('project') || '') ? Number(q.get('project')) : null;
     const proj = pid && projects.find((p) => p.id === pid);
@@ -136,10 +179,12 @@ export default {
     const group = groupOf(q, { mgr, mineView, pid });
     const person = !mineView && assignee !== 'all' && cache.people.find((p) => String(p.id) === String(assignee));
     const by = (w) => open.filter((t) => whenOf(t, today) === w);
-    const over = by('over').length, dueToday = by('today').length;
-    const say = !open.length ? 'Nothing open.' : [over ? `${over} overdue` : null, dueToday ? `${dueToday} due today` : null].filter(Boolean).join(', ') || plural(open.length, 'open task');
+    // the summary line counts everything in scope, not just what the filters show
+    const openAll = all.filter((t) => t.status !== 'done');
+    const over = openAll.filter((t) => whenOf(t, today) === 'over').length, dueToday = openAll.filter((t) => whenOf(t, today) === 'today').length;
+    const say = !openAll.length ? 'Nothing open.' : [over ? `${over} overdue` : null, dueToday ? `${dueToday} due today` : null].filter(Boolean).join(', ') || plural(openAll.length, 'open task');
     const who = mineView ? '' : person ? `${person.name.split(' ')[0]} has ` : 'Your team has ';
-    const summary = !open.length ? (mineView ? 'Nothing open. Add something below to keep track of it.' : 'Nothing open here.') : `${who ? who + say : say.charAt(0).toUpperCase() + say.slice(1)}.`;
+    const summary = !openAll.length ? (mineView ? 'Nothing open. Add something below to keep track of it.' : 'Nothing open here.') : `${who ? who + say : say.charAt(0).toUpperCase() + say.slice(1)}.`;
     const scopes = mgr ? [['me', 'Mine'], ['all', 'Everyone']] : [];
     const tools = html`
       ${scopes.length ? html`<div class="seg" role="group" aria-label="Whose tasks">${scopes.map(([v, t]) => html`<button type="button" data-act="q" ${raw(qAttr('who', v === 'all' ? '' : v))} aria-pressed="${String(assignee === v)}">${t}</button>`)}</div>` : ''}
@@ -148,8 +193,10 @@ export default {
     const filters = html`<div class="v5-filters">
       ${mgr && cache.people.length ? select({ q: 'who', value: assignee === 'all' ? '' : String(assignee), label: 'Person', options: [['', 'Everyone'], ['me', 'Just me'], ['unassigned', 'Not assigned'], ...cache.people.filter((p) => p.id !== S.me.id).map((p) => [p.id, p.name])] }) : ''}
       ${projects.length ? select({ q: 'project', value: q.get('project') || '', label: 'Project', options: [['', 'All projects'], ['none', 'No project'], ...projects.filter((p) => !p.archived).map((p) => [p.id, p.name])] }) : ''}
+      ${fsel({ q: 'pri', value: f.pri, label: 'Priority', options: PRI_OPTS })}${fsel({ q: 'due', value: f.due, label: 'Deadline', options: DUE_OPTS })}
       ${view === 'list' ? select({ q: 'group', value: group, label: 'Group by', options: [['', 'Group by due date'], ['project', 'Group by project'], ...(mgr && !mineView ? [['team', 'Group by team']] : [])] }) : ''}
-      <label class="sr" for="tq">Search tasks</label><input id="tq" class="search" type="search" placeholder="Search tasks" value="${q.get('q') || ''}" data-q="q"></div>`;
+      <label class="sr" for="tq">Search tasks</label><input id="tq" class="search" type="search" placeholder="Search tasks" value="${q.get('q') || ''}" data-q="q">
+      ${anyF ? html`<button type="button" class="p3-clear" data-act="f-clear" data-keys="pri,due">Clear filters</button><span class="p3-count" role="status">Showing ${tasks.length} of ${plural(all.length, 'task')}</span>` : ''}</div>`;
     const reviewHtml = review.length ? html`<section class="v5-review" aria-labelledby="rv5-h"><h2 id="rv5-h">Waiting for your review</h2>
       ${review.map((t) => html`<div class="v5-rvrow" data-k="rv${t.id}">${t.assignee ? html`<span class="avatar" style="background:${avColor(t.assignee_id)}">${initials(t.assignee)}</span>` : ''}
         <span class="v5-tt" data-act="open-task" data-id="${t.id}" tabindex="0" role="button"><b>${t.title}</b><small>${[t.assignee ? `${t.assignee} sent it` : null, t.project].filter(Boolean).join(', ')}</small></span>
@@ -157,7 +204,8 @@ export default {
     const quick = html`<form class="v5-quick" data-submit="t5-add" autocomplete="off"><span aria-hidden="true">+</span><label class="sr" for="t5q">Add a task</label><input id="t5q" name="title" maxlength="300" placeholder="${proj ? `Add a task to ${proj.name}` : 'Add a task for yourself, then press Enter'}"><input type="hidden" name="project_id" value="${pid || ''}"></form>`;
     const dayPanel = mineView && !q.get('q') && !pid ? myDay(day, { focus: q.get('view') === 'day' }) : '';
     let body;
-    if (view === 'board') body = tasks.length ? boardHtml(tasks, { showProject: !pid }) : html`<section class="panel">${empty('No tasks here yet', 'Add one with New task.')}</section>`;
+    const nomatch = anyF && !tasks.length ? html`<p class="p3-nomatch" role="status">No tasks match these filters. Clear one or more of them to see more.</p>` : '';
+    if (view === 'board') body = html`${nomatch}${boardHtml(tasks, { showProject: !pid, project: pid })}`;
     else {
       const showWho = !mineView;
       const groups = WHEN.map(([w, label, tone]) => [w, label, tone, by(w).sort((a, b) => (a.due_day || '').localeCompare(b.due_day || '') || ['urgent', 'high', 'normal', 'low'].indexOf(a.priority) - ['urgent', 'high', 'normal', 'low'].indexOf(b.priority))]).filter(([, , , l]) => l.length);
@@ -166,10 +214,10 @@ export default {
       const byKey = group ? sections(open, group, projects) : null;
       if (byKey) {
         body = html`${byKey.length ? byKey.map((g) => html`<section class="v5-tg" data-k="g-${g.key}" aria-label="${g.label}"><h2 class="v5-gh">${g.color ? raw(`<i class="v5-gdot" style="background:${esc(g.color)}"></i>`) : ''}${g.label} <span>${g.list.length}</span></h2><ul class="v5-tlist">${sorted(g.list).map((t) => taskRow(t, { today, showWho, showProject: group !== 'project' && !pid }))}</ul></section>`)
-          : html`<p class="v5-ok">${q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
+          : html`<p class="v5-ok">${anyF ? 'No open tasks match these filters. Clear one or more of them to see more.' : q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
           ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
       } else body = html`${groups.length ? groups.map(([w, label, tone, list]) => html`<section class="v5-tg" data-k="g${w}" aria-label="${label}"><h2 class="v5-gh ${tone}">${label} <span>${list.length}</span></h2><ul class="v5-tlist">${list.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></section>`)
-        : html`<p class="v5-ok">${q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
+        : html`<p class="v5-ok">${anyF ? 'No open tasks match these filters. Clear one or more of them to see more.' : q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
         ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
     }
     return html`
@@ -204,25 +252,29 @@ actions['t5-back'] = (el) => openModal({ title: 'Send it back', submit: 'Send ba
   onSubmit: async (fd) => { await post(`/api/tasks/${el.dataset.id}/send-back`, { note: fd.get('note') || null }); toast('Sent back'); S.refresh(); } });
 
 // The board and the list, shared with the project page.
-export function boardHtml(tasks, { showProject = true } = {}) {
+const HOLE = { todo: 'Nothing waiting. Drop a task here.', in_progress: 'Tasks someone has started show here.', in_review: 'Finished work waits here for approval.', done: 'Approved work lands here.' };
+// The four columns always show, even with nothing in them; an empty one says what goes in it.
+// starter: a project with no tasks yet gets one small card in To do with the one thing to do.
+export function boardHtml(tasks, { showProject = true, project = null, starter = false, doneDays = 14 } = {}) {
   return html`<div class="board">${COLS.map((c) => {
     const list = tasks.filter((t) => t.status === c).sort((a, b) => a.position - b.position || a.id - b.id);
+    const canAdd = c === 'todo' && project && !starter;
     return html`<section class="tcol c-${c}" data-k="col-${c}" data-col="${c}" aria-label="${STATUS[c]}">
-      <header><h2>${godOn() ? raw(`<span class="px">${GOD_COLS[c].toUpperCase()}</span>`) : STATUS[c]}</h2><span class="count num">${list.length}</span>${c === 'done' ? html`<span class="faint small">last 14 days</span>` : ''}</header>
-      <div class="tlist">${list.length ? list.map((t) => card(t, { showProject })) : html`<p class="drop-hint">${c === 'in_review' ? 'Finished work waits here for review' : 'Drop a task here'}</p>`}</div>
+      <header><i class="cdot" aria-hidden="true"></i><h2>${godOn() ? raw(`<span class="px">${GOD_COLS[c].toUpperCase()}</span>`) : STATUS[c]}</h2><span class="count num">${list.length}</span>${c === 'done' ? html`<span class="faint small">last ${doneDays} days</span>` : ''}${canAdd ? html`<button type="button" class="col-add" data-act="task-new" data-project="${project}" aria-label="New task in To do" title="New task">${icon('plus')}</button>` : ''}</header>
+      <div class="tlist">${list.length ? list.map((t) => card(t, { showProject })) : starter && c === 'todo' ? html`<div class="starter"><b>Start with the first task</b><p>Break the work into small tasks people can pick up. Each one moves across these columns as it gets done.</p><button type="button" class="btn primary sm" data-act="task-new" data-project="${project}">${raw('+')} Add the first task</button></div>` : html`<p class="drop-hint">${HOLE[c]}</p>`}</div>
     </section>`;
   })}</div>`;
 }
 export function listHtml(tasks, { showProject = true } = {}) {
   const rows = [...tasks].sort((a, b) => COLS.indexOf(a.status) - COLS.indexOf(b.status) || (a.due_day || '9999').localeCompare(b.due_day || '9999'));
-  return html`<section class="panel flush"><div class="tbl-wrap"><table class="t tasks-t"><thead><tr><th>Task</th><th>Status</th><th>Assignee</th><th>Due</th><th>Priority</th><th class="r">Time</th></tr></thead><tbody>
+  return html`<section class="panel flush"><div class="tbl-wrap"><table class="t tasks-t"><thead><tr><th>Task</th><th>Status</th><th>Assignee</th><th>Due</th><th>Priority</th><th class="r">Hours</th></tr></thead><tbody>
     ${rows.map((t) => html`<tr class="link" data-k="r${t.id}" data-act="open-task" data-id="${t.id}" tabindex="0">
       <td>${t.key ? html`<span class="tkey">${t.key}</span> ` : ''}<b>${t.title}</b>${showProject && t.project ? html`<br>${projTag(t)}` : ''}</td>
       <td><span class="st s-${t.status}">${STATUS[t.status]}</span></td>
       <td>${t.assignee ? html`<span class="who-cell">${who(t)}${t.assignee}</span>` : html`<span class="faint">Unassigned</span>`}</td>
       <td>${dueChip(t) || html`<span class="faint">–</span>`}</td>
       <td><span class="prio p-${t.priority}"><i></i>${PRIORITY[t.priority]}</span></td>
-      <td class="r num">${t.tracked_secs ? dur(t.tracked_secs) : html`<span class="faint">–</span>`}</td></tr>`)}
+      <td class="r num">${hoursOf(t) ? html`<span class="${hoursOf(t).over ? 'warn-ink' : ''}" title="${hoursOf(t).title}">${hoursOf(t).text}</span>` : html`<span class="faint">–</span>`}</td></tr>`)}
   </tbody></table></div></section>`;
 }
 
