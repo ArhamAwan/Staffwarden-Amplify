@@ -347,9 +347,8 @@
   .sh-read li b { margin-left: 4px; }
   .sh-hint { display: none; }
 }
-/* tiles: a number never breaks over two lines; it shrinks to fit a narrow tile */
-.kpis.bento > .kpi { container-type: inline-size; }
-.kpis.bento > .kpi .v { white-space: nowrap; font-size: clamp(20px, 16cqi, 30px); }
+/* tiles: a number keeps its size and never breaks over two lines */
+.kpis.bento > .kpi .v { white-space: nowrap; }
 /* a screen-reader label inside a scrolling table stays inside it (it was widening the People and pay page) */
 .tbl-wrap { position: relative; }
 /* Leaderboard: the side cards go under the table until there is room for both */
@@ -503,3 +502,9 @@ table.t.rp-t th { white-space: nowrap; }
 /* the timesheet title row keeps room under the search box (a flush-panel rule was taking its bottom padding) */
 .panel.tsg-panel > .tsg-head { padding: 14px 20px 14px !important; }
 .panel.flush > header:has(.lst-find) { padding-bottom: 14px; }
+/* the sticky timesheet header is solid, so rows scrolling under it never show through */
+table.t.grid.tsg thead th { background: rgb(34, 39, 50) !important; z-index: 4 !important; }
+table.t.grid.tsg thead th.nm { z-index: 5 !important; }
+table.t.grid.tsg thead th.today { background: linear-gradient(rgba(101, 75, 206, .22), rgba(101, 75, 206, .22)), rgb(34, 39, 50) !important; }
+:root[data-mode="light"] table.t.grid.tsg thead th { background: #F1F2F6 !important; }
+:root[data-mode="light"] table.t.grid.tsg thead th.today { background: linear-gradient(rgba(91, 67, 207, .12), rgba(91, 67, 207, .12)), #F1F2F6 !important; }
