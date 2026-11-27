@@ -29,6 +29,7 @@ const I = {
   chev: '<path d="m6 9 6 6 6-6"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   flag: '<path d="M5 21V4h11l-2 4 2 4H5"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/>',
@@ -74,7 +75,7 @@ export async function openNewTask({ projectId = null } = {}) {
   const st = {
     projects: usable, today, now, load,
     pid: projectId != null && usable.some((p) => p.id === Number(projectId)) ? Number(projectId) : null,
-    who: S.me.id, whoTouched: false, due: null, start: null, rep: 'none', pri: 'normal', status: 'todo', est: null, client: null,
+    who: S.me.id, more: [], whoTouched: false, due: null, start: null, rep: 'none', pri: 'normal', status: 'todo', est: null, client: null,
     steps: [], keep: false, parsed: {}, open: null, month: today.slice(0, 7), dateText: null, query: '', menu: false, busy: false,
   };
   build(st);
@@ -280,13 +281,17 @@ function renderChips() {
   const { st, root } = live;
   const e = eff(st);
   const who = e.who != null ? personOf(e.who) : null;
-  const whoLabel = e.who == null ? (project(st) ? 'Open to the project' : 'Unassigned') : e.who === S.me.id ? 'Me' : (who ? who.name : 'Someone');
-  const av = e.who == null ? '<i class="ntk-av empty"></i>' : `<i class="ntk-av" style="background:${avColor(e.who)}">${esc(initials(e.who === S.me.id ? S.me.name : who ? who.name : '?'))}</i>`;
+  const extra = e.who != null ? st.more.filter((x) => x !== e.who) : [];
+  const nameFor = (id) => (id === S.me.id ? 'Me' : (personOf(id) || {}).name || 'Someone');
+  const whoLabel = e.who == null ? (project(st) ? 'Open to the project' : 'Unassigned') : `${extra.length ? nameFor(e.who).split(' ')[0] : nameFor(e.who)}${extra.length ? ` +${extra.length}` : ''}`;
+  const avOf = (id) => `<i class="ntk-av" style="background:${avColor(id)}">${esc(initials(id === S.me.id ? S.me.name : (personOf(id) || {}).name || '?'))}</i>`;
+  const av = e.who == null ? '<i class="ntk-av empty"></i>' : extra.length ? `<span class="ntk-avs">${[e.who, ...extra].slice(0, 3).map(avOf).join('')}</span>` : avOf(e.who);
+  void who;
   const dueTxt = e.due ? `Due ${dueWord(st, e.due)}` : 'Due date';
   const repTxt = st.rep !== 'none' ? `Repeats ${REP.find((r) => r[0] === st.rep)[1].toLowerCase()}` : '';
   root.querySelector('.ntk-chips').innerHTML = [
     chip('status', `${statusIcon(st.status)}${STAT[st.status]}`, { set: true, label: `Status: ${STAT[st.status]}` }),
-    chip('who', `${av}${esc(whoLabel)}`, { set: e.who != null, label: `Who does it: ${whoLabel}` }),
+    chip('who', `${av}${esc(whoLabel)}`, { set: e.who != null, label: `Who does it: ${[e.who, ...extra].filter((x) => x != null).map(nameFor).join(', ') || whoLabel}` }),
     chip('due', `${svg('cal')}${esc(dueTxt)}`, { set: !!e.due, label: e.due ? `Due ${dayShort(e.due)}` : 'Due date' }).replace('class="ntk-chip', `class="ntk-chip${e.due && e.due <= st.today ? ' soon' : ''}`),
     chip('pri', `${flag(e.pri)}${PRI[e.pri].label}`, { set: e.pri !== 'normal', label: `Priority: ${PRI[e.pri].label}` }),
     chip('est', `${svg('clock')}${st.est == null ? 'Estimate' : EST.find((x) => x[0] === st.est)[1]}`, { set: st.est != null, label: st.est == null ? 'Estimate' : `Estimate: ${EST.find((x) => x[0] === st.est)[1]}` }),
@@ -337,7 +342,8 @@ function popHtml(k) {
     const hit = (u) => !q || u.name.toLowerCase().includes(q) || (u.id === S.me.id && 'me'.startsWith(q));
     const row = (u) => {
       const pr = presence(st, u.id), l = st.load.get(u.id);
-      return `<button type="button" class="ntk-row ntk-person${e.who === u.id ? ' sel' : ''}" data-who="${u.id}">
+      const on = e.who === u.id || st.more.includes(u.id);
+      return `<button type="button" class="ntk-row ntk-person${on ? ' sel' : ''}" data-who="${u.id}" aria-pressed="${on}"><i class="ntk-tick" aria-hidden="true">${on ? svg('check', 13) : ''}</i>
         <span class="ntk-avw"><i class="ntk-av lg" style="background:${avColor(u.id)}">${esc(initials(u.id === S.me.id ? S.me.name : u.name))}</i><i class="ntk-pres ${pr.dot}"></i></span>
         <span class="ntk-grow ntk-two"><span>${u.id === S.me.id ? 'Me' : esc(u.name)}</span>${pr.sub ? `<small class="pr-${pr.dot}">${esc(pr.sub)}</small>` : ''}</span>
         <small>${l ? `${l.open} open` : 'Nothing open'}</small></button>`;
@@ -345,7 +351,7 @@ function popHtml(k) {
     const a = main.filter(hit), b = outside.filter(hit);
     const many = main.length + outside.length > 7;
     return `${many ? `<div class="ntk-find">${svg('search', 15)}<input class="ntk-q" placeholder="Find a person" aria-label="Find a person" value="${esc(st.query)}" autocomplete="off"></div>` : ''}
-      <div class="ntk-scroll">${a.length ? `<div class="ntk-ph">${p ? `In ${esc(p.name)}` : 'People'}</div>${a.map(row).join('')}` : ''}
+      <div class="ntk-scroll">${a.length ? `<div class="ntk-ph">${p ? `In ${esc(p.name)}` : 'People'}<span class="ntk-phr">Pick one or more</span></div>${a.map(row).join('')}` : ''}
       ${b.length ? `<div class="ntk-ph">Others (they join the project)</div>${b.map(row).join('')}` : ''}
       ${!a.length && !b.length ? '<div class="ntk-pn">Nobody by that name</div>' : ''}
       ${main.length + outside.length === 1 && !isMgr() ? '<div class="ntk-pn">Only managers and project managers give tasks to other people.</div>' : ''}</div>
@@ -495,6 +501,7 @@ function onClick(e) {
     // someone who can't be given this project's work goes back to me
     const e2 = eff(st);
     if (e2.who != null && e2.who !== S.me.id) { const { main, outside } = people(st); if (![...main, ...outside].some((u) => u.id === e2.who)) { st.who = S.me.id; st.whoTouched = true; } }
+    { const { main, outside } = people(st); const ok = new Set([...main, ...outside].map((u) => u.id)); st.more = st.more.filter((x) => ok.has(x)); }
     if (st.pid == null && !isMgr() && eff(st).who == null) { st.who = S.me.id; st.whoTouched = true; }
     if (st.client != null && !(project(st) || {}).client) st.client = null;
     renderTop(); renderClient(); reparse(); shut(); return;
@@ -502,7 +509,16 @@ function onClick(e) {
   if (t.dataset.status) { st.status = t.dataset.status; shut(); return; }
   if (t.dataset.pri) { st.pri = t.dataset.pri; st.priTouched = true; renderParse(); shut(); return; }
   if (t.dataset.est !== undefined) { st.est = t.dataset.est === '' ? null : Number(t.dataset.est); shut(); return; }
-  if (t.dataset.who !== undefined) { st.who = t.dataset.who === '' ? null : Number(t.dataset.who); st.whoTouched = true; renderParse(); shut(); return; }
+  if (t.dataset.who !== undefined) {
+    // "Leave it open" clears everyone; a person toggles on or off, and the list stays open for more
+    if (t.dataset.who === '') { st.who = null; st.more = []; st.whoTouched = true; renderParse(); shut(); return; }
+    const id = Number(t.dataset.who), e0 = eff(st);
+    let list = [e0.who, ...st.more].filter((x, i, a) => x != null && a.indexOf(x) === i);
+    list = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+    if (!list.length && st.pid == null && !isMgr()) list = [S.me.id];
+    st.who = list[0] ?? null; st.more = list.slice(1); st.whoTouched = true;
+    renderParse(); renderChips(); refreshPop(); return;
+  }
   if (t.dataset.month) { const [y, m] = st.month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + Number(t.dataset.month), 1)); st.month = d.toISOString().slice(0, 7); refreshPop(); return; }
   if (t.dataset.day !== undefined) {
     st.due = t.dataset.day || null; st.dueTouched = true; st.dateText = null;
@@ -590,7 +606,7 @@ async function create(openAfter) {
   if (!clean) { err.textContent = 'Give the task a name.'; titleEl.focus(); titleEl.classList.add('bad'); setTimeout(() => titleEl.classList.remove('bad'), 600); return; }
   const e = eff(st);
   const body = {
-    title: clean, description: description(st), project_id: st.pid, assignee_id: e.who, due_day: e.due,
+    title: clean, description: description(st), project_id: st.pid, ...(e.who != null && st.more.some((x) => x !== e.who) ? { assignee_ids: [e.who, ...st.more.filter((x) => x !== e.who)] } : { assignee_id: e.who }), due_day: e.due,
     priority: e.pri, estimate_min: st.est, recurrence: e.due ? st.rep : 'none',
   };
   if (project(st) && project(st).client && st.client != null) body.client_visible = st.client;
@@ -599,7 +615,7 @@ async function create(openAfter) {
   try {
     const t = await post('/api/tasks', body);
     if (st.status !== 'todo') { try { await patch(`/api/tasks/${t.id}`, { status: st.status }); } catch (x) { toast(`Created, but it stayed in To do: ${errMsg(x)}`, true); } }
-    toast(`${t.key ? `${t.key} created` : 'Task created'}${t.assignee_id && t.assignee_id !== S.me.id ? ` and given to ${t.assignee}` : ''}`);
+    toast(`${t.key ? `${t.key} created` : 'Task created'}${(t.assignees || []).length > 1 ? ` and given to ${t.assignees.map((a) => (a.id === S.me.id ? 'you' : a.name.split(' ')[0])).join(', ')}` : t.assignee_id && t.assignee_id !== S.me.id ? ` and given to ${t.assignee}` : ''}`);
     if (S.refresh) S.refresh();
     if (openAfter) { close(true); const m = await import('./tasks.js'); m.openTask(t.id).catch(() => { location.hash = `#/tasks?task=${t.id}`; }); return; }
     if (root.querySelector('.ntk-again').checked) {

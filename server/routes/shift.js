@@ -474,16 +474,16 @@ module.exports = (ctx) => {
     while (days.has(d)) { streak++; d = T.addDays(d, -1); }
     const today = day;
     // the open ones first (up to six), then whatever was cleared in the last twelve hours
-    const open = db.prepare("SELECT t.*, p.key FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.assignee_id = ? AND t.status != 'done' ORDER BY t.due_day IS NULL, t.due_day, t.id LIMIT 6").all(u.id);
-    const cleared = db.prepare("SELECT t.*, p.key FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.assignee_id = ? AND t.status = 'done' AND t.completed_at >= ? ORDER BY t.completed_at DESC LIMIT 3").all(u.id, T.iso(clockNow() - 12 * 3600000));
+    const open = db.prepare("SELECT t.*, p.key FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) AND t.status != 'done' ORDER BY t.due_day IS NULL, t.due_day, t.id LIMIT 6").all(u.id);
+    const cleared = db.prepare("SELECT t.*, p.key FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) AND t.status = 'done' AND t.completed_at >= ? ORDER BY t.completed_at DESC LIMIT 3").all(u.id, T.iso(clockNow() - 12 * 3600000));
     const quests = [...open, ...cleared]
       .map((t) => ({ id: t.id, ref: t.key && t.number ? `${t.key}-${t.number}` : null, title: t.title, status: t.status, xp: Math.max(20, Math.round(t.estimate_min || 60)), boss: !!(t.due_day && t.due_day <= today && t.status !== 'done'), due_day: t.due_day || null, early: !!(t.status === 'done' && t.due_day && t.completed_at && t.completed_at.slice(0, 10) < t.due_day) }));
-    const done7 = db.prepare("SELECT COUNT(*) n FROM tasks WHERE assignee_id = ? AND status = 'done' AND completed_at >= ?").get(u.id, T.iso(clockNow() - 7 * 86400000)).n;
+    const done7 = db.prepare("SELECT COUNT(*) n FROM tasks WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_id = ?) AND status = 'done' AND completed_at >= ?").get(u.id, T.iso(clockNow() - 7 * 86400000)).n;
     const nights = db.prepare('SELECT COUNT(DISTINCT substr(slot_start, 1, 10)) n FROM activity_slots WHERE user_id = ?').get(u.id).n;
     const chai = db.prepare("SELECT COUNT(*) n FROM boost_answers WHERE user_id = ? AND answer = 'chai'").get(u.id).n;
     const calm3 = db.prepare("SELECT COUNT(*) n FROM checkins WHERE user_id = ? AND (blockers IS NULL OR blockers = '') AND day >= ?").get(u.id, T.addDays(day, -7)).n;
-    const speed = db.prepare("SELECT COUNT(*) n FROM tasks t WHERE t.assignee_id = ? AND t.status = 'done' AND t.estimate_min > 0 AND (SELECT COALESCE(SUM((julianday(COALESCE(e.ended_at, ?)) - julianday(e.started_at)) * 1440), 0) FROM time_entries e WHERE e.task_id = t.id) < t.estimate_min").get(u.id, nowIso()).n;
-    const boss = db.prepare("SELECT COUNT(*) n FROM tasks WHERE assignee_id = ? AND status = 'done' AND due_day IS NOT NULL AND substr(completed_at, 1, 10) <= due_day").get(u.id).n;
+    const speed = db.prepare("SELECT COUNT(*) n FROM tasks t WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) AND t.status = 'done' AND t.estimate_min > 0 AND (SELECT COALESCE(SUM((julianday(COALESCE(e.ended_at, ?)) - julianday(e.started_at)) * 1440), 0) FROM time_entries e WHERE e.task_id = t.id) < t.estimate_min").get(u.id, nowIso()).n;
+    const boss = db.prepare("SELECT COUNT(*) n FROM tasks WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_id = ?) AND status = 'done' AND due_day IS NOT NULL AND substr(completed_at, 1, 10) <= due_day").get(u.id).n;
     const achievements = [
       { key: 'bug', name: 'Bug slayer', sub: `${done7} of 5 tasks closed this week`, got: done7 >= 5 },
       { key: 'owl', name: 'Night owl', sub: `${nights} of 30 nights on the clock`, got: nights >= 30 },
@@ -495,7 +495,7 @@ module.exports = (ctx) => {
     // the boss: the most pressing open task (overdue, then due today, then urgent or high), its health
     // the share of its steps still to do
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const bossT = db.prepare("SELECT t.*, p.key FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.assignee_id = ? AND t.status != 'done' AND (t.due_day <= ? OR t.priority IN ('urgent','high'))").all(u.id, T.addDays(today, 1))
+    const bossT = db.prepare("SELECT t.*, p.key FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) AND t.status != 'done' AND (t.due_day <= ? OR t.priority IN ('urgent','high'))").all(u.id, T.addDays(today, 1))
       .sort((a, b) => ((a.due_day || '9999') < today ? 0 : 1) - ((b.due_day || '9999') < today ? 0 : 1) || (a.due_day || '9999').localeCompare(b.due_day || '9999') || PRI[a.priority] - PRI[b.priority] || a.id - b.id)[0] || null;
     let bossOut = null;
     if (bossT) {
@@ -510,7 +510,7 @@ module.exports = (ctx) => {
     const best = (db.prepare("SELECT MAX(s) m FROM (SELECT SUM(tracked_secs) s FROM activity_slots WHERE user_id = ? AND slot_start >= ? GROUP BY substr(slot_start, 1, 10))").get(u.id, T.iso(clockNow() - 30 * 86400000)) || {}).m || 0;
     // combo: tasks finished tonight since the last break ended
     const sinceBreak = (db.prepare("SELECT MAX(ended_at) t FROM pauses WHERE user_id = ? AND ended_at IS NOT NULL AND ended_at >= ?").get(u.id, T.iso(clockNow() - 12 * 3600000)) || {}).t || T.iso(clockNow() - 12 * 3600000);
-    const combo = db.prepare("SELECT COUNT(*) n FROM tasks WHERE assignee_id = ? AND status = 'done' AND completed_at >= ?").get(u.id, sinceBreak).n;
+    const combo = db.prepare("SELECT COUNT(*) n FROM tasks WHERE EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_id = ?) AND status = 'done' AND completed_at >= ?").get(u.id, sinceBreak).n;
     return { mode: u.fun_mode, calm: !!u.fun_calm, boss: bossOut, combo, best_secs: Math.max(best, tonight), intro: !u.fun_intro_seen, until: u.fun_until, double_xp: !!double, xp, level: lv.level, level_floor: lv.floor, level_next: lv.next, streak, tonight_secs: tonight, tonight_xp: Math.round(tonight / 60) * (double ? 2 : 1), quests, achievements };
   }
   ctx.funOf = funOf;

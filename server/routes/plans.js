@@ -11,6 +11,8 @@ const OPEN = ['todo', 'in_progress'];
 const AHEAD = 14;   // days ahead a day can be planned
 
 module.exports = (ctx) => {
+  // is this person on the task (it can have several people)
+  const onTask = (t, uid) => !!uid && !!t && (t.assignee_id === uid || !!ctx.db.prepare('SELECT 1 FROM task_assignees WHERE task_id = ? AND user_id = ?').get(t.id, uid));
   const { db, route, emit, audit, nowIso, clockNow, T, calc, getProject, projectVisible, canRunProject, isProjectMember, onLeave } = ctx;
   const N = () => ctx.notify;
 
@@ -150,8 +152,14 @@ module.exports = (ctx) => {
     const now = nowIso();
     db.prepare('INSERT INTO task_plans (task_id, day, user_id, project_id, position, planned_by, planned_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(task_id, day) DO UPDATE SET user_id = excluded.user_id, position = excluded.position, planned_by = excluded.planned_by, planned_at = excluded.planned_at')
       .run(t.id, day, uid, p.id, pos, user.id, now);
-    // planning it for someone gives it to them
-    if (t.assignee_id !== uid) {
+    // planning it for someone gives it to them; on a task several people share, it adds them instead
+    const shared = ctx.db.prepare('SELECT COUNT(*) n FROM task_assignees WHERE task_id = ?').get(t.id).n > 1;
+    if (shared && !onTask(t, uid)) {
+      db.prepare('INSERT OR IGNORE INTO task_assignees (task_id, user_id, added_by, added_at) VALUES (?,?,?,?)').run(t.id, uid, user.id, now);
+      db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(now, t.id);
+      db.prepare('INSERT INTO task_events (task_id, at, user_id, kind, detail) VALUES (?,?,?,?,?)').run(t.id, now, user.id, 'assigned', `Added ${u.name}`);
+      if (!sentOf(p.id, day) && day !== companyDay()) N().notify(uid, { kind: 'task_assigned', title: `${user.name} added you to ${keyOf(p, t) || ''} ${t.title}`.replace(/\s+/g, ' '), body: t.due_day ? `Due ${T.human(t.due_day)}` : null, link: `#/tasks?task=${t.id}`, actor: user });
+    } else if (!shared && t.assignee_id !== uid) {
       const old = t.assignee_id;
       db.prepare('UPDATE tasks SET assignee_id = ?, updated_at = ? WHERE id = ?').run(uid, now, t.id);
       db.prepare('INSERT INTO task_events (task_id, at, user_id, kind, detail) VALUES (?,?,?,?,?)').run(t.id, now, user.id, 'assigned', `To ${u.name}`);
@@ -207,7 +215,7 @@ module.exports = (ctx) => {
     const p = loadRunnable(user, params.id);
     const day = readDay(body.day, { edit: true });
     const rows = db.prepare(`SELECT pl.user_id, t.id, t.number, t.title, t.estimate_min FROM task_plans pl JOIN tasks t ON t.id = pl.task_id
-      WHERE pl.project_id = ? AND pl.day = ? AND t.status IN ('todo','in_progress') AND t.assignee_id = pl.user_id ORDER BY pl.user_id, pl.position, t.id`).all(p.id, day);
+      WHERE pl.project_id = ? AND pl.day = ? AND t.status IN ('todo','in_progress') AND EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = pl.user_id) ORDER BY pl.user_id, pl.position, t.id`).all(p.id, day);
     need(rows.length, 400, 'Plan at least one open task before sending');
     const again = !!sentOf(p.id, day);
     db.prepare('INSERT INTO plan_sends (project_id, day, sent_at, sent_by) VALUES (?,?,?,?) ON CONFLICT(project_id, day) DO UPDATE SET sent_at = excluded.sent_at, sent_by = excluded.sent_by').run(p.id, day, nowIso(), user.id);
@@ -238,7 +246,7 @@ module.exports = (ctx) => {
     const added = new Map();
     const ins = db.prepare('INSERT OR IGNORE INTO task_plans (task_id, day, user_id, project_id, position, planned_by, planned_at) VALUES (?,?,?,?,?,?,?)');
     for (const r of rows) {
-      if (!OPEN.includes(r.status) || r.assignee_id !== r.user_id || !isProjectMember(p.id, r.user_id) || onLeave(r.user_id, day)) { skipped++; continue; }
+      if (!OPEN.includes(r.status) || !onTask({ id: r.task_id, assignee_id: r.assignee_id }, r.user_id) || !isProjectMember(p.id, r.user_id) || onLeave(r.user_id, day)) { skipped++; continue; }
       const last = db.prepare('SELECT MAX(position) m FROM task_plans WHERE user_id = ? AND day = ?').get(r.user_id, day).m;
       const res = ins.run(r.task_id, day, r.user_id, p.id, (last ?? 0) + 1, user.id, nowIso());
       if (res.changes) { n++; added.set(r.user_id, (added.get(r.user_id) || 0) + 1); }
@@ -254,7 +262,7 @@ module.exports = (ctx) => {
     const projects = projectMap();
     const rows = db.prepare(`SELECT pl.position, pl.planned_by, t.* FROM task_plans pl JOIN tasks t ON t.id = pl.task_id JOIN plan_sends s ON s.project_id = pl.project_id AND s.day = pl.day
       WHERE pl.user_id = ? AND pl.day = ? ORDER BY pl.position, t.id`).all(user.id, day);
-    const tasks = rows.filter((t) => t.assignee_id === user.id).map((t) => ({ ...taskOut(t, projects), planned_by: nameOf(t.planned_by) }));
+    const tasks = rows.filter((t) => onTask(t, user.id)).map((t) => ({ ...taskOut(t, projects), planned_by: nameOf(t.planned_by) }));
     return { day, ...dayOf(user, day), tasks, planned_min: tasks.reduce((n, t) => n + (t.estimate_min || 0), 0), done: tasks.filter((t) => t.status === 'done').length };
   });
 
@@ -268,7 +276,7 @@ module.exports = (ctx) => {
       if (d.status !== 'work' || d.starts_in_min != null || d.shift_over) continue;
       if (db.prepare('SELECT 1 FROM notifications WHERE user_id = ? AND dedupe = ?').get(u.id, `myday:${day}`)) continue;
       const rows = db.prepare(`SELECT t.id, t.number, t.title, t.project_id, t.status FROM task_plans pl JOIN tasks t ON t.id = pl.task_id JOIN plan_sends s ON s.project_id = pl.project_id AND s.day = pl.day
-        WHERE pl.user_id = ? AND pl.day = ? AND t.assignee_id = ? AND t.status IN ('todo','in_progress') ORDER BY pl.position`).all(u.id, day, u.id);
+        WHERE pl.user_id = ? AND pl.day = ? AND EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) AND t.status IN ('todo','in_progress') ORDER BY pl.position`).all(u.id, day, u.id);
       if (!rows.length) continue;
       // already told since the shift started (the day was sent while they were working)
       const tz = calc.dayTz(u, day), sinceStart = T.localMinOfDay(now, tz) - calc.relMin(u, calc.shiftStartMin(u, day));

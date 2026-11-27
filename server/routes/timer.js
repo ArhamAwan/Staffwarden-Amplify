@@ -145,7 +145,7 @@ module.exports = (ctx) => {
     const startedAt = T.iso(now);
     const id = Number(db.prepare('INSERT INTO time_entries (user_id, project_id, task_id, started_at) VALUES (?,?,?,?)').run(user.id, projectId, taskId, startedAt).lastInsertRowid);
     // Starting work on a task that was waiting moves it to In progress.
-    if (task && task.status === 'todo' && (task.assignee_id === user.id || (task.assignee_id == null && task.created_by === user.id))) ctx.changeTaskStatus(task, 'in_progress', user);
+    if (task && task.status === 'todo' && ((ctx.isOnTask && ctx.isOnTask(task, user.id)) || task.assignee_id === user.id || (task.assignee_id == null && task.created_by === user.id))) ctx.changeTaskStatus(task, 'in_progress', user);
     if (!user.tracks_time) { db.prepare('UPDATE users SET tracks_time = 1 WHERE id = ?').run(user.id); audit(user, 'user.tracking_on', user.id, 'Started a timer'); }
     ctx.geofence.afterStart(user, id, loc, startedAt);
     touch(user.id);

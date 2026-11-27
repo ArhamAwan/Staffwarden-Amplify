@@ -27,7 +27,16 @@ export function dueChip(t) {
   return html`<span class="due ${cls}" title="Due ${dayShort(t.due_day)}">${icon('cal')}${t.overdue && t.status !== 'done' ? 'Overdue · ' : ''}${label}</span>`;
 }
 const prio = (p) => (p === 'normal' ? '' : html`<span class="prio p-${p}" title="${PRIORITY[p]} priority"><i></i>${PRIORITY[p]}</span>`);
-const who = (t) => (t.assignee ? html`<span class="avatar sm" style="background:${avColor(t.assignee_id)}" title="${t.assignee}">${initials(t.assignee)}</span>` : html`<span class="avatar sm none" title="Unassigned">?</span>`);
+// everyone on a task: one face, or up to three stacked and "+2" for the rest
+export const peopleOf = (t) => (t.assignees && t.assignees.length ? t.assignees : t.assignee_id ? [{ id: t.assignee_id, name: t.assignee }] : []);
+const who = (t) => {
+  const ps = peopleOf(t);
+  if (!ps.length) return html`<span class="avatar sm none" title="Unassigned">?</span>`;
+  if (ps.length === 1) return html`<span class="avatar sm" style="background:${avColor(ps[0].id)}" title="${ps[0].name}">${initials(ps[0].name)}</span>`;
+  const shown = ps.slice(0, ps.length > 3 ? 2 : 3), rest = ps.slice(shown.length);
+  return html`<span class="avs" title="${ps.map((x) => x.name).join(', ')}" aria-label="${ps.map((x) => x.name).join(', ')}">${shown.map((x) => html`<span class="avatar sm" style="background:${avColor(x.id)}" aria-hidden="true">${initials(x.name)}</span>`)}${rest.length ? html`<span class="avatar sm more" aria-hidden="true">+${rest.length}</span>` : ''}</span>`;
+};
+export const peopleText = (t) => { const ps = peopleOf(t); return !ps.length ? null : ps.length === 1 ? ps[0].name : `${ps[0].name} +${ps.length - 1}`; };
 
 export const projTag = (t) => (t.project ? html`<span class="proj"><i style="background:${t.project_color || '#9E98B6'}"></i><span class="proj-n">${t.project}</span></span>` : '');
 // Time on a task against its estimate: "2h" before it starts, "1h 15m / 1h" once time is tracked.
@@ -142,8 +151,8 @@ export function taskRow(t, { today = myToday(), showWho = false, showProject = t
   const w = whenOf(t, today);
   return html`<li class="v5-trow${t.status === 'done' ? ' is-done' : ''}" data-k="r${t.id}">
     ${canTick ? html`<button type="button" class="v5-tick" data-act="task-tick" data-id="${t.id}" aria-label="Finish ${t.title}"><span></span></button>` : t.status === 'done' ? html`<span class="v5-tick done" aria-hidden="true"><span></span></span>` : html`<span class="v5-tick off" aria-hidden="true"><span></span></span>`}
-    ${showWho ? (t.assignee ? html`<span class="avatar sm" style="background:${avColor(t.assignee_id)}" title="${t.assignee}">${initials(t.assignee)}</span>` : html`<span class="avatar sm none" title="Not assigned">?</span>`) : ''}
-    <span class="v5-tt" data-act="open-task" data-id="${t.id}" tabindex="0" role="button" aria-label="Open ${t.title}"><b>${t.title}</b><small>${[showWho ? (t.assignee || 'Not assigned') : null, showProject ? (t.project || 'No project') : null].filter(Boolean).join(', ')}${t.steps && t.steps.total ? `, ${t.steps.done} of ${t.steps.total} steps` : ''}</small></span>
+    ${showWho ? who(t) : ''}
+    <span class="v5-tt" data-act="open-task" data-id="${t.id}" tabindex="0" role="button" aria-label="Open ${t.title}"><b>${t.title}</b><small>${[showWho ? (peopleText(t) || 'Not assigned') : null, showProject ? (t.project || 'No project') : null].filter(Boolean).join(', ')}${t.steps && t.steps.total ? `, ${t.steps.done} of ${t.steps.total} steps` : ''}</small></span>
     ${stage ? html`<span class="v5-chip c-${stage[1]}">${stage[0]}</span>` : ''}${t.priority === 'urgent' || t.priority === 'high' ? html`<span class="prio p-${t.priority}"><i></i>${PRIORITY[t.priority]}</span>` : ''}
     <span class="v5-due w-${t.status === 'done' ? 'done' : w}">${dueWords(t, today)}</span></li>`;
 }
@@ -267,11 +276,11 @@ export function boardHtml(tasks, { showProject = true, project = null, starter =
 }
 export function listHtml(tasks, { showProject = true } = {}) {
   const rows = [...tasks].sort((a, b) => COLS.indexOf(a.status) - COLS.indexOf(b.status) || (a.due_day || '9999').localeCompare(b.due_day || '9999'));
-  return html`<section class="panel flush"><div class="tbl-wrap"><table class="t tasks-t"><thead><tr><th>Task</th><th>Status</th><th>Assignee</th><th>Due</th><th>Priority</th><th class="r">Hours</th></tr></thead><tbody>
+  return html`<section class="panel flush"><div class="tbl-wrap"><table class="t tasks-t"><thead><tr><th>Task</th><th>Status</th><th>People</th><th>Due</th><th>Priority</th><th class="r">Hours</th></tr></thead><tbody>
     ${rows.map((t) => html`<tr class="link" data-k="r${t.id}" data-act="open-task" data-id="${t.id}" tabindex="0">
       <td>${t.key ? html`<span class="tkey">${t.key}</span> ` : ''}<b>${t.title}</b>${showProject && t.project ? html`<br>${projTag(t)}` : ''}</td>
       <td><span class="st s-${t.status}">${STATUS[t.status]}</span></td>
-      <td>${t.assignee ? html`<span class="who-cell">${who(t)}${t.assignee}</span>` : html`<span class="faint">Unassigned</span>`}</td>
+      <td>${peopleOf(t).length ? html`<span class="who-cell">${who(t)}${peopleText(t)}</span>` : html`<span class="faint">Unassigned</span>`}</td>
       <td>${dueChip(t) || html`<span class="faint">–</span>`}</td>
       <td><span class="prio p-${t.priority}"><i></i>${PRIORITY[t.priority]}</span></td>
       <td class="r num">${hoursOf(t) ? html`<span class="${hoursOf(t).over ? 'warn-ink' : ''}" title="${hoursOf(t).title}">${hoursOf(t).text}</span>` : html`<span class="faint">–</span>`}</td></tr>`)}

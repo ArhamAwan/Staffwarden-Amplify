@@ -163,7 +163,7 @@ export const projectPage = {
     const tab = ['about', 'members', 'client', 'assets', 'plan'].includes(asked) && (asked !== 'assets' || assets) && (asked !== 'client' || client) && (asked !== 'plan' || p.can_plan) ? asked : 'tasks';
     const tview = q.get('view') === 'list' || q.get('tab') === 'list' ? 'list' : 'board';
     const whoF = q.get('who') || '';
-    const shown = whoF ? tasks.filter((t) => (whoF === 'none' ? t.assignee_id == null : String(t.assignee_id) === whoF)) : tasks;
+    const shown = whoF ? tasks.filter((t) => (whoF === 'none' ? t.assignee_id == null : t.assignee_id != null && (String(t.assignee_id) === whoF || (t.assignees || []).some((x) => String(x.id) === whoF)))) : tasks;
     const tabs = [['tasks', 'Tasks'], ...(p.can_plan ? [['plan', 'Plan today']] : []), ['members', 'Team', p.members.length], ...(p.client_id || isMgr() ? [['client', p.client_id ? 'Client' : 'Share with a client']] : []), ['assets', 'Files'], ['about', 'About']];
     const waiting = tasks.filter((t) => t.review_mine).length;
     let body, sub = '';

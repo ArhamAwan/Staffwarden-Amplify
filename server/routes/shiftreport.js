@@ -46,7 +46,7 @@ module.exports = (ctx) => {
     const tasks = db.prepare(`SELECT ev.kind, ev.at, ev.detail, t.id, t.title, t.status, p.name AS project FROM task_events ev
       JOIN tasks t ON t.id = ev.task_id LEFT JOIN projects p ON p.id = t.project_id
       WHERE ev.at >= ? AND ev.at < ? AND ev.kind IN ('completed','approved','submitted')
-        AND (t.assignee_id = ? OR (t.assignee_id IS NULL AND ev.user_id = ?)) ORDER BY ev.at`).all(T.iso(ws), T.iso(we), u.id, u.id);
+        AND (EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) OR (t.assignee_id IS NULL AND ev.user_id = ?)) ORDER BY ev.at`).all(T.iso(ws), T.iso(we), u.id, u.id);
     const seen = new Map();
     for (const t of tasks) seen.set(t.id, { id: t.id, title: t.title, project: t.project || null, status: t.status, done: t.status === 'done', sent_for_review: t.kind === 'submitted' && t.status !== 'done', at: hm(t.at, tz) });
     const ci = db.prepare('SELECT did, next, blockers, mood, created_at FROM checkins WHERE user_id = ? AND day = ?').get(u.id, day) || null;

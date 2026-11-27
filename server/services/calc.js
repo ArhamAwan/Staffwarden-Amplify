@@ -66,9 +66,10 @@ function createCalc(ctx) {
     const per = new Map(users.map((u) => [u.id, { due: 0, due_done: 0, done: 0, on_time: 0, with_due: 0, approved: 0, first_time: 0, overdue_open: 0, open: 0, in_review: 0 }]));
     if (!users.length) return { per, total: summarize([...per.values()]) };
     const byId = new Map(users.map((u) => [u.id, u]));
-    const rows = db.prepare(`SELECT * FROM tasks WHERE assignee_id IN (${placeholders(users.length)})`).all(...users.map((u) => u.id));
+    // a task with several people counts for each of them
+    const rows = db.prepare(`SELECT t.*, a.user_id AS on_uid FROM tasks t JOIN task_assignees a ON a.task_id = t.id WHERE a.user_id IN (${placeholders(users.length)})`).all(...users.map((u) => u.id));
     for (const t of rows) {
-      const u = byId.get(t.assignee_id), m = per.get(t.assignee_id), today = todayOf(u);
+      const u = byId.get(t.on_uid), m = per.get(t.on_uid), today = todayOf(u);
       const doneDay = t.completed_at ? T.localDay(Date.parse(t.completed_at), dayTz(u)) : null;
       if (t.status !== 'done') { m.open++; if (t.status === 'in_review') m.in_review++; if (t.due_day && t.due_day < today) m.overdue_open++; }
       if (t.due_day && t.due_day >= from && t.due_day <= to && t.due_day <= today) { m.due++; if (t.status === 'done') m.due_done++; }

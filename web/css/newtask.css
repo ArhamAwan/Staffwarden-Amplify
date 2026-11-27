@@ -213,3 +213,11 @@
   .ntk-pre { width: auto; border-right: 0; border-bottom: 1px solid var(--pk-edge); display: grid; grid-template-columns: 1fr 1fr; }
 }
 .ntk [hidden], .ntk-pop [hidden] { display: none !important; }
+
+/* several people on one task: a tick on each person picked, and stacked faces on the chip */
+.ntk-person .ntk-tick { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--nk-line2, #30374A); display: grid; place-items: center; flex: none; color: #FFFFFF; }
+.ntk-person.sel .ntk-tick { background: #6B52E0; border-color: #6B52E0; }
+.ntk-person.ntk-openrow .ntk-tick { display: none; }
+.ntk-avs { display: inline-flex; }
+.ntk-avs .ntk-av + .ntk-av { margin-left: -3px; box-shadow: 0 0 0 1.5px var(--nk-bg, #161A23); }
+.ntk-ph .ntk-phr { float: right; font-weight: 500; opacity: .8; }

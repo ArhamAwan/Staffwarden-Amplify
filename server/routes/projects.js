@@ -103,6 +103,9 @@ module.exports = (ctx) => {
     const tasks = db.prepare(`SELECT id, project_id, number, title, status, assignee_id, due_day, estimate_min FROM tasks WHERE project_id IN (${ph}) ORDER BY status = 'done', number`).all(...ids);
     const members = db.prepare(`SELECT m.project_id, m.role, u.id, u.name, u.title, u.active FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id IN (${ph}) ORDER BY u.name`).all(...ids);
     const tracked = trackedByProject(ids);
+    // everyone on each task (a task can have several people)
+    const onMap = new Map();
+    for (const r of db.prepare(`SELECT a.task_id, a.user_id FROM task_assignees a JOIN tasks t ON t.id = a.task_id WHERE t.project_id IN (${ph})`).all(...ids)) { if (!onMap.has(r.task_id)) onMap.set(r.task_id, []); onMap.get(r.task_id).push(r.user_id); }
     const day = today();
     // this week (from Monday) and this month, in the company's work days
     const since = (d) => T.iso(T.dayStartMs(d, ctx.calc.companyDayTz()));
@@ -130,7 +133,7 @@ module.exports = (ctx) => {
         // with no manager, who approves its work instead: the company's managers, the owner only if there are none
         if (!o.lead) { const m = db.prepare("SELECT name FROM users WHERE role = 'manager' AND active = 1 ORDER BY name").all().map((r) => r.name); o.fallback = m.length ? m : o.owner ? [o.owner.name] : []; }
         o.workload = mem.map((m) => {
-          const ts = mine.filter((t) => t.assignee_id === m.id);
+          const ts = mine.filter((t) => t.assignee_id === m.id || (onMap.get(t.id) || []).includes(m.id));
           return { user_id: m.id, name: m.name, title: m.title, role: m.role, ...counts(ts, day), tracked_secs: tracked.perUser ? tracked.perUser.get(`${p.id}:${m.id}`) || 0 : 0 };
         });
         o.upcoming = mine.filter((t) => t.status !== 'done' && t.due_day).sort((a, b) => a.due_day.localeCompare(b.due_day)).slice(0, 8)

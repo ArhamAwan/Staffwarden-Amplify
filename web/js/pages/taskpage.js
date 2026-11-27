@@ -8,7 +8,7 @@ import { get, post, patch, put, del, download, fileUrl, fileBytes, fileBase64, g
 import { S, actions, toast, errMsg, openModal, confirmBox } from '../ui.js';
 import { morph } from '../morph.js';
 import { isMgr, loadPeople } from '../parts.js';
-import { assigneeOptions, PRIORITY } from './tasks.js';
+import { assigneeOptions, PRIORITY, peopleOf } from './tasks.js';
 import { withMentions, setMentionPool } from './pm.js';
 // "@Full Name" lit up for everyone on the task's project (and me)
 const M = (text) => withMentions(text, cur && cur.t ? [...(cur.t.mention_pool || []).map((p) => p.name), S.me.name] : [S.me.name]);
@@ -243,13 +243,43 @@ function stages(t) {
   return html`<p class="tk-pathm">Step ${idx + 1} of ${list.length}: <b>${list[idx][1]}</b></p><ol class="tk-path" aria-label="Stage">${list.map(([k, n], i) => html`<li class="${i < idx || (t.status === 'done' && i === idx) ? 'tk-past' : i === idx ? 'tk-cur' : ''}" ${raw(i === idx ? 'aria-current="step"' : '')}>${i < idx || (t.status === 'done' && i === idx) ? I('check', 13, 2.8) : html`<i aria-hidden="true"></i>`}${n}</li>`)}</ol>`;
 }
 
+// Who can be put on this task: everyone for a manager, the project's team for its manager.
+function candidates(t) {
+  const p = (cur.projects || []).find((x) => x.id === t.project_id);
+  let list = [];
+  if (isMgr()) list = (S.staff || S.people || []);
+  else if (p && (p.my_role === 'lead' || p.my_role === 'deputy')) list = p.members;
+  const out = [{ id: S.me.id, name: S.me.name }, ...list.filter((x) => x.id !== S.me.id)];
+  return out.map((x) => ({ ...x, joins: !!(p && isMgr() && !p.members.some((m) => m.id === x.id) && p.access !== 'everyone' && x.id !== S.me.id) }));
+}
+function peopleChip(t, r) {
+  const ps = peopleOf(t), me = S.me.id;
+  const onIt = ps.some((x) => x.id === me);
+  const open = t.status !== 'done';
+  const pick = r.manage && open;
+  const join = !r.manage && open && t.project_id != null && !onIt;
+  const leave = !r.manage && open && t.project_id != null && onIt && ps.length > 1;
+  const nm = (x) => (x.id === me ? 'You' : x.name);
+  const label = !ps.length ? 'Nobody yet' : ps.length === 1 ? nm(ps[0]) : `${nm(ps[0]).split(' ')[0]} +${ps.length - 1}`;
+  const faces = ps.length > 1 ? html`<span class="tk-avs">${ps.slice(0, 3).map((x) => av(x.id, x.name, false))}</span>` : ps.length ? av(ps[0].id, ps[0].name, false) : '';
+  const secs = new Map((t.people_time || []).map((x) => [x.id, x.secs]));
+  const others = (t.people_time || []).filter((x) => !ps.some((p) => p.id === x.id) && x.secs >= 60);
+  const rest = pick ? candidates(t).filter((x) => !ps.some((p) => p.id === x.id)) : [];
+  return html`<details class="hr-more tk-ppl" data-k="tk-ppl"><summary class="tk-chip" aria-label="People on it: ${ps.map(nm).join(', ') || 'nobody yet'}">${faces}<span class="tk-l"><small>${ps.length > 1 ? 'People on it' : 'Doing it'}</small><b title="${ps.map((x) => x.name).join(', ')}">${label}</b></span></summary>
+    <div class="hr-menu tk-pmenu" role="dialog" aria-label="People on it">
+      <div class="tk-ph"><b>People on it</b><small>${ps.length > 1 ? 'Each tracks their own time. Any of them can send it for review.' : ps.length ? 'Add someone to share the work.' : 'Anyone in the project can pick it up.'}</small></div>
+      ${ps.map((x) => html`<div class="tk-prow">${av(x.id, x.name, false)}<span class="tk-pnm"><b>${nm(x)}</b><small>${secs.get(x.id) >= 60 ? `${dur(secs.get(x.id))} on it` : 'No time on it yet'}</small></span>${(pick && ps.length > 1) || (pick && t.project_id != null) || (leave && x.id === me) ? html`<button type="button" class="tk-prm" data-act="tk-ppl-rm" data-id="${x.id}" aria-label="${x.id === me ? 'Leave this task' : `Take ${x.name} off this task`}" title="${x.id === me ? 'Leave' : 'Take off'}">${I('x', 14, 2.2)}</button>` : ''}</div>`)}
+      ${others.length ? html`<p class="tk-pnote">Also tracked time on it: ${others.map((x) => `${x.name} (${dur(x.secs)})`).join(', ')}</p>` : ''}
+      ${rest.length ? html`<div class="tk-ph tk-ph2"><b>Add someone</b></div><div class="tk-padd">${rest.map((x) => html`<button type="button" class="tk-prow tk-pbtn" data-act="tk-ppl-add" data-id="${x.id}">${av(x.id, x.name, false)}<span class="tk-pnm"><b>${x.id === me ? 'Me' : x.name}</b>${x.joins ? html`<small>Joins the project</small>` : ''}</span>${I('plus', 14, 2.2)}</button>`)}</div>` : ''}
+      ${join ? html`<div class="tk-pjoin"><button type="button" class="btn sm primary" data-act="tk-ppl-add" data-id="${me}">Join this task</button></div>` : ''}
+    </div></details>`;
+}
+
 function chips(t, r) {
   const out = [];
   const people = (S.people || []);
-  // doing it
-  out.push(r.manage
-    ? html`<label class="tk-chip">${t.assignee ? av(t.assignee_id, t.assignee, false) : ''}<span class="tk-l"><small>Doing it</small><b title="${t.assignee || ''}">${t.assignee || 'Nobody yet'}</b></span><select data-tf="assignee_id" aria-label="Who is doing it">${raw(assigneeOptions(t.project_id, cur.projects, t.assignee_id))}</select></label>`
-    : html`<span class="tk-chip tk-flat">${t.assignee ? av(t.assignee_id, t.assignee, false) : ''}<span class="tk-l"><small>Doing it</small><b title="${t.assignee || ''}">${t.assignee || 'Nobody yet'}</b></span></span>`);
+  // the people doing it: one or several; the list opens to show each one's time, and to add or take people off
+  out.push(peopleChip(t, r));
   void people;
   // who approves
   if (t.needs_review) out.push(html`<span class="tk-chip tk-flat">${t.approver.ids[0] ? av(t.approver.ids[0], t.approver.names[0], false) : ''}<span class="tk-l"><small>Approves${whyApprover(t)}</small><b title="${approverName(t)}">${String(t.approver.why).startsWith('self') && t.approver.ids[0] === S.me.id ? 'You' : t.approver.names.length > 1 ? t.approver.names.map((n) => n.split(' ')[0]).join(' or ') : approverName(t)}</b></span></span>`);
@@ -498,7 +528,7 @@ function pageNav(f) {
 function viewer(t, r, { close = false } = {}) {
   const { chains, key, chain, link, file } = selected(t);
   if (file && isPdf(file) && pdfPages.get(file.id) && ui.page > pdfPages.get(file.id)) ui.page = 1;
-  const tabs = [...chains.map((c) => { const n = openPins(t, c.id).length; return html`<button type="button" class="tk-ftab" role="tab" aria-selected="${String(key === `c${c.id}`)}" data-act="tk-sel" data-v="c${c.id}">${I(isImg(c.latest) ? 'img' : 'clip', 16)}${c.label}${n ? html`<span class="tk-pn">${n}</span>` : ''}</button>`; }),
+  const tabs = [...chains.map((c) => { const n = openPins(t, c.id).length; return html`<button type="button" class="tk-ftab" role="tab" aria-selected="${String(key === `c${c.id}`)}" data-act="tk-sel" data-v="c${c.id}">${I(isImg(c.latest) ? 'img' : 'clip', 16)}${c.label}${n ? html`<span class="tk-pnm">${n}</span>` : ''}</button>`; }),
     ...t.links.map((l) => html`<button type="button" class="tk-ftab" role="tab" aria-selected="${String(key === `l${l.id}`)}" data-act="tk-sel" data-v="l${l.id}">${I(/github/.test(l.host) ? 'pr' : 'globe', 16)}${l.title || l.host}</button>`)];
   let body;
   if (!key) body = html`<p class="tk-empty">${first(t.assignee) || 'They'} sent this without files or links. Check the steps and the conversation.</p>`;
@@ -516,7 +546,7 @@ function viewer(t, r, { close = false } = {}) {
       ${pinnable(file) ? html`${isPdf(file) ? pageNav(file) : ''}${stage(t, file, r, { page: isPdf(file) ? ui.page : 1 })}
         <p class="tk-hint">${matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} the ${isPdf(file) ? 'page' : 'picture'} to leave a comment on that spot.</p>`
         : html`<div class="tk-linkcard">${thumb(t, file)}<span class="tk-t"><b>${file.name}</b><span>${kb(file.size)}</span></span><button type="button" class="tk-btn tk-sm" data-act="tk-file" data-id="${file.id}" data-name="${file.name}">${I('dl', 16)}Download</button></div>`}
-      ${earlier.length ? html`<div class="tk-earlier"><span class="tk-small tk-muted">Still open from earlier versions</span>${earlier.map((p) => html`<button type="button" class="tk-pinrow" data-act="tk-goto" data-id="${p.id}"><span class="tk-pn">${p.num}</span><span>V${verOf(t, p)} · ${p.body}</span></button>`)}</div>` : ''}`;
+      ${earlier.length ? html`<div class="tk-earlier"><span class="tk-small tk-muted">Still open from earlier versions</span>${earlier.map((p) => html`<button type="button" class="tk-pinrow" data-act="tk-goto" data-id="${p.id}"><span class="tk-pnm">${p.num}</span><span>V${verOf(t, p)} · ${p.body}</span></button>`)}</div>` : ''}`;
   }
   return html`<section class="tk-viewer" aria-label="Work to show" data-k="viewer">
     ${tabs.length || close ? html`<div class="tk-vhead">${tabs.length ? html`<div class="tk-ftabs" role="tablist" aria-label="Work to show">${tabs}</div>` : ''}${close ? html`<button type="button" class="tk-btn tk-sm" data-act="tk-close" style="margin-left:auto">Close</button>` : ''}</div>` : ''}
@@ -573,7 +603,7 @@ function changesView(t, r) {
   const n = open.length + pins.length + (note ? 1 : 0);
   void n; void by; void note;
   return html`${open.length || pins.length ? html`<section class="tk-card"><div class="tk-ch"><h2>What to change</h2><span class="tk-small tk-muted">Mark each one fixed as you go</span></div>
-    <ul class="tk-list">${pins.map((p) => html`<li class="tk-item" data-k="op${p.id}"><span class="tk-pn">${p.num}</span><span class="tk-t"><b>${M(p.body)}</b><span>${chainName(t, p.chain_id)} · V${verOf(t, p)} · ${first(p.user)}${p.replies.length ? ` · ${plural(p.replies.length, 'reply', 'replies')}` : ''}</span></span><button type="button" class="tk-btn tk-sm" data-act="tk-goto" data-id="${p.id}">Go to pin</button>${t.is_mine || r.manage ? html`<button type="button" class="tk-btn tk-sm tk-ok" data-act="tk-resolve" data-id="${p.id}" data-v="1">${I('check', 15, 2.6)}Mark fixed</button>` : ''}</li>`)}
+    <ul class="tk-list">${pins.map((p) => html`<li class="tk-item" data-k="op${p.id}"><span class="tk-pnm">${p.num}</span><span class="tk-t"><b>${M(p.body)}</b><span>${chainName(t, p.chain_id)} · V${verOf(t, p)} · ${first(p.user)}${p.replies.length ? ` · ${plural(p.replies.length, 'reply', 'replies')}` : ''}</span></span><button type="button" class="tk-btn tk-sm" data-act="tk-goto" data-id="${p.id}">Go to pin</button>${t.is_mine || r.manage ? html`<button type="button" class="tk-btn tk-sm tk-ok" data-act="tk-resolve" data-id="${p.id}" data-v="1">${I('check', 15, 2.6)}Mark fixed</button>` : ''}</li>`)}
       ${open.map((c) => html`<li class="tk-item" data-k="oc${c.id}"><span class="tk-tag">Checklist</span><span class="tk-t"><b>${M(c.title)}</b></span></li>`)}</ul></section>` : ''}
   ${brief(t, r)}`;
 }
@@ -682,7 +712,7 @@ function composer(t, r) {
   if (ui.replyPin && !rp) ui.replyPin = null;
   return html`<form class="tk-comp" data-tk-form="comment" aria-label="Write in the conversation">
     <div class="tk-cbox">
-      ${rp ? html`<div class="tk-replying"><span class="tk-pn">${rp.num}</span><span>Replying on pin ${rp.num} · ${chainName(t, rp.chain_id)} · team only</span><button type="button" class="tk-x-btn" data-act="tk-reply" data-id="0" aria-label="Stop replying on the pin">${I('x', 14)}</button></div>`
+      ${rp ? html`<div class="tk-replying"><span class="tk-pnm">${rp.num}</span><span>Replying on pin ${rp.num} · ${chainName(t, rp.chain_id)} · team only</span><button type="button" class="tk-x-btn" data-act="tk-reply" data-id="0" aria-label="Stop replying on the pin">${I('x', 14)}</button></div>`
         : ui.mode === 'update' ? html`<div class="tk-replying tk-upd"><span>Posting as a progress update</span><button type="button" class="tk-x-btn" data-act="tk-mode" data-v="comment" aria-label="Post as a normal comment">${I('x', 14)}</button></div>` : ''}
       <div class="tk-cin">
         <label for="tk-c" class="tk-sr">Write a comment</label>
@@ -733,6 +763,9 @@ actions['tk-stage'] = run(async (el) => {
   await patch(`/api/tasks/${t.id}`, { status: to });
   done(to === 'in_review' ? `Sent to ${first(t.approver.names[0]) || 'review'}` : to === 'done' ? 'Done' : to === 'in_progress' && t.status === 'todo' ? 'Started. Start the timer in the desktop app to track time on it.' : to === 'todo' ? 'Reopened' : null);
 });
+const setPeopleTo = async (ids, msg) => { const t = T(); await patch(`/api/tasks/${t.id}`, { assignee_ids: ids }); done(msg); };
+actions['tk-ppl-add'] = run(async (el) => { const id = Number(el.dataset.id), ids = peopleOf(T()).map((x) => x.id); await setPeopleTo([...ids, id], id === S.me.id ? 'You’re on it' : 'Added'); });
+actions['tk-ppl-rm'] = run(async (el) => { const id = Number(el.dataset.id); await setPeopleTo(peopleOf(T()).map((x) => x.id).filter((x) => x !== id), id === S.me.id ? 'You left it' : 'Taken off'); });
 actions['tk-pickup'] = run(async () => { await patch(`/api/tasks/${T().id}`, { assignee_id: S.me.id }); done('It’s yours'); });
 actions['tk-approve'] = run(async () => {
   const t = T(), open = t.checks.filter((c) => !c.checked), pins = openPins(t);

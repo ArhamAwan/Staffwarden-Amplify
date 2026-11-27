@@ -22,9 +22,22 @@ module.exports = (ctx) => {
 
   const nameOf = (id) => (id ? (db.prepare('SELECT name FROM users WHERE id = ?').get(id) || {}).name || null : null);
   const getTask = (id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(id));
+  // Everyone on a task, first-added first. tasks.assignee_id is the first of them (see db.js v41).
+  const peopleOn = (t) => (t && t.id ? db.prepare('SELECT user_id FROM task_assignees WHERE task_id = ? ORDER BY added_at, rowid').all(t.id).map((r) => r.user_id) : []);
+  const isOn = (t, uid) => !!uid && !!t && (t.assignee_id === uid || !!db.prepare('SELECT 1 FROM task_assignees WHERE task_id = ? AND user_id = ?').get(t.id, uid));
+  // Put exactly these people on a task, in this order; the first becomes assignee_id.
+  function setPeople(taskId, ids, by) {
+    const list = [...new Set(ids.map(Number).filter(Boolean))];
+    db.prepare('UPDATE tasks SET assignee_id = ? WHERE id = ?').run(list[0] ?? null, taskId);
+    db.prepare('DELETE FROM task_assignees WHERE task_id = ?').run(taskId);
+    const base = Date.now();
+    list.forEach((uid, i) => db.prepare('INSERT INTO task_assignees (task_id, user_id, added_by, added_at) VALUES (?,?,?,?)').run(taskId, uid, by, new Date(base + i).toISOString()));
+    return list;
+  }
+  Object.assign(ctx, { taskPeople: peopleOn, isOnTask: isOn });
   const event = (taskId, userId, kind, detail = null) => db.prepare('INSERT INTO task_events (task_id, at, user_id, kind, detail) VALUES (?,?,?,?,?)').run(taskId, nowIso(), userId, kind, detail);
   const notify = (t, { teamOnly = false } = {}) => {
-    emit('tasks', t.assignee_id || null); if (t.created_by && t.created_by !== t.assignee_id) emit('tasks', t.created_by);
+    emit('tasks', t.assignee_id || null); for (const uid of peopleOn(t)) if (uid !== t.assignee_id) emit('tasks', uid); if (t.created_by && t.created_by !== t.assignee_id) emit('tasks', t.created_by);
     const p = t.project_id ? getProject(t.project_id) : null;
     if (!p || !p.client_id || !ctx.emitPortal) return;
     // the client's board follows along, but only for tasks they see (and a task just hidden from them)
@@ -38,7 +51,7 @@ module.exports = (ctx) => {
   // assignee, their creator and the assignee's managers.
   function canSeeTask(user, t) {
     if (!t) return false;
-    if (t.assignee_id === user.id || t.created_by === user.id) return true;
+    if (t.assignee_id === user.id || t.created_by === user.id || isOn(t, user.id)) return true;
     if (t.project_id != null && projectVisible(user, getProject(t.project_id))) return true;
     if (!isManager(user)) return false;
     return t.assignee_id == null || canSee(user, t.assignee_id);
@@ -102,14 +115,14 @@ module.exports = (ctx) => {
   const reviewersOf = (t) => approversOf(t).ids;
   const approverLabel = (t) => { const a = approversOf(t); const n = a.ids.map(nameOf).filter(Boolean); return n.length ? n.join(' or ') : 'A manager'; };
   ctx.taskApprovers = approversOf; ctx.canApproveTask = canApprove; ctx.askedToApprove = askedToApprove;
-  const watchersOf = (t) => [t.assignee_id, t.created_by, ...db.prepare('SELECT DISTINCT user_id FROM task_comments WHERE task_id = ?').all(t.id).map((r) => r.user_id)];
+  const watchersOf = (t) => [t.assignee_id, ...peopleOn(t), t.created_by, ...db.prepare('SELECT DISTINCT user_id FROM task_comments WHERE task_id = ?').all(t.id).map((r) => r.user_id)];
   const tell = (to, kind, t, user, title, body = null) => N.notify(to, { kind, title, body, link: link(t), actor: user });
   function tellStatus(before, after, user, note) {
     const who = user.name, L = label(after);
     if (after.status === 'in_review') tell(reviewersOf(after), 'task_review', after, user, `${who} sent ${L} for review`, 'Approve it, or send it back with a note.');
-    else if (after.status === 'done' && before.status === 'in_review') tell(after.assignee_id, 'task_approved', after, user, `${who} approved ${L}`, after.review_rounds ? null : 'Approved first time.');
-    else if (before.status === 'in_review' && after.review_rounds > before.review_rounds) tell(after.assignee_id, 'task_sent_back', after, user, `${who} sent ${L} back`, note || 'See the comments for what to change.');
-    else if (after.assignee_id !== user.id) tell(after.assignee_id, 'task_status', after, user, `${who} moved ${L} to ${({ todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done' })[after.status]}`);
+    else if (after.status === 'done' && before.status === 'in_review') tell(peopleOn(after), 'task_approved', after, user, `${who} approved ${L}`, after.review_rounds ? null : 'Approved first time.');
+    else if (before.status === 'in_review' && after.review_rounds > before.review_rounds) tell(peopleOn(after), 'task_sent_back', after, user, `${who} sent ${L} back`, note || 'See the comments for what to change.');
+    else if (peopleOn(after).some((id) => id !== user.id)) tell(peopleOn(after).filter((id) => id !== user.id), 'task_status', after, user, `${who} moved ${L} to ${({ todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done' })[after.status]}`);
     else if (after.status === 'done' && after.created_by !== user.id) tell(after.created_by, 'task_status', after, user, `${who} finished ${L}`);
   }
   const tellProject = (pid, uid, user) => { const p = getProject(pid); if (p) N.notify(uid, { kind: 'project_added', title: `${user.name} added you to ${p.key} ${p.name}`, body: 'You can now see its tasks and track time on it.', link: `#/project?id=${p.id}`, actor: user }); };
@@ -122,7 +135,7 @@ module.exports = (ctx) => {
     const p = t.project_id ? getProject(t.project_id) : null;
     const ids = p
       ? [...db.prepare('SELECT user_id FROM project_members WHERE project_id = ?').all(p.id).map((r) => r.user_id), p.lead_id, p.deputy_id]
-      : [t.assignee_id, t.created_by, ...approversOf(t).ids];
+      : [t.assignee_id, ...peopleOn(t), t.created_by, ...approversOf(t).ids];
     const uniq = [...new Set(ids.filter(Boolean))];
     if (!uniq.length) return [];
     return db.prepare(`SELECT id, name, title FROM users WHERE active = 1 AND id IN (${uniq.map(() => '?').join(',')}) ORDER BY name`).all(...uniq)
@@ -167,6 +180,22 @@ module.exports = (ctx) => {
   ctx.loadTaskVisible = loadVisible;
 
   // Worked seconds on each task (time entries minus their pauses).
+  // Seconds each person tracked on one task.
+  function trackedByPerson(taskId) {
+    const entries = db.prepare('SELECT id, user_id, started_at, ended_at FROM time_entries WHERE task_id = ?').all(taskId);
+    const out = new Map();
+    if (!entries.length) return out;
+    const pauses = db.prepare(`SELECT entry_id, started_at, ended_at FROM pauses WHERE entry_id IN (${entries.map(() => '?').join(',')}) AND reason NOT IN ('away', 'idle')`).all(...entries.map((e) => e.id));
+    const now = clockNow();
+    for (const e of entries) {
+      const s0 = Date.parse(e.started_at), en = e.ended_at ? Date.parse(e.ended_at) : now;
+      let ms = Math.max(0, en - s0);
+      for (const p of pauses) if (p.entry_id === e.id) ms -= Math.max(0, Math.min(en, p.ended_at ? Date.parse(p.ended_at) : now) - Math.max(s0, Date.parse(p.started_at)));
+      out.set(e.user_id, (out.get(e.user_id) || 0) + Math.max(0, ms));
+    }
+    for (const [k, v] of out) out.set(k, Math.round(v / 1000));
+    return out;
+  }
   function trackedByTask(ids) {
     const out = new Map(ids.map((i) => [i, 0]));
     if (!ids.length) return out;
@@ -201,6 +230,12 @@ module.exports = (ctx) => {
     const steps = ids.length ? new Map(db.prepare(`SELECT task_id, COUNT(*) n, SUM(done_at IS NOT NULL) d FROM task_steps WHERE task_id IN (${ids.map(() => '?').join(',')}) GROUP BY task_id`).all(...ids).map((r) => [r.task_id, { total: r.n, done: r.d }])) : new Map();
     const projects = new Map(db.prepare('SELECT p.id, p.name, p.key, p.color, p.client_id, c.name AS client_name, c.settings AS client_settings FROM projects p LEFT JOIN clients c ON c.id = p.client_id').all().map((p) => [p.id, p]));
     const todays = new Map();
+    // everyone on each task, first-added first
+    const on = new Map();
+    if (ids.length) for (const r of db.prepare(`SELECT a.task_id, a.user_id, u.name FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id IN (${ids.map(() => '?').join(',')}) ORDER BY a.added_at, a.rowid`).all(...ids)) {
+      if (!on.has(r.task_id)) on.set(r.task_id, []);
+      on.get(r.task_id).push({ id: r.user_id, name: r.name });
+    }
     // for a client's project: whether the client sees this task (their setting, or the task's own choice)
     const clientSees = (t) => { const p = t.project_id && projects.get(t.project_id); if (!p || !p.client_id) return null; return ctx.portalTaskVisible(t, ctx.clientSettings({ settings: p.client_settings })); };
     return rows.map((t) => {
@@ -210,7 +245,7 @@ module.exports = (ctx) => {
         id: t.id, key: t.project_id && projects.get(t.project_id) && t.number ? `${projects.get(t.project_id).key}-${t.number}` : null, number: t.number || null,
         title: t.title, description: t.description || '', project_id: t.project_id, project: t.project_id ? (projects.get(t.project_id) || {}).name || null : null,
         project_color: t.project_id ? (projects.get(t.project_id) || {}).color || null : null,
-        assignee_id: t.assignee_id, assignee: nameOf(t.assignee_id), created_by: t.created_by, creator: nameOf(t.created_by),
+        assignee_id: t.assignee_id, assignee: nameOf(t.assignee_id), assignees: on.get(t.id) || (t.assignee_id ? [{ id: t.assignee_id, name: nameOf(t.assignee_id) }] : []), created_by: t.created_by, creator: nameOf(t.created_by),
         status: t.status, priority: t.priority, due_day: t.due_day, estimate_min: t.estimate_min, recurrence: t.recurrence, position: t.position,
         review_rounds: t.review_rounds, submitted_at: t.submitted_at, completed_at: t.completed_at, first_time: t.first_time == null ? null : !!t.first_time,
         created_at: t.created_at, updated_at: t.updated_at,
@@ -268,6 +303,21 @@ module.exports = (ctx) => {
         set.assignee_id = aid;
       }
     }
+    // several people at once: the whole list, first one first ([] leaves it open for anyone to pick up)
+    if ('assignee_ids' in body) {
+      need(Array.isArray(body.assignee_ids) && body.assignee_ids.length <= 20, 400, 'assignee_ids must be a list of up to 20 people');
+      const list = [...new Set(body.assignee_ids.map((x) => int(Number(x), 'assignee_ids', 1, 1e9)))];
+      if (!list.length) need(isManager(user) || pid != null, 403, 'Only managers can leave a personal task unassigned');
+      const before = existing ? peopleOn(existing) : [];
+      for (const aid of list) {
+        if (before.includes(aid)) continue;   // already on it
+        const a = db.prepare('SELECT id, active FROM users WHERE id = ?').get(aid);
+        need(a && a.active, 404, 'Person not found');
+        need(aid === user.id || (isManager(user) && canSee(user, aid)) || (lead && ctx.isProjectMember(pid, aid)),
+          403, lead ? 'Add this person to the project team first' : 'You can only give tasks to yourself. The project manager gives tasks to other people.');
+      }
+      set.assignee_ids = list;
+    }
     return set;
   }
 
@@ -290,6 +340,8 @@ module.exports = (ctx) => {
     const due = nextDue(t.due_day, t.recurrence);
     const id = Number(db.prepare(`INSERT INTO tasks (title, description, project_id, number, assignee_id, created_by, priority, due_day, estimate_min, recurrence, recurred_from, position, created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(t.title, t.description, t.project_id, t.project_id ? nextTaskNumber(t.project_id) : null, t.assignee_id, t.created_by, t.priority, due, t.estimate_min, t.recurrence, t.id, t.position, nowIso()).lastInsertRowid);
+    const people = peopleOn(t);
+    if (people.length > 1) setPeople(id, people, actorId);
     db.prepare('UPDATE tasks SET needs_review = ?, count_target = ?, count_done = ?, count_unit = ? WHERE id = ?').run(t.needs_review ?? null, t.count_target ?? null, t.count_target != null ? 0 : null, t.count_unit ?? null, id);
     for (const c of db.prepare('SELECT title, position FROM task_checks WHERE task_id = ? ORDER BY position, id').all(t.id)) db.prepare('INSERT INTO task_checks (task_id, title, position, created_by, created_at) VALUES (?,?,?,?,?)').run(id, c.title, c.position, actorId, nowIso());
     event(id, actorId, 'created', `Repeats ${t.recurrence}; next copy of #${t.id}`);
@@ -301,14 +353,14 @@ module.exports = (ctx) => {
     need(STATUSES.includes(to), 400, 'Unknown status');
     if (t.status === to) return t;
     const mgr = manages(user, t);
-    const mine = t.assignee_id === user.id || (t.assignee_id == null && t.created_by === user.id);
+    const mine = isOn(t, user.id) || (t.assignee_id == null && t.created_by === user.id);
     const approver = canApprove(user, t);
     need(mgr || mine || approver, 403, 'Not allowed');
     const now = nowIso();
     const sets = { status: to, updated_at: now };
     if (to === 'done') {
       // A person can close their own personal to-dos; assigned work goes through review (unless the owner turned review off).
-      const personal = t.created_by === user.id && (t.assignee_id === user.id || t.assignee_id == null) && t.project_id == null;
+      const personal = t.created_by === user.id && (t.assignee_id === user.id || t.assignee_id == null) && peopleOn(t).every((id) => id === user.id) && t.project_id == null;
       if (!approver) need(personal || !needsReview(t), 403, `Send it for review. ${approverLabel(t)} approves it.`);
       sets.completed_at = now;
       sets.first_time = t.review_rounds === 0 ? 1 : 0;
@@ -316,7 +368,7 @@ module.exports = (ctx) => {
       event(t.id, user.id, t.status === 'in_review' ? 'approved' : 'completed', t.review_rounds ? `After ${t.review_rounds} round${t.review_rounds === 1 ? '' : 's'} of changes` : 'First time');
     } else {
       if (t.status === 'done') { sets.completed_at = null; sets.first_time = null; sets.approved_by = null; event(t.id, user.id, 'reopened'); }
-      if (t.status === 'in_review' && t.assignee_id !== user.id) {          // the approver sends it back for changes
+      if (t.status === 'in_review' && !isOn(t, user.id)) {          // the approver sends it back for changes
         need(approver, 403, `Only ${approverLabel(t)} can send this back`);
         sets.review_rounds = t.review_rounds + 1;
         event(t.id, user.id, 'sent_back', note);
@@ -343,9 +395,9 @@ module.exports = (ctx) => {
   route('GET', '/api/tasks', ({ user, query }) => {
     const who = query.get('assignee') || (isManager(user) || query.get('review') === 'mine' ? 'all' : 'me');
     const where = [], args = [];
-    if (who === 'me') { where.push('(t.assignee_id = ? OR (t.assignee_id IS NULL AND t.created_by = ?))'); args.push(user.id, user.id); }
+    if (who === 'me') { where.push('(t.assignee_id = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?) OR (t.assignee_id IS NULL AND t.created_by = ?))'); args.push(user.id, user.id, user.id); }
     else if (who === 'unassigned') where.push('t.assignee_id IS NULL');
-    else if (who !== 'all') { const id = Number(who); need(id === user.id || (isManager(user) && canSee(user, id)), 403, 'Not allowed'); where.push('t.assignee_id = ?'); args.push(id); }
+    else if (who !== 'all') { const id = Number(who); need(id === user.id || (isManager(user) && canSee(user, id)), 403, 'Not allowed'); where.push('(t.assignee_id = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?))'); args.push(id, id); }
     const status = query.get('status');
     if (status) { const list = status.split(',').filter((s) => STATUSES.includes(s)); if (list.length) { where.push(`t.status IN (${list.map(() => '?').join(',')})`); args.push(...list); } }
     const project = query.get('project');
@@ -372,7 +424,7 @@ module.exports = (ctx) => {
 
   // Counts for badges, the desktop app and dashboards.
   route('GET', '/api/tasks/summary', ({ user }) => {
-    const mine = shape(db.prepare("SELECT * FROM tasks WHERE status != 'done' AND (assignee_id = ? OR (assignee_id IS NULL AND created_by = ?))").all(user.id, user.id));
+    const mine = shape(db.prepare("SELECT * FROM tasks WHERE status != 'done' AND (assignee_id = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_id = ?) OR (assignee_id IS NULL AND created_by = ?))").all(user.id, user.id, user.id));
     const out = {
       open: mine.length, overdue: mine.filter((t) => t.overdue).length, due_today: mine.filter((t) => t.due_today).length,
       in_review: mine.filter((t) => t.status === 'in_review').length,
@@ -402,13 +454,14 @@ module.exports = (ctx) => {
     const [one] = shape([t]);
     return {
       ...one,
-      can_manage: manages(user, t), is_mine: t.assignee_id === user.id,
+      can_manage: manages(user, t), is_mine: isOn(t, user.id),
       comments: db.prepare('SELECT c.id, c.user_id, COALESCE(u.name, cu.name) AS user, c.client_user_id, c.team_only, c.kind, c.body, c.created_at, c.file, c.file_name, c.file_type, c.file_size FROM task_comments c LEFT JOIN users u ON u.id = c.user_id LEFT JOIN client_users cu ON cu.id = c.client_user_id WHERE c.task_id = ? ORDER BY c.created_at, c.id').all(t.id)
         .map(({ file, file_name, file_type, file_size, ...c }) => ({ ...c, team_only: !!c.team_only, from_client: !!c.client_user_id, file: file ? { name: file_name, type: file_type, size: file_size, url: `/api/portal/comment-files/${c.id}` } : null })),
       steps_list: db.prepare('SELECT id, title, done_at FROM task_steps WHERE task_id = ? ORDER BY position, id').all(t.id).map((x) => ({ id: x.id, title: x.title, done: !!x.done_at })),
       milestones: t.project_id ? db.prepare('SELECT id, title, done_at FROM milestones WHERE project_id = ? ORDER BY position, id').all(t.project_id) : [],
       files: db.prepare('SELECT f.id, f.name, f.mime, f.size, f.created_at, f.user_id, u.name AS user, COALESCE(f.chain_id, f.id) AS chain_id, f.version, f.label, f.note, f.round FROM task_files f LEFT JOIN users u ON u.id = f.user_id WHERE f.task_id = ? ORDER BY f.id').all(t.id),
       pins: pinsOf(t.id), count: countOf(t), outcome: t.outcome || null,
+      people_time: (() => { const m = trackedByPerson(t.id); return [...m].map(([id, secs]) => ({ id, name: nameOf(id), secs })); })(),
       events: db.prepare('SELECT e.kind, e.at, e.detail, u.name AS user FROM task_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.task_id = ? ORDER BY e.at, e.id').all(t.id),
       sessions: db.prepare('SELECT COUNT(*) n FROM time_entries WHERE task_id = ?').get(t.id).n,
       approver: (() => { const a = approversOf(t); return { ids: a.ids, names: a.ids.map(nameOf).filter(Boolean), why: a.why }; })(),
@@ -427,6 +480,8 @@ module.exports = (ctx) => {
   function createTask(user, body, extra = {}) {
     const set = readFields(body, user);
     need(set.title, 400, 'title is required');
+    const many = set.assignee_ids; delete set.assignee_ids;
+    if (many) set.assignee_id = many[0] ?? null;
     if (!('assignee_id' in set)) set.assignee_id = user.id;
     const now = nowIso();
     const maxPos = db.prepare("SELECT COALESCE(MAX(position), 0) p FROM tasks WHERE status = 'todo'").get().p;
@@ -434,12 +489,14 @@ module.exports = (ctx) => {
       priority: set.priority || 'normal', due_day: set.due_day ?? null, estimate_min: set.estimate_min ?? null, recurrence: set.recurrence || 'none', position: set.position ?? maxPos + 1, created_at: now, updated_at: now, ...extra };
     const keys = Object.keys(cols);
     const id = Number(db.prepare(`INSERT INTO tasks (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => cols[k])).lastInsertRowid);
-    event(id, user.id, 'created', cols.assignee_id && cols.assignee_id !== user.id ? `Assigned to ${nameOf(cols.assignee_id)}` : null);
+    const people = many ? setPeople(id, many, user.id) : cols.assignee_id ? [cols.assignee_id] : [];
+    const others = people.filter((uid) => uid !== user.id);
+    event(id, user.id, 'created', others.length ? `Assigned to ${others.map(nameOf).join(', ')}` : null);
     // whoever gets a project task becomes a member of the project
-    if (cols.project_id && cols.assignee_id && ensureProjectMember(cols.project_id, cols.assignee_id)) { event(id, user.id, 'member', `${nameOf(cols.assignee_id)} added to the project`); tellProject(cols.project_id, cols.assignee_id, user); }
+    if (cols.project_id) for (const uid of people) if (ensureProjectMember(cols.project_id, uid)) { event(id, user.id, 'member', `${nameOf(uid)} added to the project`); tellProject(cols.project_id, uid, user); }
     const t = getTask(id);
     if (t.description) mention(t, user, 'description', null, t.description);
-    if (t.assignee_id !== user.id) tell(t.assignee_id, 'task_assigned', t, user, `${user.name} assigned you ${label(t)}`, t.due_day ? `Due ${T.human(t.due_day)}` : null);
+    if (others.length) tell(others, 'task_assigned', t, user, `${user.name} assigned you ${label(t)}${people.length > 1 ? ` with ${people.length - 1} other${people.length === 2 ? '' : 's'}` : ''}`, t.due_day ? `Due ${T.human(t.due_day)}` : null);
     notify(t);
     return shape([t])[0];
   }
@@ -456,22 +513,41 @@ module.exports = (ctx) => {
       const onlyPosition = fields.every((k) => k === 'position');
       // anyone in the project can pick up an open task by assigning it to themselves
       const pickUp = fields.length === 1 && fields[0] === 'assignee_id' && t.assignee_id == null && Number(body.assignee_id) === user.id && t.project_id != null;
-      need(mgr || own || pickUp || onlyPosition && (t.assignee_id === user.id), 403, 'Only a manager, the project manager or the person who created this task can change it');
-      const set = readFields(body, user, t);
+      // and anyone in it can join a task (add themselves) or leave one they are on
+      const was = peopleOn(t);
+      const joinLeave = fields.length === 1 && fields[0] === 'assignee_ids' && Array.isArray(body.assignee_ids) && t.project_id != null && (() => {
+        const next = body.assignee_ids.map(Number), same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+        return same(next, [...was, user.id].filter((v, i, a) => a.indexOf(v) === i)) || (was.includes(user.id) && same(next, was.filter((x) => x !== user.id)) && next.length > 0);
+      })();
+      need(mgr || own || pickUp || joinLeave || onlyPosition && isOn(t, user.id), 403, 'Only a manager, the project manager or the person who created this task can change it');
+      const set = readFields(joinLeave ? { assignee_ids: body.assignee_ids, project_id: t.project_id } : body, user, joinLeave ? { ...t } : t);
+      if (joinLeave) delete set.project_id;
+      const many = set.assignee_ids; delete set.assignee_ids;
+      if (many) set.assignee_id = many[0] ?? null;
       if ('project_id' in set && set.project_id !== t.project_id) set.number = set.project_id ? nextTaskNumber(set.project_id) : null;
       if (Object.keys(set).length) {
         set.updated_at = nowIso();
         const keys = Object.keys(set);
         db.prepare(`UPDATE tasks SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => set[k]), t.id);
-        if ('assignee_id' in set && set.assignee_id !== t.assignee_id) event(t.id, user.id, 'assigned', set.assignee_id ? `To ${nameOf(set.assignee_id)}` : 'Unassigned');
-        if ('assignee_id' in set && set.assignee_id !== t.assignee_id && ctx.planReassigned) ctx.planReassigned(t, t.assignee_id, user);
+        let added = [], removed = [];
+        if (many) {
+          setPeople(t.id, many, user.id);
+          added = many.filter((x) => !was.includes(x)); removed = was.filter((x) => !many.includes(x));
+          if (added.length || removed.length) event(t.id, user.id, 'assigned', [added.length ? `Added ${added.map(nameOf).join(', ')}` : null, removed.length ? `took off ${removed.map(nameOf).join(', ')}` : null].filter(Boolean).join('; ') || null);
+          if (ctx.planReassigned) for (const uid of removed) ctx.planReassigned(t, uid, user);
+        } else if ('assignee_id' in set && set.assignee_id !== t.assignee_id) {
+          event(t.id, user.id, 'assigned', set.assignee_id ? `To ${nameOf(set.assignee_id)}` : 'Unassigned');
+          if (ctx.planReassigned) ctx.planReassigned(t, t.assignee_id, user);
+          if (set.assignee_id) added = [set.assignee_id];
+        }
         // moved to another project: it leaves the days its old project planned
         if ('project_id' in set && set.project_id !== t.project_id && !('assignee_id' in set && set.assignee_id !== t.assignee_id) && ctx.planReassigned) ctx.planReassigned(t, t.assignee_id, user);
         if ('due_day' in set && set.due_day !== t.due_day) event(t.id, user.id, 'due', set.due_day || 'No deadline');
         const after = getTask(t.id);
-        if (after.project_id && after.assignee_id && ensureProjectMember(after.project_id, after.assignee_id)) { event(t.id, user.id, 'member', `${nameOf(after.assignee_id)} added to the project`); tellProject(after.project_id, after.assignee_id, user); }
-        if ('assignee_id' in set && set.assignee_id && set.assignee_id !== t.assignee_id) tell(set.assignee_id, 'task_assigned', after, user, `${user.name} assigned you ${label(after)}`, after.due_day ? `Due ${T.human(after.due_day)}` : null);
-        else if ('due_day' in set && set.due_day !== t.due_day) tell(after.assignee_id, 'task_due_changed', after, user, `${user.name} ${set.due_day ? `moved the deadline of ${label(after)} to ${T.human(set.due_day)}` : `removed the deadline of ${label(after)}`}`);
+        if (after.project_id) for (const uid of peopleOn(after)) if (ensureProjectMember(after.project_id, uid)) { event(t.id, user.id, 'member', `${nameOf(uid)} added to the project`); tellProject(after.project_id, uid, user); }
+        const newcomers = added.filter((x) => x !== user.id);
+        if (newcomers.length) tell(newcomers, 'task_assigned', after, user, `${user.name} assigned you ${label(after)}`, after.due_day ? `Due ${T.human(after.due_day)}` : null);
+        else if ('due_day' in set && set.due_day !== t.due_day) tell(peopleOn(after).filter((x) => x !== user.id), 'task_due_changed', after, user, `${user.name} ${set.due_day ? `moved the deadline of ${label(after)} to ${T.human(set.due_day)}` : `removed the deadline of ${label(after)}`}`);
         if ('description' in set && set.description) mention(after, user, 'description', null, set.description);
         const changed = keys.filter((k) => !['updated_at', 'position', 'assignee_id', 'due_day', 'number'].includes(k));
         if (changed.length) event(t.id, user.id, 'edited', changed.join(', '));
@@ -627,7 +703,7 @@ module.exports = (ctx) => {
   });
 
   // ---------- "Done when" checks: written with the task, ticked by the approver ----------
-  function canEditTask(user, t) { return manages(user, t) || t.created_by === user.id || t.assignee_id === user.id; }
+  function canEditTask(user, t) { return manages(user, t) || t.created_by === user.id || isOn(t, user.id); }
   const checksOf = (id) => db.prepare('SELECT c.id, c.title, c.checked_at, c.checked_by, u.name AS checked_by_name FROM task_checks c LEFT JOIN users u ON u.id = c.checked_by WHERE c.task_id = ? ORDER BY c.position, c.id').all(id)
     .map((c) => ({ id: c.id, title: c.title, checked: !!c.checked_at, checked_at: c.checked_at, checked_by: c.checked_by_name || null }));
   const checkOf = (t, cid) => { const c = db.prepare('SELECT * FROM task_checks WHERE id = ? AND task_id = ?').get(Number(cid), t.id); need(c, 404, 'That check is not on this task'); return c; };
@@ -737,7 +813,7 @@ module.exports = (ctx) => {
     const rid = Number(db.prepare('INSERT INTO task_pin_replies (pin_id, user_id, body, created_at) VALUES (?,?,?,?)').run(p.id, user.id, text, nowIso()).lastInsertRowid);
     const others = db.prepare('SELECT DISTINCT user_id FROM task_pin_replies WHERE pin_id = ?').all(p.id).map((r) => r.user_id);
     const told = mention(t, user, 'reply', rid, text, { link: pinLink(t, p.id), pinNum: p.num });
-    N.notify([p.user_id, t.assignee_id, ...others].filter((w) => !told.includes(w)), { kind: 'task_comment', title: `${user.name} replied on pin ${p.num} in ${label_(t)}`, body: text.slice(0, 200), link: pinLink(t, p.id), actor: user });
+    N.notify([p.user_id, ...peopleOn(t), ...others].filter((w) => !told.includes(w)), { kind: 'task_comment', title: `${user.name} replied on pin ${p.num} in ${label_(t)}`, body: text.slice(0, 200), link: pinLink(t, p.id), actor: user });
     notify(t, { teamOnly: true });
     return pinsOf(t.id).find((x) => x.id === p.id);
   });
@@ -752,7 +828,7 @@ module.exports = (ctx) => {
       mention(t, user, 'pin', p.id, text, { link: pinLink(t, p.id), pinNum: p.num });
     }
     if ('resolved' in body) {
-      need(p.user_id === user.id || t.assignee_id === user.id || canApprove(user, t) || manages(user, t), 403, 'Only the person who pinned it, the person doing the task or the approver can mark it fixed');
+      need(p.user_id === user.id || isOn(t, user.id) || canApprove(user, t) || manages(user, t), 403, 'Only the person who pinned it, the person doing the task or the approver can mark it fixed');
       db.prepare('UPDATE task_pins SET resolved_at = ?, resolved_by = ? WHERE id = ?').run(body.resolved ? nowIso() : null, body.resolved ? user.id : null, p.id);
       const f = db.prepare('SELECT * FROM task_files WHERE id = ?').get(p.file_id);
       event(t.id, user.id, body.resolved ? 'pin_resolved' : 'pin_reopened', `${f ? workName(f) : 'Work'}, pin ${p.num}`);

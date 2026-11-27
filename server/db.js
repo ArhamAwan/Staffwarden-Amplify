@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 40;
+const SCHEMA_VERSION = 41;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -83,6 +83,7 @@ function openDb(file = ':memory:') {
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
+  if (version === 40) return migrateV41(db);
   if (version === 39) return migrateV40(db);
   if (version === 38) return migrateV39(db);
   if (version === 37) return migrateV38(db);
@@ -1379,6 +1380,34 @@ function migrateV40(db) {
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, location_id INTEGER NOT NULL, at TEXT NOT NULL, expires_at TEXT NOT NULL)`);
     db.exec('CREATE INDEX IF NOT EXISTS idx_loc_passes_user ON loc_passes(user_id, expires_at)');
     addColumn(db, 'users', 'work_mode', "TEXT NOT NULL DEFAULT 'office'");
+    db.exec('PRAGMA user_version = 40');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV41(db);
+}
+
+// v41: several people on one task. task_assignees holds everyone on it; tasks.assignee_id stays as the
+// first of them (the one older screens and the desktop app show), and triggers keep the two in step when
+// older code sets assignee_id directly: setting it swaps that one person and leaves the others on the task.
+function migrateV41(db) {
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS task_assignees (
+      task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      added_by INTEGER, added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      PRIMARY KEY (task_id, user_id))`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_task_assignees_user ON task_assignees(user_id, task_id)');
+    db.exec('INSERT OR IGNORE INTO task_assignees (task_id, user_id, added_by, added_at) SELECT id, assignee_id, created_by, created_at FROM tasks WHERE assignee_id IS NOT NULL');
+    db.exec(`CREATE TRIGGER IF NOT EXISTS trg_task_assignee_ins AFTER INSERT ON tasks WHEN NEW.assignee_id IS NOT NULL BEGIN
+      INSERT OR IGNORE INTO task_assignees (task_id, user_id, added_by) VALUES (NEW.id, NEW.assignee_id, NEW.created_by); END`);
+    db.exec(`CREATE TRIGGER IF NOT EXISTS trg_task_assignee_upd AFTER UPDATE OF assignee_id ON tasks
+      WHEN COALESCE(OLD.assignee_id, 0) != COALESCE(NEW.assignee_id, 0) BEGIN
+      DELETE FROM task_assignees WHERE task_id = NEW.id AND user_id = OLD.assignee_id;
+      INSERT OR IGNORE INTO task_assignees (task_id, user_id) SELECT NEW.id, NEW.assignee_id WHERE NEW.assignee_id IS NOT NULL; END`);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {
