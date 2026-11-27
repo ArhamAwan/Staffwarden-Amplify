@@ -666,6 +666,6 @@ function close(done = false) {
   removeEventListener('resize', placePop);
   live = null;
   scrim.classList.add('out');
-  setTimeout(() => scrim.remove(), 160);
+  setTimeout(() => { scrim.remove(); if (S.resumeLive) S.resumeLive(); }, 160);
   if (!done && opener && opener.focus && document.contains(opener)) opener.focus();
 }

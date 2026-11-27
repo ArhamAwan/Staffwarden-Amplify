@@ -477,7 +477,12 @@ async function run({ navigated = false, manual = false } = {}) {
     }
   }
 }
+// While the New task window is open the page under it waits: live updates from people's timers would
+// otherwise rebuild the whole page behind the window every few seconds and make its lists stutter.
+let heldForWindow = false;
+S.resumeLive = () => { if (heldForWindow) { heldForWindow = false; schedule(); } };
 function schedule() {
+  if (document.querySelector('#overlay .ntk-scrim:not(.out)')) { heldForWindow = true; return; }
   if (wake) return;
   if (document.hidden) { hiddenStale = true; return; }
   const wait = Math.max(150, 1500 - (Date.now() - lastStart));

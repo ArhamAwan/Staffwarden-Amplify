@@ -223,3 +223,9 @@
 .ntk-avs { display: inline-flex; }
 .ntk-avs .ntk-av + .ntk-av { margin-left: -3px; box-shadow: 0 0 0 1.5px var(--nk-bg, #161A23); }
 .ntk-ph .ntk-phr { float: right; font-weight: 500; opacity: .8; }
+
+/* lists under the chips respond at once: rows light up without a fade, and the list opens quickly */
+.ntk-pop .ntk-row, .ntk-pop .ntk-pill, .ntk-pop .ntk-day { transition: none; }
+.ntk-pop .ntk-row:active { transform: none; }
+.ntk-pop { animation-duration: 120ms; }
+.ntk-pop.out { animation-duration: 90ms; }
