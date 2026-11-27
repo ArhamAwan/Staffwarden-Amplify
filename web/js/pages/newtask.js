@@ -97,11 +97,11 @@ export async function openNewTask({ projectId = null } = {}) {
   };
   build(st);
   // fresh numbers for the lists, without holding the window up
-  if (Date.now() - cache.at > 5000) fetchData().then((fresh) => {
+  // (an open list is left as it is; the new numbers show the next time it opens)
+  if (Date.now() - cache.at > 60000) fetchData().then((fresh) => {
     if (!live || live.st !== st) return;
     st.projects = fresh.projects; st.now = fresh.now; st.load = fresh.load;
-    renderTop(); renderChips(); renderClient();
-    if (st.open) refreshPop();
+    if (!st.open) { renderTop(); renderChips(); renderClient(); }
   }).catch(() => {});
 }
 
@@ -314,15 +314,45 @@ function renderChips() {
   void who;
   const dueTxt = e.due ? `Due ${dueWord(st, e.due)}` : 'Due date';
   const repTxt = st.rep !== 'none' ? `Repeats ${REP.find((r) => r[0] === st.rep)[1].toLowerCase()}` : '';
-  root.querySelector('.ntk-chips').innerHTML = [
+  patchChips(root.querySelector('.ntk-chips'), [
     chip('status', `${statusIcon(st.status)}${STAT[st.status]}`, { set: true, label: `Status: ${STAT[st.status]}` }),
     chip('who', `${av}${esc(whoLabel)}`, { set: e.who != null, label: `Who does it: ${[e.who, ...extra].filter((x) => x != null).map(nameFor).join(', ') || whoLabel}` }),
     chip('due', `${svg('cal')}${esc(dueTxt)}`, { set: !!e.due, label: e.due ? `Due ${dayShort(e.due)}` : 'Due date' }).replace('class="ntk-chip', `class="ntk-chip${e.due && e.due <= st.today ? ' soon' : ''}`),
     chip('pri', `${flag(e.pri)}${PRI[e.pri].label}`, { set: e.pri !== 'normal', label: `Priority: ${PRI[e.pri].label}` }),
     chip('est', `${svg('clock')}${st.est == null ? 'Estimate' : EST.find((x) => x[0] === st.est)[1]}`, { set: st.est != null, label: st.est == null ? 'Estimate' : `Estimate: ${EST.find((x) => x[0] === st.est)[1]}` }),
     repTxt ? chip('due2', `${svg('repeat')}${repTxt}`, { set: true }) : '',
-  ].join('');
+  ].join(''));
   if (st.open && st.open !== 'project' && st.open !== 'menu') placePop();
+}
+
+// Chips are updated in place, not rebuilt: the one you pressed keeps its focus and hover, and a chip
+// whose value just changed gives a small pulse so you see what took.
+function patchChips(box, htmlStr) {
+  const t = document.createElement('template');
+  t.innerHTML = htmlStr;
+  const next = [...t.content.children];
+  const old = new Map([...box.children].map((b) => [b.dataset.k, b]));
+  let prev = null;
+  for (const n of next) {
+    const k = n.dataset.k, cur = old.get(k);
+    if (cur) {
+      old.delete(k);
+      const changed = cur.innerHTML !== n.innerHTML;
+      if (changed) cur.innerHTML = n.innerHTML;
+      for (const a of n.attributes) if (a.name !== 'class' && cur.getAttribute(a.name) !== a.value) cur.setAttribute(a.name, a.value);
+      const keep = cur.classList.contains('ntk-chg') && !changed;
+      cur.className = n.className + (keep ? ' ntk-chg' : '');
+      if (changed && box.dataset.ready) { cur.classList.remove('ntk-chg'); void cur.offsetWidth; cur.classList.add('ntk-chg'); }
+      if ((prev ? prev.nextElementSibling : box.firstElementChild) !== cur) box.insertBefore(cur, prev ? prev.nextElementSibling : box.firstElementChild);
+      prev = cur;
+    } else {
+      if (box.dataset.ready) n.classList.add('ntk-new');
+      box.insertBefore(n, prev ? prev.nextElementSibling : box.firstElementChild);
+      prev = n;
+    }
+  }
+  for (const b of old.values()) b.remove();
+  box.dataset.ready = '1';
 }
 
 function renderClient() {
@@ -450,6 +480,7 @@ function refreshPop() {
   const pos = keepQ ? active.selectionStart : null;
   const scroll = live.pop.querySelector('.ntk-scroll');
   const top = scroll ? scroll.scrollTop : 0;
+  live.pop.classList.add('ntk-quiet');   // rows don't replay their entrance on a redraw
   live.pop.innerHTML = popHtml(st.open);
   const sc = live.pop.querySelector('.ntk-scroll'); if (sc) sc.scrollTop = top;
   if (keepQ) { const el = live.pop.querySelector(`.${keepQ.split(' ')[0]}`); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(pos, pos); } catch { /* fine */ } } }
@@ -542,7 +573,16 @@ function onClick(e) {
     list = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     if (!list.length && st.pid == null && !isMgr()) list = [S.me.id];
     st.who = list[0] ?? null; st.more = list.slice(1); st.whoTouched = true;
-    renderParse(); renderChips(); refreshPop(); return;
+    renderParse(); renderChips();
+    // tick the rows in place, so the list doesn't redraw under the pointer
+    if (live.pop) for (const row of live.pop.querySelectorAll('.ntk-person[data-who]')) {
+      if (row.dataset.who === '') { row.classList.toggle('sel', !list.length); continue; }
+      const on = list.includes(Number(row.dataset.who));
+      if (row.classList.contains('sel') === on) continue;
+      row.classList.toggle('sel', on); row.setAttribute('aria-pressed', String(on));
+      const tk = row.querySelector('.ntk-tick'); if (tk) tk.innerHTML = on ? svg('check', 13) : '';
+    }
+    return;
   }
   if (t.dataset.month) { const [y, m] = st.month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + Number(t.dataset.month), 1)); st.month = d.toISOString().slice(0, 7); refreshPop(); return; }
   if (t.dataset.day !== undefined) {

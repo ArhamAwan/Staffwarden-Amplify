@@ -224,8 +224,33 @@
 .ntk-avs .ntk-av + .ntk-av { margin-left: -3px; box-shadow: 0 0 0 1.5px var(--nk-bg, #161A23); }
 .ntk-ph .ntk-phr { float: right; font-weight: 500; opacity: .8; }
 
-/* lists under the chips respond at once: rows light up without a fade, and the list opens quickly */
-.ntk-pop .ntk-row, .ntk-pop .ntk-pill, .ntk-pop .ntk-day { transition: none; }
-.ntk-pop .ntk-row:active { transform: none; }
-.ntk-pop { animation-duration: 120ms; }
-.ntk-pop.out { animation-duration: 90ms; }
+/* motion in the New task window: quick, and only opacity and transform, so it stays smooth */
+.ntk-pop { animation-duration: 140ms; }
+.ntk-pop.out { animation-duration: 100ms; }
+.ntk-pop .ntk-row, .ntk-pop .ntk-pill { transition: background-color 90ms ease-out, color 90ms ease-out; }
+.ntk-pop .ntk-row:active { transform: scale(.985); transition-duration: 60ms; }
+/* the rows of a list arrive one after another */
+.ntk-pop .ntk-scroll > .ntk-row, .ntk-pop > .ntk-row, .ntk-pop .ntk-pre > .ntk-row { animation: nkRow 180ms var(--nk-ease) both; }
+.ntk-pop .ntk-row:nth-child(2) { animation-delay: 15ms; } .ntk-pop .ntk-row:nth-child(3) { animation-delay: 30ms; }
+.ntk-pop .ntk-row:nth-child(4) { animation-delay: 45ms; } .ntk-pop .ntk-row:nth-child(5) { animation-delay: 60ms; }
+.ntk-pop .ntk-row:nth-child(n+6) { animation-delay: 75ms; }
+@keyframes nkRow { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+/* a ticked person: the box fills and the tick pops in */
+.ntk-person .ntk-tick { transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+.ntk-person.sel .ntk-tick svg { animation: nkTick 200ms var(--nk-ease) both; }
+@keyframes nkTick { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.ntk-person .ntk-av { transition: transform 160ms var(--nk-ease); }
+.ntk-person.sel .ntk-av { transform: scale(1.04); }
+/* a chip whose value changed gives a small pulse; a new chip (Repeats) slides in */
+.ntk-chip.ntk-chg { animation: nkChg 260ms var(--nk-ease); }
+@keyframes nkChg { 0% { transform: scale(1); } 40% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.ntk-chip.ntk-new { animation: nkIn 200ms var(--nk-ease) both; }
+.ntk-chip .ntk-avs .ntk-av { animation: nkTick 180ms var(--nk-ease) both; }
+.ntk-chip .ntk-chev, .ntk-proj .ntk-chev { transition: transform 200ms var(--nk-ease); }
+.ntk-chip.open .ntk-chev, .ntk-proj.open .ntk-chev { transform: rotate(180deg); }
+/* the calendar slides when you change month */
+.ntk-cal { animation: nkIn 160ms var(--nk-ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .ntk-pop .ntk-row, .ntk-person.sel .ntk-tick svg, .ntk-chip.ntk-chg, .ntk-chip.ntk-new, .ntk-chip .ntk-avs .ntk-av, .ntk-cal { animation: none !important; }
+}
+.ntk-pop.ntk-quiet .ntk-row { animation: none; }
