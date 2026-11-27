@@ -169,7 +169,7 @@ function page(t, projects) {
 
 function head(t, r) {
   return html`<header class="tk-header">
-    <div class="tk-crumbs"><a href="#/tasks">${I('back', 16)}Tasks</a>${t.key ? html`<b>${t.key}</b>` : ''}${t.project ? html`<span aria-hidden="true">·</span><a href="#/project?id=${t.project_id}">${t.project}</a>` : ''}</div>
+    ${crumbs(t)}
     <div class="tk-head">
       ${r.change ? html`<textarea class="tk-title" data-tf="title" rows="1" maxlength="200" aria-label="Task title">${t.title}</textarea>` : html`<h1>${t.title}</h1>`}
       ${moreMenu(t, r)}
@@ -265,7 +265,7 @@ function peopleChip(t, r) {
   const secs = new Map((t.people_time || []).map((x) => [x.id, x.secs]));
   const others = (t.people_time || []).filter((x) => !ps.some((p) => p.id === x.id) && x.secs >= 60);
   const rest = pick ? candidates(t).filter((x) => !ps.some((p) => p.id === x.id)) : [];
-  return html`<details class="hr-more tk-ppl" data-k="tk-ppl"><summary class="tk-chip" aria-label="People on it: ${ps.map(nm).join(', ') || 'nobody yet'}">${faces}<span class="tk-l"><small>${ps.length > 1 ? 'People on it' : 'Doing it'}</small><b title="${ps.map((x) => x.name).join(', ')}">${label}</b></span></summary>
+  return html`<details class="hr-more tk-ppl" data-k="tk-ppl"><summary class="tk-chip" aria-label="People on it: ${ps.map(nm).join(', ') || 'nobody yet'}">${faces}<span class="tk-l"><small>${ps.length > 1 ? 'People on it' : 'Doing it'}</small><b title="${ps.map((x) => x.name).join(', ')}">${label}</b></span><span class="tk-pchev">${I('chev', 16, 2)}</span></summary>
     <div class="hr-menu tk-pmenu" role="dialog" aria-label="People on it">
       <div class="tk-ph"><b>People on it</b><small>${ps.length > 1 ? 'Each tracks their own time. Any of them can send it for review.' : ps.length ? 'Add someone to share the work.' : 'Anyone in the project can pick it up.'}</small></div>
       ${ps.map((x) => html`<div class="tk-prow">${av(x.id, x.name, false)}<span class="tk-pnm"><b>${nm(x)}</b><small>${secs.get(x.id) >= 60 ? `${dur(secs.get(x.id))} on it` : 'No time on it yet'}</small></span>${(pick && ps.length > 1) || (pick && t.project_id != null) || (leave && x.id === me) ? html`<button type="button" class="tk-prm" data-act="tk-ppl-rm" data-id="${x.id}" aria-label="${x.id === me ? 'Leave this task' : `Take ${x.name} off this task`}" title="${x.id === me ? 'Leave' : 'Take off'}">${I('x', 14, 2.2)}</button>` : ''}</div>`)}
@@ -273,6 +273,22 @@ function peopleChip(t, r) {
       ${rest.length ? html`<div class="tk-ph tk-ph2"><b>Add someone</b></div><div class="tk-padd">${rest.map((x) => html`<button type="button" class="tk-prow tk-pbtn" data-act="tk-ppl-add" data-id="${x.id}">${av(x.id, x.name, false)}<span class="tk-pnm"><b>${x.id === me ? 'Me' : x.name}</b>${x.joins ? html`<small>Joins the project</small>` : ''}</span>${I('plus', 14, 2.2)}</button>`)}</div>` : ''}
       ${join ? html`<div class="tk-pjoin"><button type="button" class="btn sm primary" data-act="tk-ppl-add" data-id="${me}">Join this task</button></div>` : ''}
     </div></details>`;
+}
+
+// Back goes where you came from: the project's board, the Tasks page or wherever you opened the task.
+// Opened straight from a link, a task in a project goes back to its project.
+let cameFrom = null;
+window.addEventListener('hashchange', (e) => {
+  const to = (new URL(e.newURL).hash || ''), was = (new URL(e.oldURL).hash || '');
+  if (/^#\/task\?/.test(to) && !/^#\/task\?/.test(was)) cameFrom = was || null;
+});
+function crumbs(t) {
+  const from = cameFrom || '';
+  const fromProject = /^#\/project\?/.test(from) && new URLSearchParams(from.split('?')[1] || '').get('id') === String(t.project_id);
+  const fromTasks = /^#\/tasks(\?|$)/.test(from);
+  const back = fromProject ? [from, t.project] : fromTasks ? [from, 'Tasks'] : t.project_id != null && !from ? [`#/project?id=${t.project_id}`, t.project] : from && !/^#\/project\?/.test(from) ? [from, 'Back'] : t.project_id != null ? [`#/project?id=${t.project_id}`, t.project] : ['#/tasks', 'Tasks'];
+  const toProject = back[0].startsWith('#/project?');
+  return html`<div class="tk-crumbs"><a href="${back[0]}">${I('back', 16)}${back[1]}</a>${t.key ? html`<b>${t.key}</b>` : ''}${t.project && !toProject ? html`<span aria-hidden="true">·</span><a href="#/project?id=${t.project_id}">${t.project}</a>` : ''}</div>`;
 }
 
 function chips(t, r) {
