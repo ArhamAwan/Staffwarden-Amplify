@@ -391,7 +391,7 @@ const TEAM_SECS = [
   { k: 'shots', t: 'Latest screenshots', s: 'The newest few', col: 'side' },
   { k: 'week', t: 'Last 7 days', s: 'Hours worked each day', col: 'side' },
 ];
-const custBtn = (pg = 'team') => html`<button type="button" class="btn dz-open" data-act="dz-open" data-pg="${pg}" aria-haspopup="dialog">${icon('sliders')}Customize${layoutOf(pg, pg === 'team' ? TEAM_SECS : meSecs()).changed ? html`<i class="dz-dot" aria-label="(changed)"></i>` : ''}</button>`;
+const custBtn = (pg = 'team') => html`<button type="button" class="btn icon dz-open" data-act="dz-open" data-pg="${pg}" aria-haspopup="dialog" aria-label="Customize this page" title="Customize this page">${icon('sliders')}${layoutOf(pg, pg === 'team' ? TEAM_SECS : meSecs()).changed ? html`<i class="dz-dot" aria-label="(changed)"></i>` : ''}</button>`;
 actions['dz-open'] = (el) => {
   const pg = el.dataset.pg;
   if (pg === 'team') openCustomize('team', TEAM_SECS, () => redraw(), el);

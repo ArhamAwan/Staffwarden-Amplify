@@ -330,3 +330,6 @@
 .dz > footer small { flex: 1; font-size: 12.5px; color: var(--nk-ink2); }
 @media (max-width: 720px) { .sh-mrow.two { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .dz-scrim.in, .dz-scrim.in .dz, .dz-scrim.out, .dz-scrim.out .dz, .dz-sw, .dz-sw::after { animation: none; transition: none; } }
+/* the dashboard's header tools stay on the right, also when they wrap under the title */
+.sh-page-h > .tools { margin-left: auto; justify-content: flex-end; }
+.btn.icon.dz-open { width: 40px; padding: 0; justify-content: center; }
