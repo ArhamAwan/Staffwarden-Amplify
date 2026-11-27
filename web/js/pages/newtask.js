@@ -52,33 +52,57 @@ const hm = (secs) => (secs >= 60 ? dur(secs) : '');
 
 let live = null; // the open window, if any
 
-export async function openNewTask({ projectId = null } = {}) {
-  if (live) { live.root.querySelector('.ntk-title').focus(); return; }
-  const [projects, team, open] = await Promise.all([
+// What the window needs (projects, who is working, everyone's open tasks) is fetched ahead of time and
+// kept, so New task opens at once; each opening then refreshes it quietly and the lists update in place.
+const cache = { at: 0, data: null, pending: null };
+function fetchData() {
+  if (cache.pending) return cache.pending;
+  cache.pending = Promise.all([
     get('/api/projects'),
     get('/api/team/now').catch(() => null),
     get('/api/tasks?status=todo,in_progress,in_review').catch(() => []),
     isMgr() ? loadPeople() : null,
-  ]);
+  ]).then(([projects, team, open]) => {
+    const now = new Map(((team && team.members) || []).map((m) => [m.user_id, m]));
+    // how many tasks each person has open, and on which days they're due (everyone on a shared task)
+    const load = new Map();
+    for (const t of open || []) {
+      const ids = (t.assignees && t.assignees.length ? t.assignees.map((a) => a.id) : [t.assignee_id]).filter((x) => x != null);
+      for (const id of ids) {
+        const l = load.get(id) || { open: 0, due: {} };
+        l.open++;
+        if (t.due_day) l.due[t.due_day] = (l.due[t.due_day] || 0) + 1;
+        load.set(id, l);
+      }
+    }
+    cache.data = { projects: projects.filter((p) => !p.archived), now, load };
+    cache.at = Date.now();
+    return cache.data;
+  }).finally(() => { cache.pending = null; });
+  return cache.pending;
+}
+// called once the app has loaded, and after a task is made, so the next opening is instant
+export function warmNewTask() { if (!cache.data || Date.now() - cache.at > 60000) fetchData().catch(() => {}); }
+
+export async function openNewTask({ projectId = null } = {}) {
+  if (live) { live.root.querySelector('.ntk-title').focus(); return; }
+  const d = cache.data || await fetchData();
   const today = todayIn((S.me.tz_offset_min ?? S.settings.tz_offset_min) - (S.me.day_start_min || 0));
-  const now = new Map(((team && team.members) || []).map((m) => [m.user_id, m]));
-  // how many tasks each person has open, and on which days they're due
-  const load = new Map();
-  for (const t of open || []) {
-    if (t.assignee_id == null) continue;
-    const l = load.get(t.assignee_id) || { open: 0, due: {} };
-    l.open++;
-    if (t.due_day) l.due[t.due_day] = (l.due[t.due_day] || 0) + 1;
-    load.set(t.assignee_id, l);
-  }
-  const usable = projects.filter((p) => !p.archived);
+  const usable = d.projects;
   const st = {
-    projects: usable, today, now, load,
+    projects: usable, today, now: d.now, load: d.load,
     pid: projectId != null && usable.some((p) => p.id === Number(projectId)) ? Number(projectId) : null,
     who: S.me.id, more: [], whoTouched: false, due: null, start: null, rep: 'none', pri: 'normal', status: 'todo', est: null, client: null,
     steps: [], keep: false, parsed: {}, open: null, month: today.slice(0, 7), dateText: null, query: '', menu: false, busy: false,
   };
   build(st);
+  // fresh numbers for the lists, without holding the window up
+  if (Date.now() - cache.at > 5000) fetchData().then((fresh) => {
+    if (!live || live.st !== st) return;
+    st.projects = fresh.projects; st.now = fresh.now; st.load = fresh.load;
+    renderTop(); renderChips(); renderClient();
+    if (st.open) refreshPop();
+  }).catch(() => {});
 }
 
 // ---------------- people ----------------
@@ -226,7 +250,8 @@ function build(st) {
   document.addEventListener('mousedown', onOutside, true);
   addEventListener('resize', placePop);
   renderAll();
-  requestAnimationFrame(() => title.focus());
+  // the window slides in once it has been laid out, so the first frame never eats the animation
+  requestAnimationFrame(() => { scrim.classList.add('in'); title.focus(); });
 }
 
 function reparse() {
@@ -617,6 +642,7 @@ async function create(openAfter) {
     if (st.status !== 'todo') { try { await patch(`/api/tasks/${t.id}`, { status: st.status }); } catch (x) { toast(`Created, but it stayed in To do: ${errMsg(x)}`, true); } }
     toast(`${t.key ? `${t.key} created` : 'Task created'}${(t.assignees || []).length > 1 ? ` and given to ${t.assignees.map((a) => (a.id === S.me.id ? 'you' : a.name.split(' ')[0])).join(', ')}` : t.assignee_id && t.assignee_id !== S.me.id ? ` and given to ${t.assignee}` : ''}`);
     if (S.refresh) S.refresh();
+    cache.at = 0; warmNewTask();
     if (openAfter) { close(true); const m = await import('./tasks.js'); m.openTask(t.id).catch(() => { location.hash = `#/tasks?task=${t.id}`; }); return; }
     if (root.querySelector('.ntk-again').checked) {
       // ready for the next one: same project and person, everything else fresh

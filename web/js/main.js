@@ -1,3 +1,4 @@
+import { warmNewTask } from './pages/newtask.js';
 import { get, post, getToken, setToken, setUnauthorizedHandler, setNewBuildHandler, startLive, clearImages, setViewAs } from './api.js';
 import { registerSW } from './push.js';
 import { requireNotifications, resetGate } from './notifygate.js';
@@ -670,7 +671,12 @@ async function boot() {
   if (S.me.kind === 'client') { const m = await import('./portal/app.js'); m.startPortal(app); return; }
   registerSW();
   start();
+  // New task opens at once: what it needs is fetched in a quiet moment after the app loads, and again
+  // when the pointer reaches a New task button if it has gone stale
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500));
+  setTimeout(() => idle(() => warmNewTask()), 2500);
 }
+document.addEventListener('pointerover', (e) => { if (e.target.closest && e.target.closest('[data-act="task-new"]')) warmNewTask(); }, { passive: true });
 
 // ---------------- what goes wrong in this browser reaches the developer's Error reports (the message and
 // where in the code; never what is on the screen or typed). Each problem once per page load, at most 20.

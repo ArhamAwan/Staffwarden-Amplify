@@ -15,11 +15,13 @@
 .ntk-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .ntk-scrim { position: fixed; inset: 0; z-index: 60; background: var(--nk-scrim); display: flex; align-items: flex-start; justify-content: center;
-  padding: 7vh 16px 24px; overflow-y: auto; animation: fade .12s ease-out; }
-.ntk-scrim.out { animation: nkFadeOut 160ms ease-in forwards; }
+  padding: 7vh 16px 24px; overflow-y: auto; opacity: 0; }
+.ntk-scrim.in { opacity: 1; animation: nkFade 140ms ease-out both; }
+.ntk-scrim.out { animation: nkFadeOut 140ms ease-in forwards; pointer-events: none; }
 .ntk { position: relative; width: 100%; max-width: 760px; background: var(--nk-surface); border: 1px solid var(--nk-line); border-radius: 12px;
-  box-shadow: var(--nk-shadow); color: var(--nk-ink); font-family: var(--sans); font-size: 14px; animation: pop .16s ease-out; }
-.ntk-scrim.out .ntk { animation: nkWinOut 160ms ease-in forwards; }
+  box-shadow: var(--nk-shadow); color: var(--nk-ink); font-family: var(--sans); font-size: 14px; }
+.ntk-scrim.in .ntk { animation: nkWin 200ms var(--nk-ease) both; will-change: transform, opacity; }
+.ntk-scrim.out .ntk { animation: nkWinOut 140ms ease-in forwards; }
 
 .ntk button { font: inherit; color: inherit; cursor: pointer; }
 .ntk button:focus-visible, .ntk-pop button:focus-visible { outline: 2px solid #8B76F2; outline-offset: 2px; }
