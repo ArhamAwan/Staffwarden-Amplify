@@ -86,6 +86,22 @@ module.exports = (ctx) => {
   });
 
   route('GET', '/api/me', ({ user }) => (user.kind === 'client' ? ctx.publicClient(user) : publicUser(user)), { client: true });
+  // a person arranges their own dashboard: which sections show and in what order (nobody else's changes)
+  route('PUT', '/api/me/dash-layout', ({ user, body }) => {
+    const page = String((body && body.page) || '');
+    need(['team', 'me'].includes(page), 400, 'page must be team or me');
+    const raw = body.sections;
+    need(Array.isArray(raw) && raw.length <= 20, 400, 'sections must be a list');
+    const seen = new Set(), sections = [];
+    for (const it of raw) {
+      need(Array.isArray(it) && typeof it[0] === 'string' && /^[a-z]{1,20}$/.test(it[0]), 400, 'each section is [name, shown]');
+      if (seen.has(it[0])) continue; seen.add(it[0]); sections.push([it[0], it[1] !== false]);
+    }
+    let all = {}; try { all = user.dash_layout ? JSON.parse(user.dash_layout) : {}; } catch { all = {}; }
+    if (sections.length) all[page] = sections; else delete all[page];
+    db.prepare('UPDATE users SET dash_layout = ? WHERE id = ?').run(JSON.stringify(all), user.id);
+    return { dash_layout: all };
+  });
   // installers for the desktop app (public, so the sign-in page can offer them)
   route('GET', '/api/downloads', () => ctx.listDownloads());
   route('GET', '/api/app/latest', ({ query }) => ctx.latestApp(query.get('platform'), query.get('arch')));

@@ -319,6 +319,8 @@ function createApp(opts = {}) {
       brand: ctx.companyPublic ? ctx.companyPublic().brand_now : null,
       // the company's Staffwarden account: trial, paused, payment trouble (the owner sees billing; others only a pause)
       account: opts.tenant && opts.tenant.publicInfo ? opts.tenant.publicInfo(u) : null,
+      // how they arranged their dashboard: { page: [[section, shown], ...] }
+      dash_layout: (() => { try { return u.dash_layout ? JSON.parse(u.dash_layout) : {}; } catch { return {}; } })(),
     };
   };
 

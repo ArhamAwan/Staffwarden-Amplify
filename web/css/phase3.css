@@ -284,3 +284,49 @@
 .tk-pnote { margin: 6px 10px 2px; font-size: 12px; color: var(--p3-faint); }
 .tk-pjoin { margin: 8px 10px 4px; align-self: flex-start; }
 .tk-meta:has(.tk-ppl[open]) { overflow: visible; z-index: 30; position: relative; }
+
+/* ---------- Phase 4: Customize a dashboard (js/dashcustom.js) */
+.dz-open { position: relative; }
+.dz-dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--nk-acc-t); box-shadow: 0 0 0 2px var(--bg, var(--nk-surface)); }
+.sh-mrow.one { grid-template-columns: minmax(0, 1fr); }
+.sh-mrow.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#view > .sh-mrow { margin-bottom: 20px; }
+.dz-scrim { position: fixed; inset: 0; z-index: 60; background: var(--nk-scrim); opacity: 0; }
+.dz-scrim.in { opacity: 1; animation: nkFade 140ms ease-out both; }
+.dz-scrim.out { animation: nkFadeOut 140ms ease-in forwards; pointer-events: none; }
+.dz { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(400px, calc(100vw - 24px)); display: flex; flex-direction: column;
+  background: var(--nk-surface); border: 1px solid var(--nk-line); border-radius: 14px; box-shadow: var(--nk-shadow); color: var(--nk-ink); font-family: var(--sans); font-size: 14px; }
+.dz-scrim.in .dz { animation: dzIn 220ms var(--nk-ease) both; }
+.dz-scrim.out .dz { animation: dzOut 140ms ease-in forwards; }
+@keyframes dzIn { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes dzOut { to { transform: translateX(16px); opacity: 0; } }
+.dz button:not(.btn) { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
+.dz button:focus-visible { outline: 2px solid #8B76F2; outline-offset: 2px; }
+.dz > header { display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 10px; }
+.dz > header h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.dz > header p { margin: 3px 0 0; font-size: 13px; color: var(--nk-ink2); }
+.dz-x { margin-left: auto; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--nk-ink2); flex: none; }
+.dz-x:hover { background: var(--nk-hov); color: var(--nk-ink); }
+.dz-body { flex: 1; overflow-y: auto; padding-bottom: 8px; }
+.dz-gh { font-size: 12px; font-weight: 600; color: var(--nk-faint); padding: 12px 20px 6px; }
+.dz-l { display: flex; flex-direction: column; padding: 0 10px; }
+.dz-i { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; }
+.dz-i:hover { background: var(--nk-hov); }
+.dz-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.dz-t b { font-size: 13.5px; font-weight: 600; }
+.dz-t small { font-size: 12px; color: var(--nk-ink2); }
+.dz-lock { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--nk-faint); white-space: nowrap; }
+.dz-lock .ic { width: 14px; height: 14px; }
+.dz-mv { display: flex; gap: 2px; }
+.dz-mv button { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--nk-ink2); }
+.dz-mv button .ic { width: 16px; height: 16px; }
+.dz-mv button:hover:not([disabled]) { background: var(--nk-inset); color: var(--nk-ink); }
+.dz-mv button[disabled] { opacity: .3; cursor: default; }
+.dz-sw { width: 38px; height: 22px; border-radius: 99px; background: var(--nk-line2) !important; position: relative; flex: none; transition: background .15s; }
+.dz-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s var(--nk-ease); }
+.dz-sw[aria-checked="true"] { background: var(--nk-acc) !important; }
+.dz-sw[aria-checked="true"]::after { transform: translateX(16px); }
+.dz > footer { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--nk-line); }
+.dz > footer small { flex: 1; font-size: 12.5px; color: var(--nk-ink2); }
+@media (max-width: 720px) { .sh-mrow.two { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .dz-scrim.in, .dz-scrim.in .dz, .dz-scrim.out, .dz-scrim.out .dz, .dz-sw, .dz-sw::after { animation: none; transition: none; } }

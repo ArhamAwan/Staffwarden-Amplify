@@ -482,7 +482,7 @@ async function run({ navigated = false, manual = false } = {}) {
 let heldForWindow = false;
 S.resumeLive = () => { if (heldForWindow) { heldForWindow = false; schedule(); } };
 function schedule() {
-  if (document.querySelector('#overlay .ntk-scrim:not(.out)')) { heldForWindow = true; return; }
+  if (document.querySelector('#overlay .ntk-scrim:not(.out), #overlay .dz-scrim:not(.out)')) { heldForWindow = true; return; }
   if (wake) return;
   if (document.hidden) { hiddenStale = true; return; }
   const wait = Math.max(150, 1500 - (Date.now() - lastStart));

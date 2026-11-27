@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 41;
+const SCHEMA_VERSION = 42;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -83,6 +83,7 @@ function openDb(file = ':memory:') {
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
+  if (version === 41) return migrateV42(db);
   if (version === 40) return migrateV41(db);
   if (version === 39) return migrateV40(db);
   if (version === 38) return migrateV39(db);
@@ -1408,6 +1409,20 @@ function migrateV41(db) {
       WHEN COALESCE(OLD.assignee_id, 0) != COALESCE(NEW.assignee_id, 0) BEGIN
       DELETE FROM task_assignees WHERE task_id = NEW.id AND user_id = OLD.assignee_id;
       INSERT OR IGNORE INTO task_assignees (task_id, user_id) SELECT NEW.id, NEW.assignee_id WHERE NEW.assignee_id IS NOT NULL; END`);
+    db.exec('PRAGMA user_version = 41');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV42(db);
+}
+
+// v42: each person's own arrangement of their dashboard (which sections show, in what order), as JSON
+function migrateV42(db) {
+  db.exec('BEGIN');
+  try {
+    addColumn(db, 'users', 'dash_layout', 'TEXT');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {
