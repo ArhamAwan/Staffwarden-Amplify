@@ -118,7 +118,7 @@ const pageMod = {
     const pd = view.querySelector('#tk-pd'); if (pd && ui.draft && !ui.draft.focused) { ui.draft.focused = true; pd.focus(); }
     const bd = view.querySelector('#tk-desc'); if (bd) fitDesc(bd);
     const ti = view.querySelector('.tk-title[data-tf]');
-    const fit = () => { if (ti && ti.isConnected) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } };
+    const fit = () => { if (ti && ti.isConnected) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } growAll(view); };
     fit();
     // again once the title font has loaded, since it changes how many lines the title takes
     if (ti && document.fonts && document.fonts.load) document.fonts.load(`600 ${getComputedStyle(ti).fontSize} Inter`).then(fit, () => {});
@@ -966,11 +966,25 @@ document.addEventListener('focusout', (e) => {
   if ((t[e.target.dataset.tf] || '') === v) return;
   e.target.dispatchEvent(new Event('change', { bubbles: true }));
 });
-window.addEventListener('resize', () => { const ti = document.querySelector('.tk-title[data-tf]'); if (ti) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } });
+// Text boxes on a task are as tall as what's written in them, so a long paragraph is never cut off behind
+// a small box. The comment and pin boxes stop growing at 260px and scroll from there.
+const GROW = '.tk-desc,.tk-oc,#tk-c,#tk-pd,#tk-sb,#tk-vn';
+function grow(el) {
+  if (!el || !el.isConnected || !el.offsetParent) return;
+  const cap = el.matches('.tk-desc,.tk-oc') ? Infinity : 260;
+  el.style.height = 'auto';
+  const h = el.scrollHeight + (el.offsetHeight - el.clientHeight);
+  el.style.height = `${Math.min(cap, h)}px`;
+  el.style.overflowY = h > cap ? 'auto' : 'hidden';
+}
+function growAll(root) { for (const el of (root || document).querySelectorAll(GROW)) grow(el); }
+window.addEventListener('resize', () => { const ti = document.querySelector('.tk-title[data-tf]'); if (ti) { ti.style.height = 'auto'; ti.style.height = `${ti.scrollHeight}px`; } if (document.querySelector('.tkp')) growAll(); });
 document.addEventListener('input', (e) => {
   if (e.target.classList && e.target.classList.contains('tk-title')) { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; }
-  if (e.target.id === 'tk-desc') fitDesc(e.target);
+  else if (e.target.id === 'tk-desc') fitDesc(e.target);
+  else if (e.target.matches && e.target.matches(GROW)) grow(e.target);
 });
+document.addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches(GROW)) grow(e.target); });
 document.addEventListener('paste', (e) => {
   if (!document.querySelector('.tkp') || !e.clipboardData) return;
   const file = [...e.clipboardData.files].find((f) => /^image\//.test(f.type));
@@ -986,7 +1000,7 @@ document.addEventListener('submit', async (e) => {
   if (!form) return;
   e.preventDefault();
   const t = T(), kind = form.dataset.tkForm, fd = new FormData(form);
-  const clear = () => form.querySelectorAll('input,textarea').forEach((x) => { if (x.type !== 'file') { x.value = ''; delete x.dataset.dirty; } });
+  const clear = () => form.querySelectorAll('input,textarea').forEach((x) => { if (x.type !== 'file') { x.value = ''; delete x.dataset.dirty; if (x.matches(GROW)) grow(x); } });
   const sb = form.querySelector('button[type="submit"]');
   if (sb && sb.classList.contains('tk-busy')) return;
   const now = new Date().toISOString();

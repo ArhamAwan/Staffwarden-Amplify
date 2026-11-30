@@ -154,7 +154,7 @@
 .tk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .tk-title{min-height:0;width:100%;box-sizing:border-box;margin:0;border:0;background:transparent;color:var(--c-1);resize:none;overflow:hidden;font-family:var(--serif);font-weight:600;font-size:32px;line-height:1.08;letter-spacing:-.01em;padding:0;outline:none;border-radius:8px}
 .tk-title:focus-visible{box-shadow: 0 0 0 2px var(--c-305)}
-.tk-desc{width:100%;box-sizing:border-box;min-height:84px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--c-686);font:16px/1.6 var(--sans);padding:6px 8px;margin:-6px -8px;resize:vertical;outline:none}
+.tk-desc{width:100%;box-sizing:border-box;min-height:84px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--c-686);font:16px/1.6 var(--sans);padding:6px 8px;margin:-6px -8px;resize:none;overflow:hidden;outline:none}
 .tk-desc:hover{border-color:var(--c-259)}
 .tk-desc:focus{border-color:var(--c-305);background:var(--c-236)}
 .tk-chip{position:relative}
@@ -264,7 +264,7 @@
 .tk-cntb .tk-btn{min-width:64px}
 .tk-bar{height:8px;border-radius:99px;background:var(--c-77);overflow:hidden}
 .tk-bar i{display:block;height:100%;border-radius:99px;background: linear-gradient(var(--c-677),var(--c-677))}
-.tk-oc{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;padding:10px 12px;font:15px/1.45 var(--sans)}
+.tk-oc{width:100%;box-sizing:border-box;min-height:64px;resize:none;overflow:hidden;padding:10px 12px;font:15px/1.45 var(--sans)}
 /* phone: Work, Conversation, Details */
 .tk-mtabs,.tk-msub{display:none}
 @media (max-width:760px){
