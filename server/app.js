@@ -6,6 +6,7 @@ const { openDb } = require('./db');
 const { hashPassword, verifyPassword, newToken, tokenHash, verifyNobody, passwordProblem } = require('./auth');
 const { HttpError, need, readLimited, closeAfter } = require('./lib/http');
 const T = require('./lib/time');
+const shotcrypt = require('./lib/shotcrypt');
 const { createCalc } = require('./services/calc');
 const { createChanges } = require('./services/changes');
 const { createNotify } = require('./services/notify');
@@ -118,6 +119,46 @@ function createApp(opts = {}) {
   const db = openDb(cfg.dbFile);
   const shotDir = path.join(cfg.dataDir, 'screenshots');
   fs.mkdirSync(shotDir, { recursive: true });
+  // Every screenshot is encrypted on disk (lib/shotcrypt.js), with a key made from the server's master key and
+  // this company, so a file copied to another company, or a disk without the key, shows nothing.
+  const shotKeys = opts.shotKeys || (() => { const k = shotcrypt.loadMasterKey(process.env, { dataDir: cfg.dataDir, production: process.env.NODE_ENV === 'production' }); return { current: k.id, masters: { [k.id]: k.key }, fingerprint: k.fingerprint }; })();
+  const vault = shotcrypt.createVault({ masters: shotKeys.masters, current: shotKeys.current, scope: opts.tenant && opts.tenant.slug ? opts.tenant.slug : 'default' });
+  const shotPath = (file) => path.join(shotDir, file);
+  // write a screenshot encrypted, never plaintext; read one back (older plaintext files still open until they are secured)
+  const shotWrite = (file, buf) => { const tmp = `${shotPath(file)}.tmp`; fs.writeFileSync(tmp, vault.encrypt(buf)); fs.renameSync(tmp, shotPath(file)); };
+  const shotRead = (file) => vault.open(fs.readFileSync(shotPath(file)));
+  // Counts for Settings and the console: how many files, and how many are already encrypted.
+  function shotStats() {
+    let total = 0, secured = 0, bytes = 0;
+    const b = Buffer.alloc(4);
+    for (const f of fs.readdirSync(shotDir)) {
+      if (f.endsWith('.tmp')) continue;
+      try {
+        const fd = fs.openSync(shotPath(f), 'r'); const n = fs.readSync(fd, b, 0, 4, 0); const size = fs.fstatSync(fd).size; fs.closeSync(fd);
+        total++; bytes += size; if (n === 4 && b.equals(Buffer.from('SWE1'))) secured++;
+      } catch { /* gone */ }
+    }
+    return { total, secured, bytes };
+  }
+  // Encrypts older plaintext screenshots, a few at a time. Each is checked to open again before it replaces the
+  // original, so a failure can never lose a picture. Safe to stop and start; newest first.
+  function secureShots(max = 50) {
+    const plain = [];
+    for (const f of fs.readdirSync(shotDir)) { if (!f.endsWith('.tmp')) plain.push(f); }
+    plain.sort().reverse();
+    let done = 0, failed = 0;
+    for (const f of plain) {
+      if (done >= max) break;
+      try {
+        const buf = fs.readFileSync(shotPath(f));
+        if (vault.isEncrypted(buf)) continue;
+        const enc = vault.encrypt(buf);
+        if (!vault.decrypt(enc).equals(buf)) throw new Error('verify failed');
+        const tmp = `${shotPath(f)}.tmp`; fs.writeFileSync(tmp, enc); fs.renameSync(tmp, shotPath(f)); done++;
+      } catch (e) { failed++; console.error('secure shot', f, e.message); }
+    }
+    return { done, failed };
+  }
   const hrDir = path.join(cfg.dataDir, 'hr');
   fs.mkdirSync(hrDir, { recursive: true });
 
@@ -257,6 +298,9 @@ function createApp(opts = {}) {
   // A team's own settings (screenshots, private windows, activity). A key that isn't there follows the company.
   const BLACKOUT_KEYS = ['messaging', 'private_browsing', 'banking', 'social', 'notifications'];
   function teamSettings(t) { try { const v = JSON.parse((t && t.settings) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } }
+  const capabilities = () => (opts.tenant && opts.tenant.capabilities ? opts.tenant.capabilities() : {});
+  // when a company runs covert, an employee sees nothing of their own screenshots (server-enforced, not only hidden in the UI); managers and the owner are unaffected
+  const hideShotsFrom = (u) => !!capabilities().hide_from_staff && !isManager(u);
   const extraBlackout = () => (cfg.blackoutApps || []).filter((a) => String(a).toLowerCase() !== 'whatsapp');
   function companyBlackout() { const c = cfg.blackoutCategories || {}; return Object.fromEntries(BLACKOUT_KEYS.map((k) => [k, c[k] !== false])); }
   // What applies to one person: their team's setting where it has one, otherwise the company's.
@@ -323,6 +367,9 @@ function createApp(opts = {}) {
       brand: ctx.companyPublic ? ctx.companyPublic().brand_now : null,
       // the company's Staffwarden account: trial, paused, payment trouble (the owner sees billing; others only a pause)
       account: opts.tenant && opts.tenant.publicInfo ? opts.tenant.publicInfo(u) : null,
+      // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
+      released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine ? false : !!c.silent, ack: !!c.ack }; })(),
       // how they arranged their dashboard: { page: [[section, shown], ...] }
       dash_layout: (() => { try { return u.dash_layout ? JSON.parse(u.dash_layout) : {}; } catch { return {}; } })(),
     };
@@ -485,13 +532,17 @@ function createApp(opts = {}) {
     for (const u of db.prepare("SELECT id, app_version, app_platform FROM users WHERE active = 1 AND app_version IS NOT NULL AND app_platform IS NOT NULL").all()) {
       const [platform, arch] = u.app_platform.split(' ');
       const latest = latestApp(platform, arch);
-      if (!latest.version || cmpVersion(latest.version, u.app_version) <= 0) continue;
+      if (!latest.version) continue;
+      // only nudge toward a build this company is cleared for (a staged release may hold it on an older one)
+      const offer = desktopGate().offer;
+      const target = offer ? (cmpVersion(offer, latest.version) < 0 ? offer : latest.version) : null;
+      if (!target || cmpVersion(target, u.app_version) <= 0) continue;
       const canSelfUpdate = cmpVersion(u.app_version, '0.9.4') >= 0;
       n += ctx.notify.notify(u.id, {
-        kind: 'app_update', title: `Staffwarden ${latest.version} is available`,
+        kind: 'app_update', title: `Staffwarden ${target} is available`,
         body: canSelfUpdate ? 'Open the Staffwarden app and press Update now. It takes about a minute, and your timer keeps running.'
           : 'Download it from your Profile and install it over the old one. After this version, updates install from inside the app.',
-        link: '#/profile', dedupe: `app:${latest.version}`,
+        link: '#/profile', dedupe: `app:${target}`,
       });
     }
     // the client portal's own schedule: weekly updates, call reminders, hour alerts, approval reminders
@@ -544,8 +595,8 @@ function createApp(opts = {}) {
     isRealOwner,
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
     POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
-    isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale,
-    saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), latestApp: (p, a) => latestApp(p, a),
+    isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, hideShotsFrom,
+    saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), latestApp: (p, a) => latestApp(p, a), desktopGate: () => desktopGate(),
     // set when this company runs on the shared Staffwarden service (one app per company): its account and
     // email. Without it (one company on its own server) everything works as before and nothing is billed.
     tenant: opts.tenant || null, mail: opts.mail ? (kind, to, ...rest) => (String(to || '').includes('@') ? opts.mail(kind, to, ...rest) : Promise.resolve({ sent: false, skipped: 'no email' })) : null,
@@ -634,6 +685,18 @@ function createApp(opts = {}) {
     const st = fs.statSync(file), key = `${file}|${st.size}|${st.mtimeMs}`;
     if (!shaCache.has(key)) shaCache.set(key, require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
     return shaCache.get(key);
+  }
+  // Staged desktop releases: a company is only required onto (and nudged toward) a build that has been
+  // released to it. With no staged desktop releases, this is today's behaviour (newest is required).
+  function newestBuild() { const d = listDownloads().find((x) => x.version); return d ? d.version : null; }
+  function desktopGate() {
+    const newest = newestBuild();
+    const st = opts.tenant && opts.tenant.desktopRelease ? opts.tenant.desktopRelease() : null;
+    if (!st || !st.staged) return { require: cfg.requireLatestApp !== false, offer: newest };
+    // cleared for the newest build -> require it; not cleared -> don't force, offer only what they're cleared for
+    const cleared = st.cleared;
+    const onNewest = cleared && newest && cmpVersion(cleared, newest) >= 0;
+    return { require: cfg.requireLatestApp !== false && !!onNewest, offer: cleared || null };
   }
   function latestApp(platform, arch) {
     const kind = platform === 'win32' ? 'windows' : platform === 'darwin' ? (arch === 'arm64' ? 'mac-arm' : 'mac-intel') : null;
@@ -741,7 +804,7 @@ function createApp(opts = {}) {
   const closeServer = server.close.bind(server);
   server.close = (cb) => { stop(); return closeServer(cb); };
 
-  return { server, handle, stop, db, ctx, seedOwner, purgeOld, sweepStale, sweepNotify, cfg };
+  return { server, handle, stop, db, ctx, seedOwner, purgeOld, sweepStale, sweepNotify, cfg, shotStats, secureShots };
 }
 
 module.exports = { createApp, cmpVersion };

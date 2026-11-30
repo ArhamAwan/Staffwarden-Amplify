@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { need, str, int, isoDate } = require('../lib/http');
+const { need, str, int, isoDate, HttpError } = require('../lib/http');
 
 const isImage = (buf) => (buf[0] === 0xff && buf[1] === 0xd8) || buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
@@ -66,11 +66,11 @@ module.exports = (ctx) => {
     const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const stem = `${user.id}-${crypto.randomBytes(8).toString('hex')}`;
     const file = `${stem}${png ? '.png' : '.jpg'}`;
-    fs.writeFileSync(path.join(shotDir, file), buf);
+    ctx.shotWrite(file, buf);
     let thumb = null;
     if (typeof body.thumb_base64 === 'string' && body.thumb_base64) {
       const tb = Buffer.from(body.thumb_base64, 'base64');
-      if (tb.length && tb.length < 400 * 1024 && isImage(tb)) { thumb = `${stem}_t.jpg`; fs.writeFileSync(path.join(shotDir, thumb), tb); }
+      if (tb.length && tb.length < 400 * 1024 && isImage(tb)) { thumb = `${stem}_t.jpg`; ctx.shotWrite(thumb, tb); }
     }
     const id = Number(db.prepare('INSERT INTO screenshots (user_id, slot_start, taken_at, file, thumb, entry_id, privacy) VALUES (?,?,?,?,?,?,?)')
       .run(user.id, slot, takenAt, file, thumb, entry.id, privacy).lastInsertRowid);
@@ -103,7 +103,7 @@ module.exports = (ctx) => {
     const who = query.get('user_id');
     let users;
     if (who === 'all') { need(isManager(user), 403, 'Not allowed'); users = visibleUsers(user, { tracking: true }); }
-    else users = [targetUser(user, who)];
+    else { if (ctx.hideShotsFrom(user) && (who == null || Number(who) === user.id)) return []; users = [targetUser(user, who)]; }
     const team = Number(query.get('team_id')) || null, project = Number(query.get('project_id')) || null, act = ACT[query.get('act')] || null;
     if (team) users = users.filter((u) => u.team_id === team);
     // only these people (a page of the list): ids the manager may see anyway
@@ -138,15 +138,16 @@ module.exports = (ctx) => {
   function loadShot(user, id) {
     const s = db.prepare('SELECT * FROM screenshots WHERE id = ? AND deleted = 0').get(Number(id));
     need(s, 404, 'Not found');
-    need(s.user_id === user.id || canSee(user, s.user_id), 403, 'Not allowed');
+    need(s.user_id === user.id ? !ctx.hideShotsFrom(user) : canSee(user, s.user_id), 403, 'Not allowed');
     return s;
   }
   // A screenshot file never changes, so the browser may keep its thumbnail (a deleted one is no longer listed).
   const IMMUTABLE = { 'Cache-Control': 'private, max-age=604800, immutable' };
   function sendFile(file) {
-    const p = path.join(shotDir, file);
-    need(fs.existsSync(p), 404, 'Image missing');
-    return { raw: fs.readFileSync(p), type: file.endsWith('.png') ? 'image/png' : 'image/jpeg' };
+    need(fs.existsSync(path.join(shotDir, file)), 404, 'Image missing');
+    let raw;
+    try { raw = ctx.shotRead(file); } catch { throw new HttpError(500, 'This screenshot could not be opened'); }
+    return { raw, type: file.endsWith('.png') ? 'image/png' : 'image/jpeg' };
   }
   // Many thumbnails in one answer, so a page of screenshots costs one round trip instead of dozens
   // (over a slow or far-away connection the waiting, not the size, is what makes them slow).
@@ -159,10 +160,10 @@ module.exports = (ctx) => {
     let offset = 0;
     for (const id of ids) {
       const s = db.prepare('SELECT * FROM screenshots WHERE id = ? AND deleted = 0').get(id);
-      if (!s || !(s.user_id === user.id || canSee(user, s.user_id))) continue;
-      const f = path.join(shotDir, s.thumb || s.file);
+      if (!s || !(s.user_id === user.id ? !ctx.hideShotsFrom(user) : canSee(user, s.user_id))) continue;
+      const f = s.thumb || s.file;
       let buf;
-      try { buf = fs.readFileSync(f); } catch { continue; }
+      try { buf = ctx.shotRead(f); } catch { continue; }
       index.push({ id, type: f.endsWith('.png') ? 'image/png' : 'image/jpeg', offset, length: buf.length });
       parts.push(buf); offset += buf.length;
     }

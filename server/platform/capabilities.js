@@ -1,0 +1,70 @@
+'use strict';
+// Per-company capabilities: one bag per company on the `companies` row. Every flag defaults to today's
+// behaviour, so a company with an empty bag behaves exactly as every company does now. Only a company whose
+// row is changed here is affected; nothing is global and nothing is shared between companies.
+//
+// Where each flag is enforced:
+//   hide_from_staff  server (the screenshot APIs return nothing to the employee in them) + web
+//   silent           desktop app (no capture hint) + web (screenshot notifications suppressed)
+//   auto_start       desktop app (login item)
+//   no_stop          desktop app (Stop/Pause removed) + server (bounded by the shift)
+//   no_breaks        desktop app + web (break button hidden)
+//   ack              web (a one-time acknowledgment at first sign-in)
+// The covert flags (hide_from_staff, silent) are set from the console only and cannot be turned off by the
+// client, so an owner cannot half-undo the covert setup by accident.
+
+const FLAGS = {
+  hide_from_staff: { def: false, owner: false, label: 'Hide screenshots from staff' },
+  silent: { def: false, owner: false, label: 'Capture without a notice' },
+  auto_start: { def: false, owner: true, label: 'Start when the laptop opens' },
+  no_stop: { def: false, owner: true, label: 'Staff can’t stop the timer' },
+  no_breaks: { def: false, owner: true, label: 'No breaks' },
+  ack: { def: false, owner: true, label: 'Ask staff to acknowledge monitoring' },
+};
+const KEYS = Object.keys(FLAGS);
+
+function read(raw) {
+  let bag = {};
+  try { bag = raw && typeof raw === 'object' ? raw : JSON.parse(raw || '{}'); } catch { bag = {}; }
+  const out = {};
+  for (const k of KEYS) out[k] = typeof bag[k] === 'boolean' ? bag[k] : FLAGS[k].def;
+  return out;
+}
+
+// Whether anything is turned on at all (so a company with nothing set is "normal" and shows no banner).
+const anyOn = (bag) => KEYS.some((k) => read(bag)[k] !== FLAGS[k].def);
+
+function mountCapabilities({ on, consoleUser, store, iso, need, row, setRow, event, tenantApp, audit }) {
+  // The console reads and writes one company's bag. Owner-only flags the client can also set are not touched here.
+  on('GET', '/api/console/companies/:slug/capabilities', ({ req, params }) => {
+    consoleUser(req);
+    const r = row(params.slug); need(r && r.status !== 'deleted', 404, 'No such company');
+    return { flags: read(r.capabilities), defs: FLAGS, any_on: anyOn(r.capabilities) };
+  });
+  on('POST', '/api/console/companies/:slug/capabilities', ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = row(params.slug); need(r && r.status !== 'deleted', 404, 'No such company');
+    const cur = read(r.capabilities);
+    const next = { ...cur };
+    const changed = [];
+    for (const k of KEYS) {
+      if (body[k] === undefined) continue;
+      const v = !!body[k];
+      if (v !== cur[k]) changed.push(`${v ? 'on' : 'off'} ${k}`);
+      next[k] = v;
+    }
+    // store only what differs from the default, so the bag stays empty for a normal company
+    const bag = {}; for (const k of KEYS) if (next[k] !== FLAGS[k].def) bag[k] = next[k];
+    setRow(r.slug, { capabilities: JSON.stringify(bag) });
+    if (changed.length) {
+      event(r.slug, 'capability.changed', `${changed.join(', ')} by ${who}`);
+      // the vendor-side paper trail also lands in the company's own audit log
+      const app = tenantApp(r.slug);
+      if (app && app.ctx.audit) { try { app.ctx.audit({ id: 0, name: `console:${who}` }, 'capability.changed', null, changed.join(', ')); } catch { /* best effort */ } }
+    }
+    return { flags: next, defs: FLAGS, any_on: anyOn(bag) };
+  });
+  return { read, anyOn };
+}
+
+module.exports = { FLAGS, KEYS, read, anyOn, mountCapabilities };

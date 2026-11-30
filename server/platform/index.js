@@ -82,6 +82,7 @@ function createPlatform(opts) {
   const tenants = new Map(); // slug -> app
   const dlDir = opts.dlDir || path.join(root, 'downloads');
   const appOpts = opts.appOpts || {};
+  const shotKeys = (appOpts && appOpts.shotKeys) || (() => { const k = require('../lib/shotcrypt').loadMasterKey(process.env, { dataDir: root, production: process.env.NODE_ENV === 'production' }); return { current: k.id, masters: { [k.id]: k.key }, fingerprint: k.fingerprint }; })();
 
   // what a company's own app may do right now, given its account
   const paused = (r) => r.status === 'paused' || r.status === 'closed' || r.status === 'deleted';
@@ -110,6 +111,9 @@ function createPlatform(opts) {
       apex: () => apexUrl,
       row: () => row(slug),
       allows: (feature) => allows(row(slug), feature),
+      capabilities: () => require('./capabilities').read((row(slug) || {}).capabilities),
+      releasedFeatures: () => releases.releasedFeatures(slug),
+      desktopRelease: () => releases.desktopState(slug),
       paused: () => paused(row(slug)),
       // installers are shared by every company on the server: only the operator's own company publishes them
       releases: () => !!defaultSlug && slug === defaultSlug,
@@ -173,7 +177,7 @@ function createPlatform(opts) {
   function loadTenant(r) {
     if (tenants.has(r.slug)) return tenants.get(r.slug);
     const dir = r.data_dir || path.join(companiesDir, r.slug);
-    const app = createApp({ ...appOpts, dataDir: dir, dbFile: path.join(dir, 'tracker.db'), webDir, dlDir, now, tenant: hooksFor(r.slug), mail: tenantMail(r.slug), publicUrl: urlOf(r.slug), downloadsUrl: apexUrl });
+    const app = createApp({ ...appOpts, shotKeys, dataDir: dir, dbFile: path.join(dir, 'tracker.db'), webDir, dlDir, now, tenant: hooksFor(r.slug), mail: tenantMail(r.slug), publicUrl: urlOf(r.slug), downloadsUrl: apexUrl });
     tenants.set(r.slug, app);
     return app;
   }
@@ -301,6 +305,7 @@ function createPlatform(opts) {
     const t = now();
     store.prepare(`INSERT INTO companies (slug, name, country, size, owner_email, owner_name, status, plan, interval, trial_ends_at, created_at) VALUES (?,?,?,?,?,?,'trial',?,?,?,?)`)
       .run(slug, name, c.code, size || null, owner.email, owner.name, P.PLANS[plan] ? plan : P.DEFAULT_PLAN, P.offers(plan, 'year') && !P.offers(plan, 'month') ? 'year' : 'month', iso(t + trialDays * DAY), iso(t));
+    try { store.prepare('UPDATE companies SET channel = ? WHERE slug = ?').run(releases.startingChannel(), slug); } catch { /* channel column */ }
     event(slug, 'created', `${owner.name} <${owner.email}>, ${c.name}`);
     const app = loadTenant(row(slug));
     const ctx = app.ctx;
@@ -716,7 +721,7 @@ function createPlatform(opts) {
     const each = eachCents(r);
     const monthly = r.comped ? 0 : Math.round((r.seats || 0) * (r.interval === 'year' ? each / 12 : each));
     const late = store.prepare("SELECT at FROM payments WHERE slug = ? AND status = 'failed' ORDER BY at DESC LIMIT 1").get(r.slug);
-    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
+    return { channel: r.channel === 'early' ? 'early' : 'stable', slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
   };
 
   // ---------------- the plain address and the console: their API ----------------
@@ -930,6 +935,14 @@ function createPlatform(opts) {
     return onStripeEvent(ev);
   }, { raw: true });
 
+  const capabilities = require('./capabilities').mountCapabilities({ on, consoleUser, store, iso, need, row, setRow, event, tenantApp });
+  const releases = require('./releases').mountReleases({ on, consoleUser, store, iso, now, need, row, event, log, slugs: () => store.prepare("SELECT slug FROM companies WHERE status != 'deleted'").all().map((r) => r.slug) });
+  // console: encryption of screenshots, and later releases
+  const encryption = require('./encryption').mountEncryption({
+    on, consoleUser, store, iso, need, HttpError, log, keys: shotKeys, opts: { passMs: opts.encryptPassMs },
+    slugs: () => store.prepare("SELECT slug FROM companies WHERE status != 'deleted'").all().map((r) => r.slug),
+    tenantApp,
+  });
   // console
   on('POST', '/api/console/code', async ({ req, body }) => {
     limit(`cc:${ipOf(req)}`, 6, 15 * 60000);

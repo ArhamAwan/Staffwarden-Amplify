@@ -1,0 +1,96 @@
+'use strict';
+// Per-company capabilities: the covert "hide screenshots from staff" is enforced on the server (not only the
+// UI), managers are unaffected, the console writes one company's bag and the audit records it, and a company
+// with nothing set behaves exactly as today.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { makeEnv, MIN } = require('./helpers');
+const { createPlatform } = require('../platform');
+const { createMailer } = require('../platform/mail');
+const { hashPassword } = require('../auth');
+const caps = require('../platform/capabilities');
+
+test('a normal company (empty bag) reads exactly as today', () => {
+  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, ack: false });
+  assert.equal(caps.anyOn('{}'), false);
+  assert.equal(caps.anyOn('{"hide_from_staff":true}'), true);
+});
+
+test('hide_from_staff is enforced on the server: the employee sees nothing of their own, the manager does', async () => {
+  const bag = { hide_from_staff: false };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => bag, publicInfo: () => ({ status: 'active' }) };
+  const env = await makeEnv({ app: { tenant } });
+  try {
+    const { ok, api, tokens, person, advance } = env;
+    await person('mgr', 'Mia', { role: 'manager' });
+    await person('emp', 'Eli', { team_id: null });
+    await ok('POST', '/api/timer/start', { token: tokens.emp, body: {} });
+    advance(5 * MIN);
+    const r = await env.shot('emp'); assert.equal(r.status, 200, JSON.stringify(r.data));
+
+    // today's behaviour: the employee sees their own screenshot
+    const day = new Date(env.clock ? env.clock.t : Date.now()).toISOString().slice(0, 10);
+    let mine = await ok('GET', `/api/screenshots?day=${day}&user_id=${tokens.empId || ''}`, { token: tokens.emp }).catch(() => null);
+    mine = await ok('GET', `/api/screenshots?day=${day}`, { token: tokens.emp });
+    assert.equal(mine.length, 1, 'employee sees own screenshot when not hidden');
+    assert.equal((await api('GET', `/api/screenshots/${r.data.id}/image`, { token: tokens.emp, raw: true })).status, 200);
+
+    // turn the company covert
+    bag.hide_from_staff = true;
+    const hidden = await ok('GET', `/api/screenshots?day=${day}`, { token: tokens.emp });
+    assert.equal(hidden.length, 0, 'employee now sees nothing of their own');
+    assert.equal((await api('GET', `/api/screenshots/${r.data.id}/image`, { token: tokens.emp })).status, 403, 'and cannot open one directly');
+    const people = await ok('GET', `/api/screenshots/people?day=${day}&user_id=all`, { token: tokens.mgr });
+    assert.ok(people.find((p) => p.user_id), 'the manager still sees the day');
+    assert.equal((await api('GET', `/api/screenshots/${r.data.id}/image`, { token: tokens.mgr, raw: true })).status, 200, 'the manager still opens it');
+    // the config sent to the employee never reveals the covert flags
+    const me = await ok('GET', '/api/me', { token: tokens.emp });
+    assert.equal(me.capabilities.hide_shots, true);
+    assert.equal(me.capabilities.silent, false, 'silent is never surfaced to the staff it hides from');
+  } finally { await env.close(); }
+});
+
+const apex = 'sw.test';
+let P, port, dataDir, token;
+const mailer = createMailer({ smtpConfig: null, base: 'http://localhost', store: { prepare: () => ({ run() {} }) }, log: { error() {} } });
+function req(host, method, url, body) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : null;
+    const r = http.request({ host: '127.0.0.1', port, method, path: url, headers: { Host: host, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(data ? { 'Content-Length': Buffer.byteLength(data) } : {}) } }, (res) => { const ch = []; res.on('data', (c) => ch.push(c)); res.on('end', () => { let j = null; try { j = JSON.parse(Buffer.concat(ch).toString()); } catch { /* */ } resolve({ status: res.statusCode, data: j }); }); });
+    r.on('error', reject); if (data) r.write(data); r.end();
+  });
+}
+const call = async (m, u, b, exp = 200) => { const r = await req(`admin.${apex}`, m, u, b); assert.equal(r.status, exp, `${m} ${u} -> ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
+
+test('the console writes one company only, logs it, and never touches another company', async () => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-cap-'));
+  P = createPlatform({ dataDir, baseDomain: apex, scheme: 'http', mailer, adminEmails: 'boss@staffwarden.test', webDir: path.join(__dirname, '..', '..', 'web'), log: { error() {} }, limitScale: 50, seatDelayMs: 0, signupMode: 'open' });
+  await new Promise((r) => P.server.listen(0, r));
+  port = P.server.address().port;
+  for (const slug of ['alpha', 'beta']) P.createCompany({ slug, name: slug[0].toUpperCase() + slug.slice(1), country: 'US', owner: { email: `o@${slug}.test`, name: 'Owner', ...hashPassword('a-long-pass-123') } });
+  await req(`admin.${apex}`, 'POST', '/api/console/code', { email: 'boss@staffwarden.test' });
+  await new Promise((r) => setTimeout(r, 30));
+  const code = [...mailer.outbox].reverse().find((m) => m.kind === 'console_code').data.code.replace(/\D/g, '');
+  token = (await req(`admin.${apex}`, 'POST', '/api/console/login', { email: 'boss@staffwarden.test', code })).data.token;
+  try {
+    const start = await call('GET', '/api/console/companies/alpha/capabilities');
+    assert.equal(start.any_on, false);
+    const upd = await call('POST', '/api/console/companies/alpha/capabilities', { hide_from_staff: true, silent: true, no_stop: true });
+    assert.equal(upd.flags.hide_from_staff, true); assert.equal(upd.flags.no_breaks, false); assert.equal(upd.any_on, true);
+    // beta is byte-for-byte untouched
+    assert.equal((await call('GET', '/api/console/companies/beta/capabilities')).any_on, false);
+    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, ack: false });
+    // alpha's own app reads it, and the change is in alpha's event log
+    assert.equal(P.tenantApp('alpha').ctx.capabilities().hide_from_staff, true);
+    const d = await call('GET', '/api/console/companies/alpha');
+    assert.ok(d.events.find((e) => e.kind === 'capability.changed'), 'logged against the company');
+    // turning one back off stores an empty bag again when nothing is left on
+    await call('POST', '/api/console/companies/alpha/capabilities', { hide_from_staff: false, silent: false, no_stop: false });
+    assert.equal((await call('GET', '/api/console/companies/alpha/capabilities')).any_on, false);
+    assert.equal((await req(`${apex}`, 'POST', '/api/console/companies/alpha/capabilities', { hide_from_staff: true })).status, 404, 'not reachable off the console host');
+  } finally { await new Promise((r) => P.server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});

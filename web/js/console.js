@@ -3,6 +3,7 @@
 // only: nothing inside a company (hours, screenshots, pay) is reachable from here.
 import { owl } from './util.js';
 import { initPickers } from './picker.js';
+import * as ops from './console-ops.js';
 initPickers();
 
 const root = document.getElementById('st');
@@ -59,8 +60,8 @@ let env = null;
 // the two pages: every company, and the companies asking to get in (with how many are waiting)
 let waiting = null;
 const tabs = () => {
-  const on = /^#\/requests/.test(location.hash) ? 'requests' : 'companies';
-  return `<nav class="cn-tabs" aria-label="Console"><a href="#/"${on === 'companies' ? ' aria-current="page"' : ''}>Companies</a><a href="#/requests"${on === 'requests' ? ' aria-current="page"' : ''}>Requests${waiting ? `<b class="cn-badge">${waiting}</b>` : ''}</a></nav>`;
+  const on = /^#\/requests/.test(location.hash) ? 'requests' : /^#\/encryption/.test(location.hash) ? 'encryption' : /^#\/releases?/.test(location.hash) ? 'releases' : 'companies';
+  return `<nav class="cn-tabs" aria-label="Console"><a href="#/"${on === 'companies' ? ' aria-current="page"' : ''}>Companies</a><a href="#/encryption"${on === 'encryption' ? ' aria-current="page"' : ''}>Encryption</a><a href="#/releases"${on === 'releases' ? ' aria-current="page"' : ''}>Releases</a><a href="#/requests"${on === 'requests' ? ' aria-current="page"' : ''}>Requests${waiting ? `<b class="cn-badge">${waiting}</b>` : ''}</a></nav>`;
 };
 const top = (right) => `<header class="st-top cn-top"><a class="st-mark" href="#/"><span class="ic">${owl('still')}</span><b>Staffwarden</b></a><span class="cn-tag">Owner console</span>${tabs()}<span class="sp"></span>${right || ''}</header>`;
 
@@ -264,6 +265,7 @@ async function company(slug, again = false) {
     <div class="cn-cols">
       <div class="cn-col">
         ${c.demo || c.comped ? '' : priceBox(c)}
+        <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
         <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7"><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
@@ -313,6 +315,7 @@ async function company(slug, again = false) {
       catch (e) { b.disabled = false; toast(e.message, true); }
     }
   }));
+  ops.mountCapabilities(opsApi, slug, c);
 }
 
 // a company's price: the list price, or its own (from the next bill when it pays by card)
@@ -515,11 +518,15 @@ function demoDone() {
   history.replaceState(null, '', '#/demo/ready');
 }
 
+const opsApi = { call, top, get root() { return root; }, esc, toast, wireOut, get signOut() { return signOut; }, enter, skeleton };
 function route() {
   if (!token) return signIn();
   const m = /^#\/c\/([a-z0-9-]+)/.exec(location.hash);
   window.scrollTo(0, 0);
   if (/^#\/requests/.test(location.hash)) return requests();
+  if (location.hash === '#/encryption') return ops.encryptionPage(opsApi);
+  if (location.hash === '#/releases') return ops.releasesPage(opsApi);
+  { const rm = /^#\/release\/([\w.-]+)/.exec(location.hash); if (rm) return ops.releaseDetail(opsApi, rm[1]); }
   if (location.hash === '#/demo/new') return demoNew();
   if (location.hash === '#/demo/ready') return demoReady ? demoDone() : (location.hash = '#/');
   return m ? company(m[1]) : overview();

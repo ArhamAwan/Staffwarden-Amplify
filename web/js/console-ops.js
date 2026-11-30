@@ -1,0 +1,181 @@
+// Console pages added for running the service: Encryption (screenshots are encrypted for every company),
+// each company's capabilities, and Releases (which company gets which update). They plug into console.js
+// through `api`, so they look and behave like the pages beside them.
+const num = (n) => Number(n || 0).toLocaleString('en-US');
+const mins = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim());
+const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+const ICO = {
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', check: 'M5 12.5l4.5 4.5L19 7.5', warn: 'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  pause: 'M8 5h3v14H8zM13 5h3v14h-3z', play: 'M8 5l11 7-11 7z', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+};
+const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="cx-i"><path d="${ICO[k]}"/></svg>`;
+
+// ---------------- Encryption ----------------
+let showAll = false, poll = null;
+export async function encryptionPage(api, again = false) {
+  const { call, top, root, esc, toast, wireOut, signOut, enter, skeleton } = api;
+  clearTimeout(poll);
+  if (!again) skeleton(false);
+  let p;
+  try { p = await call('GET', '/api/console/encryption'); } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
+  document.title = 'Encryption · Owner console';
+  const b = p.backup, both = !!(b.password_manager && b.offline);
+  const running = p.state === 'running', fin = p.left === 0;
+  const rows = showAll ? p.companies : p.companies.slice(0, 5);
+  const step = (key, title, text, doneAt) => `<li class="cx-ck${doneAt ? ' done' : ''}"><span class="cx-box">${doneAt ? svg('check') : ''}</span>
+    <div><b>${title}</b><small>${doneAt ? (doneAt === true ? text : `Confirmed by ${esc(doneAt.by.split('@')[0])}, ${when(doneAt.at)}`) : text}</small></div>
+    ${key === 'server' ? '<span class="pill green"><i></i>Done</span>' : doneAt ? `<span class="pill green"><i></i>Done</span><button class="cn-btn cx-sm" type="button" data-undo="${key}">Undo</button>` : `<button class="cn-btn cx-sm" type="button" data-step="${key}">I’ve stored it</button>`}</li>`;
+  root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
+    <header class="cx-h"><h1>Encryption</h1><p>Screenshots for every company are encrypted on disk. One master key protects each company’s own key.</p></header>
+    <section class="cx-stat">
+      <div><small>New screenshots</small><b class="${p.test && !p.test.ok ? 'bad' : 'ok'}">${p.test && !p.test.ok ? 'Check failed' : 'Encrypted on arrival'}</b></div>
+      <div><small>Key in use</small><b class="mono">${esc(p.key_id)}</b><small>Fingerprint ${esc(p.fingerprint)}</small></div>
+      <div><small>Last test</small><b>${p.test ? esc(when(p.test.at)) : 'Not run'}</b><small>${p.test ? esc(p.test.detail) : ''}</small><button class="cn-btn cx-sm" type="button" id="cx-test">Test now</button></div>
+    </section>
+    <section class="panel cx-p"><h2>Earlier screenshots</h2><p class="cn-note">Screenshots taken before encryption was on are secured in the background, one company at a time. Each is checked to open again before it replaces the original.</p>
+      <div class="cx-big"><div><b class="num">${num(p.secured)}</b><span> of ${num(p.total)} secured</span></div>${fin ? '<span class="pill green"><i></i>All secured</span>' : running ? `<span class="pill violet"><i></i>${p.eta_min ? `About ${mins(p.eta_min)} left` : 'Working'}</span>` : both ? '<span class="pill idle"><i></i>Not started</span>' : '<span class="pill amber"><i></i>Waiting for the key copies</span>'}</div>
+      <div class="cx-bar" role="progressbar" aria-valuenow="${p.percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.percent}%"></i></div>
+      ${fin ? '' : `<div class="cx-row"><div><b>${running ? 'Securing now' : 'Start securing earlier screenshots'}</b><small>${both ? 'Slower while people are working so nothing is felt. You can pause at any time.' : 'Starts once both copies of the key are confirmed below.'}</small></div>
+        <div class="cx-ctl"><div class="seg" role="group" aria-label="Speed">${['gentle', 'normal', 'fast'].map((s) => `<button type="button" data-speed="${s}" aria-pressed="${p.speed === s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
+        ${running ? `<button class="cn-btn" type="button" id="cx-go" data-a="pause">${svg('pause')}Pause</button>` : `<button class="cn-btn pri" type="button" id="cx-go" data-a="start"${both ? '' : ' disabled'}>${svg('play')}${p.state === 'paused' ? 'Resume' : 'Start'}</button>`}</div></div>`}
+      ${p.companies.length ? `<div class="tw"><table class="t"><thead><tr><th>Company</th><th class="r">Secured</th><th class="r">Total</th><th>Progress</th></tr></thead><tbody>${rows.map((c) => `<tr><td>${esc(c.name)}</td><td class="r num">${num(c.secured)}</td><td class="r num">${num(c.total)}</td><td><div class="cx-bar sm"><i style="width:${c.total ? Math.round((100 * c.secured) / c.total) : 100}%"></i></div></td></tr>`).join('')}</tbody></table></div>
+        ${p.companies.length > 5 ? `<div class="cx-more"><span class="cn-note">Showing ${rows.length} of ${p.companies.length} companies, least finished first</span><button class="cn-btn cx-sm" type="button" id="cx-all">${showAll ? 'Show fewer' : `Show all ${p.companies.length}`}</button></div>` : ''}` : '<p class="cn-note">No screenshots are stored yet.</p>'}
+    </section>
+    <section class="panel cx-p"><h2>Master key backup</h2><p class="cn-note">If this key is lost, every encrypted screenshot is lost with it. Keep two copies somewhere that isn’t this server.</p>
+      <ul class="cx-cks">${step('server', 'Stored on the server', 'Held in the server’s environment. Never in git, the packages or the database backups.', true)}${step('password_manager', 'Copy in a password manager', 'Run the show-key script on the server, copy the key, save it in your password manager.', b.password_manager)}${step('offline', 'Offline copy, away from the server', 'Printed or on a USB drive, kept somewhere safe.', b.offline)}</ul>
+      <div class="cx-fp"><div><b>Key fingerprint</b><small>Write this next to each copy so you can tell later that they match.</small></div><span class="mono">${esc(p.fingerprint)}</span><button class="cn-btn cx-sm" type="button" id="cx-copy">${svg('copy')}Copy</button></div>
+      <p class="cx-note ${both ? 'ok' : ''}">${svg(both ? 'check' : 'warn')}<span>${both ? 'Both copies are confirmed. Securing the earlier screenshots can run.' : '<b>Earlier screenshots stay as they are for now.</b> New screenshots are already protected. Securing the older ones starts once both copies are confirmed.'}</span></p>
+      <p class="cn-note">To see the key, run <span class="mono">sudo bash /opt/workhelm/deploy/show-key.sh</span> on the server yourself. The console never shows it.</p>
+    </section></main>`;
+  wireOut();
+  const main = root.querySelector('.cn-wrap');
+  if (!again) enter(main);
+  const act = async (fn, done) => { try { await fn(); if (done) toast(done); await encryptionPage(api, true); } catch (e) { toast(e.message, true); } };
+  root.querySelector('#cx-test').addEventListener('click', () => act(() => call('POST', '/api/console/encryption/test'), 'Test finished'));
+  root.querySelector('#cx-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(p.fingerprint); toast('Fingerprint copied'); } catch { toast('Copy it by hand', true); } });
+  const all = root.querySelector('#cx-all'); if (all) all.addEventListener('click', () => { showAll = !showAll; encryptionPage(api, true); });
+  root.querySelectorAll('[data-step]').forEach((x) => x.addEventListener('click', () => act(() => call('POST', '/api/console/encryption/backup', { step: x.dataset.step }), 'Recorded')));
+  root.querySelectorAll('[data-undo]').forEach((x) => x.addEventListener('click', () => act(() => call('POST', '/api/console/encryption/backup', { step: x.dataset.undo, undo: true }), 'Confirmation taken back')));
+  root.querySelectorAll('[data-speed]').forEach((x) => x.addEventListener('click', () => act(() => call('POST', '/api/console/encryption/backfill', { speed: x.dataset.speed }))));
+  const go = root.querySelector('#cx-go'); if (go) go.addEventListener('click', () => act(() => call('POST', '/api/console/encryption/backfill', { action: go.dataset.a }), go.dataset.a === 'start' ? 'Securing earlier screenshots' : 'Paused'));
+  if (running && location.hash === '#/encryption') poll = setTimeout(() => { if (location.hash === '#/encryption') encryptionPage(api, true); }, 4000);
+}
+
+// ---------------- Capabilities (per company) ----------------
+export async function mountCapabilities(api, slug, c) {
+  const { call, esc, toast } = api;
+  const host = document.getElementById('cap-panel');
+  if (!host) return;
+  let data;
+  try { data = await call('GET', `/api/console/companies/${encodeURIComponent(slug)}/capabilities`); } catch { return; }
+  const { defs } = data;
+  let flags = { ...data.flags };
+  const where = (k) => (defs[k].owner ? (k === 'ack' ? 'Web' : 'App update 2.6') : (k === 'hide_from_staff' || k === 'silent' ? (k === 'silent' ? 'App update 2.6' : 'Web') : 'Web'));
+  const hints = {
+    hide_from_staff: 'Staff don’t see their own screenshots or the gallery. Enforced on the server, not just hidden.',
+    silent: 'No capture sound, flash or reminder in the desktop app.',
+    auto_start: 'The app opens at sign-in and starts tracking by itself.',
+    no_stop: 'Stop and pause are removed. Only an admin can correct time.',
+    no_breaks: 'Break buttons and break rules are removed for this company.',
+    ack: 'Shown once on first sign-in. Recommended where the law asks for notice.',
+  };
+  const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" data-k="${k}"><i></i></button>`;
+  const rowFor = (k) => `<div class="cx-cap"><div><b>${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c"><span class="chip">${where(k)}</span>${sw(k)}</div></div>`;
+  const render = () => {
+    const anyOn = Object.keys(defs).some((k) => flags[k]);
+    host.hidden = false;
+    const ch = c.channel === 'early' ? 'early' : 'stable';
+    host.innerHTML = `<h2>Releases for this company</h2>
+      <div class="cx-cap"><div><b>Channel</b><small>Early access gets every new release the moment you save it. Or pick releases one at a time from the Releases page.</small></div>
+        <div class="seg" role="group" aria-label="Channel"><button type="button" data-ch="stable" aria-pressed="${ch === 'stable'}">Stable</button><button type="button" data-ch="early" aria-pressed="${ch === 'early'}">Early access</button></div></div>
+      <h2 style="margin-top:20px">Enforced capture</h2>
+      <p class="cn-note">What this company’s staff experience. The owner sets how often screenshots are taken in their own Settings. These change <b>${esc(c.name)} only</b> — every other company keeps today’s defaults.</p>
+      ${Object.keys(defs).map(rowFor).join('')}
+      <div class="cx-cap-bar" hidden><span class="cn-note" id="cap-n"></span><span class="sp" style="flex:1"></span><button class="cn-btn" type="button" id="cap-discard">Discard</button><button class="cn-btn pri" type="button" id="cap-save">Save changes</button></div>`;
+    host.querySelectorAll('.cx-sw').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.k; flags[k] = !flags[k]; b.setAttribute('aria-checked', String(flags[k])); dirty(); }));
+    host.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', async () => { try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/channel`, { channel: b.dataset.ch }); c.channel = b.dataset.ch; toast('Saved'); render(); } catch (e) { toast(e.message, true); } }));
+    host.querySelector('#cap-discard').addEventListener('click', () => { flags = { ...data.flags }; render(); });
+    host.querySelector('#cap-save').addEventListener('click', save);
+    dirty();
+  };
+  const changedKeys = () => Object.keys(defs).filter((k) => flags[k] !== data.flags[k]);
+  function dirty() {
+    const n = changedKeys().length;
+    const bar = host.querySelector('.cx-cap-bar'); if (!bar) return;
+    bar.hidden = n === 0;
+    if (n) host.querySelector('#cap-n').textContent = `${n} ${n === 1 ? 'change' : 'changes'} to ${c.name}. Applies to this company only and is logged.`;
+  }
+  async function save() {
+    const body = {}; for (const k of changedKeys()) body[k] = flags[k];
+    try { data = await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/capabilities`, body); flags = { ...data.flags }; toast('Saved'); render(); }
+    catch (e) { toast(e.message, true); }
+  }
+  render();
+}
+
+// ---------------- Releases ----------------
+let relFilter = 'all';
+export async function releasesPage(api, again = false) {
+  const { call, top, root, esc, toast, wireOut, signOut, enter, skeleton } = api;
+  if (!again) skeleton(false);
+  let d;
+  try { d = await call('GET', '/api/console/releases'); } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
+  document.title = 'Releases · Owner console';
+  const notEveryone = d.releases.filter((r) => r.audience !== 'everyone').length;
+  const shown = d.releases.filter((r) => relFilter === 'all' || (relFilter === 'web' && r.kind === 'web') || (relFilter === 'desktop' && r.kind === 'desktop') || (relFilter === 'partial' && r.audience !== 'everyone'));
+  const aud = (r) => r.audience === 'everyone' ? '<span class="pill green"><i></i>Everyone</span>' : r.audience === 'nobody' ? '<span class="pill idle"><i></i>Nobody yet</span>' : `<span class="pill amber"><i></i>${r.reach} ${r.reach === 1 ? 'company' : 'companies'}</span>`;
+  root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
+    <header class="cx-h"><h1>Releases</h1><p>Every update to the website and the desktop app. A release only reaches a company once you choose it.</p></header>
+    <section class="panel cx-p"><div class="cx-row" style="border-top:0;padding-top:0"><div><b>New companies start on</b><small>What a company gets the day it signs up, before you give it anything early.</small></div>
+      <div class="seg" role="group" aria-label="New companies start on"><button type="button" data-nd="stable" aria-pressed="${d.new_default === 'stable'}">Stable only</button><button type="button" data-nd="all" aria-pressed="${d.new_default === 'all'}">Everything released so far</button></div></div></section>
+    <section class="panel cx-p">
+      <div class="seg" role="group" aria-label="Filter" style="align-self:flex-start">${[['all', `All ${d.releases.length}`], ['web', 'Web'], ['desktop', 'Desktop'], ['partial', `Not everyone ${notEveryone}`]].map(([k, l]) => `<button type="button" data-rf="${k}" aria-pressed="${relFilter === k}">${l}</button>`).join('')}</div>
+      ${shown.length ? `<div class="tw"><table class="t"><thead><tr><th>Release</th><th>Type</th><th>Who has it</th><th></th></tr></thead><tbody>${shown.map((r) => `<tr class="go" data-key="${esc(r.key)}" tabindex="0"><td><b>${esc(r.title)}</b>${r.note ? `<small class="rel-sub">${esc(r.note)}</small>` : ''}</td><td><span class="chip">${r.kind === 'desktop' ? 'Desktop' : 'Web'}${r.version ? ` ${esc(r.version)}` : ''}</span></td><td>${aud(r)}${r.paused ? ' <span class="pill idle"><i></i>Paused</span>' : ''}</td><td class="r"><span class="cn-note">Manage ›</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="cn-note">No releases yet. One is added here the first time you stage a web feature or a desktop build.</p>'}
+    </section>
+    <p class="cx-note ok"><svg viewBox="0 0 24 24" class="cx-i"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.5"/></svg><span><b>Installers stay signed and notarized.</b> Choosing who gets a release only changes who is offered it. The packages themselves are never touched.</span></p>
+  </main>`;
+  wireOut(); if (!again) enter(root.querySelector('.cn-wrap'));
+  root.querySelectorAll('[data-nd]').forEach((b) => b.addEventListener('click', async () => { try { await call('POST', '/api/console/releases/new-default', { value: b.dataset.nd }); toast('Saved'); releasesPage(api, true); } catch (e) { toast(e.message, true); } }));
+  root.querySelectorAll('[data-rf]').forEach((b) => b.addEventListener('click', () => { relFilter = b.dataset.rf; releasesPage(api, true); }));
+  const go = (el) => { if (el) location.hash = `#/release/${el.dataset.key}`; };
+  root.querySelectorAll('[data-key]').forEach((tr) => { tr.addEventListener('click', () => go(tr)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(tr); } }); });
+}
+
+export async function releaseDetail(api, key, again = false) {
+  const { call, top, root, esc, toast, wireOut, signOut, enter, skeleton } = api;
+  if (!again) skeleton(false);
+  let r;
+  try { r = await call('GET', `/api/console/releases/${encodeURIComponent(key)}`); } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><a class="cn-back" href="#/releases">${rel_back()}Releases</a><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
+  document.title = `${r.title} · Releases`;
+  let companies = [...r.companies], audience = r.audience;
+  const names = r.names || {};
+  const allSlugs = Object.keys(names);
+  const chip = (s) => `<span class="cx-tag">${esc(names[s] || s)}<button type="button" data-rm="${esc(s)}" aria-label="Remove">✕</button></span>`;
+  const draw = () => {
+    const changed = audience !== r.audience || JSON.stringify(companies.sort()) !== JSON.stringify([...r.companies].sort());
+    root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
+      <a class="cn-back" href="#/releases">${rel_back()}Releases</a>
+      <header class="cx-h" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div><h1>${esc(r.title)}</h1><p>${esc(r.note || '')} <span class="chip">${r.kind === 'desktop' ? 'Desktop' : 'Web'}${r.version ? ` ${esc(r.version)}` : ''}</span></p></div></header>
+      <section class="panel cx-p"><h2>Who gets this release</h2><p class="cn-note">Anyone not chosen keeps what they have now.</p>
+        <div class="seg" role="group" aria-label="Audience" style="align-self:flex-start">${[['nobody', 'Nobody'], ['chosen', 'Chosen companies'], ['everyone', 'Everyone']].map(([k, l]) => `<button type="button" data-aud="${k}" aria-pressed="${audience === k}">${l}</button>`).join('')}</div>
+        <div class="cx-pick" ${audience === 'chosen' ? '' : 'hidden'}>
+          <div class="cx-tags">${companies.map(chip).join('')}<select id="rel-add"><option value="">Add a company…</option>${allSlugs.filter((s) => !companies.includes(s)).map((s) => `<option value="${esc(s)}">${esc(names[s] || s)}</option>`).join('')}</select></div>
+          <p class="cn-note">${companies.length} of ${allSlugs.length} chosen. Early-access companies also get it automatically.</p></div>
+      </section>
+      <section class="panel cx-p"><h2>If something goes wrong</h2>
+        <div class="cx-row" style="border-top:0;padding-top:0"><div><b>${r.paused ? 'Resume this release' : 'Stop offering this release'}</b><small>Companies that already have it keep it. ${r.paused ? 'Offering it resumes.' : 'Nobody new is offered it.'}</small></div><button class="cn-btn" type="button" id="rel-pause">${r.paused ? 'Resume' : 'Pause'}</button></div></section>
+      <section class="panel cx-p"><h2>History</h2>${r.history.length ? `<ol class="cx-tl">${r.history.map((h) => `<li><b>${esc(h.what)}</b><small>${esc(h.who || '')} · ${when(h.at)}</small></li>`).join('')}</ol>` : '<p class="cn-note">No changes yet.</p>'}</section>
+      ${changed ? `<div class="cx-cap-bar" style="position:sticky;bottom:12px;background:var(--pane);border:1px solid var(--line2);border-radius:12px;padding:12px 16px"><span class="cn-note">Unsaved changes. Offered the next time each app checks for updates.</span><span class="sp" style="flex:1"></span><button class="cn-btn" type="button" id="rel-discard">Discard</button><button class="cn-btn pri" type="button" id="rel-save">Save changes</button></div>` : ''}
+    </main>`;
+    wireOut();
+    root.querySelectorAll('[data-aud]').forEach((b) => b.addEventListener('click', () => { audience = b.dataset.aud; draw(); }));
+    root.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { companies = companies.filter((s) => s !== b.dataset.rm); draw(); }));
+    const add = root.querySelector('#rel-add'); if (add) add.addEventListener('change', () => { if (add.value) { companies.push(add.value); draw(); } });
+    root.querySelector('#rel-pause').addEventListener('click', async () => { try { await call('POST', `/api/console/releases/${encodeURIComponent(key)}`, { paused: !r.paused }); toast(r.paused ? 'Resumed' : 'Paused'); releaseDetail(api, key, true); } catch (e) { toast(e.message, true); } });
+    const save = root.querySelector('#rel-save');
+    if (save) save.addEventListener('click', async () => { try { await call('POST', `/api/console/releases/${encodeURIComponent(key)}`, { audience, companies }); toast('Saved'); releaseDetail(api, key, true); } catch (e) { toast(e.message, true); } });
+    const disc = root.querySelector('#rel-discard'); if (disc) disc.addEventListener('click', () => { companies = [...r.companies]; audience = r.audience; draw(); });
+  };
+  draw(); if (!again) enter(root.querySelector('.cn-wrap'));
+}
+function rel_back() { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>'; }

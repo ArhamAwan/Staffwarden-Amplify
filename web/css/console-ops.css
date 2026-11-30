@@ -1,0 +1,62 @@
+/* Console pages for running the service: Encryption, capabilities, releases. Uses the console's own colours. */
+.cx-h h1 { margin: 0; font: 600 30px/1.15 var(--serif); letter-spacing: -.01em; }
+.cx-h p { margin: 6px 0 0; color: var(--muted); max-width: 640px; }
+.cx-i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.cx-stat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line2); border-radius: 12px; background: var(--pane); }
+.cx-stat > div { padding: 18px 22px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; border-left: 1px solid var(--line2); min-width: 0; }
+.cx-stat > div:first-child { border-left: 0; }
+.cx-stat small { color: var(--muted); font-size: 13px; }
+.cx-stat b { font: 650 20px/1.25 var(--sans); } .cx-stat b.ok { color: var(--ok); } .cx-stat b.bad { color: var(--bad); }
+.cx-stat .cx-sm { margin-top: 6px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
+.cx-p { gap: 16px; }
+.cx-big { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.cx-big b { font: 600 34px/1 var(--serif); } .cx-big span:not(.pill) { color: var(--muted); }
+.cx-bar { height: 9px; border-radius: 99px; background: var(--c-47); border: 1px solid var(--line2); overflow: hidden; }
+.cx-bar i { display: block; height: 100%; background: var(--c-842); border-radius: 99px; transition: width .6s var(--ease); }
+.cx-bar.sm { height: 7px; min-width: 120px; }
+.cx-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--line2); }
+.cx-row small, .cx-ck small, .cx-fp small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; max-width: 520px; }
+.cx-ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cx-sm { height: 32px; padding: 0 11px; font-size: 13px; }
+.cx-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cx-cks { list-style: none; margin: 0; padding: 0; }
+.cx-ck { display: flex; align-items: flex-start; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line2); }
+.cx-ck > div { flex: 1; min-width: 0; }
+.cx-ck .cn-btn, .cx-ck .pill { margin-left: 8px; align-self: center; }
+.cx-box { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line); display: grid; place-items: center; flex: none; margin-top: 1px; }
+.cx-ck.done .cx-box { background: var(--ok); border-color: var(--ok); color: #0B1F14; }
+.cx-ck.done .cx-box svg { width: 14px; height: 14px; stroke-width: 3; }
+.cx-fp { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--line2); }
+.cx-fp > div { flex: 1; min-width: 200px; } .cx-fp .mono { font-size: 15px; font-weight: 650; }
+.cx-note { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--c-632); color: var(--warn); font-size: 13.5px; }
+.cx-note.ok { background: var(--c-846); color: var(--ok); } .cx-note svg { margin-top: 2px; } .cx-note b { color: var(--ink); }
+@media (max-width: 760px) { .cx-stat { grid-template-columns: 1fr; } .cx-stat > div { border-left: 0; border-top: 1px solid var(--line2); } .cx-stat > div:first-child { border-top: 0; } }
+@media (prefers-reduced-motion: reduce) { .cx-bar i { transition: none; } }
+
+/* Capabilities panel on a company page */
+.cx-cap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line2); }
+.cx-cap:first-of-type { border-top: 0; }
+.cx-cap > div:first-child { min-width: 0; } .cx-cap b { font-size: 14.5px; } .cx-cap small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.cx-cap-c { display: flex; align-items: center; gap: 12px; flex: none; }
+.chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--c-47); border: 1px solid var(--line2); color: var(--muted); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.cx-sw { width: 42px; height: 24px; border-radius: 999px; border: 0; background: var(--line); position: relative; cursor: pointer; flex: none; transition: background .15s; padding: 0; }
+.cx-sw i { position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.cx-sw[aria-checked="true"] { background: var(--c-842); }
+.cx-sw[aria-checked="true"] i { left: 21px; }
+.cx-cap-bar { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line2); }
+
+/* Releases */
+.rel-sub { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.cx-pick { padding-top: 6px; }
+.cx-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; border: 1px solid var(--line2); border-radius: 10px; background: var(--c-921); padding: 6px; }
+.cx-tag { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border-radius: 7px; background: var(--c-47); border: 1px solid var(--line2); font-size: 13px; font-weight: 600; }
+.cx-tag button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; width: 20px; height: 20px; border-radius: 5px; }
+.cx-tag button:hover { color: var(--ink); background: var(--line); }
+.cx-tags select { border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; padding: 4px 6px; cursor: pointer; }
+.cx-tl { list-style: none; margin: 0; padding: 0; } .cx-tl li { padding: 10px 0; border-top: 1px solid var(--line2); } .cx-tl li:first-child { border-top: 0; }
+.cx-tl b { display: block; font-size: 14px; font-weight: 600; } .cx-tl small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+table.t tr.go { cursor: pointer; } table.t tr.go:hover td { background: var(--c-47); }
+
+.cx-cap .seg { flex: none; }
+.cx-cap .seg button { white-space: nowrap; }

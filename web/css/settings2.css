@@ -62,7 +62,8 @@
 .sx .srow.tog { grid-template-columns: minmax(0, 1fr) auto; }
 .sx .srow:has(.unit-in) { grid-template-columns: minmax(0, 1fr) 150px; }
 .sx .srow:has(.seg-r) { grid-template-columns: minmax(0, 1fr) auto; }
-.sx .srow.sx-tags { grid-template-columns: minmax(0, 1fr); }
+.sx .srow.sx-tags, .sx .srow:has(.sx-prog) { grid-template-columns: minmax(0, 1fr); }
+.sx .srow:has(.sx-prog) .srow-c { width: 100%; margin-top: 10px; }
 .sx .srow.sx-tags .srow-c { align-items: stretch; }
 .sx-hol { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; }
 .sx-flash { animation: sxFlash 1.8s ease-out; border-radius: 10px; }
@@ -273,3 +274,10 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
   .sx #set-company .co-cols { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 22px; }
   .sx #set-company .co-pv { max-width: none; position: sticky; top: 20px; }
 }
+
+/* Storage: encryption is always on, so it is shown as a state, not a switch */
+.sx-enc { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 999px; background: color-mix(in srgb, var(--work) 16%, transparent); color: var(--work); font-weight: 650; font-size: 13px; }
+.sx-enc svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
+.sx-prog { height: 8px; width: 100%; border-radius: 99px; background: var(--line-2); border: 1px solid var(--line); overflow: hidden; }
+.sx-prog i { display: block; height: 100%; border-radius: 99px; background: var(--lilac); transition: width .6s ease; }
+@media (prefers-reduced-motion: reduce) { .sx-prog i { transition: none; } }

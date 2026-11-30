@@ -1,6 +1,7 @@
 'use strict';
 const path = require('node:path');
 const { createApp } = require('./app');
+const shotcrypt = require('./lib/shotcrypt');
 
 const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
@@ -15,6 +16,11 @@ const appOpts = {
   idleLimitMin: num(process.env.IDLE_LIMIT_MIN, 10),
   proxySecret: process.env.WORKHELM_PROXY_SECRET || '',
 };
+// The screenshot master key: required in production, so the server never quietly saves plaintext.
+try {
+  const k = shotcrypt.loadMasterKey(process.env, { dataDir, production: process.env.NODE_ENV === 'production' });
+  appOpts.shotKeys = { current: k.id, masters: { [k.id]: k.key }, fingerprint: k.fingerprint };
+} catch (e) { console.error(e.message); process.exit(1); }
 const BASE_DOMAIN = (process.env.BASE_DOMAIN || '').trim().toLowerCase();
 let app, platform = null;
 if (BASE_DOMAIN) {

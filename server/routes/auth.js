@@ -146,7 +146,7 @@ module.exports = (ctx) => {
     app_tracking: false,        // which apps and sites are used is not tracked
     task_review_required: cfg.taskReviewRequired !== false,
     team_visibility: ['everyone', 'team', 'off'].includes(cfg.teamVisibility) ? cfg.teamVisibility : 'everyone',
-    require_latest_app: cfg.requireLatestApp !== false,
+    require_latest_app: ctx.desktopGate ? ctx.desktopGate().require : cfg.requireLatestApp !== false,
     pause_reasons: PAUSE_REASONS,
   }), { client: true });
   function mine(user, want, s) {

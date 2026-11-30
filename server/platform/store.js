@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 8;
+const VERSION = 9;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -110,6 +110,22 @@ function openStore(file) {
     const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
     if (!cols.includes('custom_cents')) db.exec('ALTER TABLE companies ADD COLUMN custom_cents INTEGER');
     if (!cols.includes('custom_note')) db.exec('ALTER TABLE companies ADD COLUMN custom_note TEXT');
+  }
+  // 9: platform settings (key-value), what each company is allowed (capabilities, channel), and releases
+  if (v < 9) {
+    db.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    if (!cols.includes('capabilities')) db.exec("ALTER TABLE companies ADD COLUMN capabilities TEXT NOT NULL DEFAULT '{}'");
+    if (!cols.includes('channel')) db.exec("ALTER TABLE companies ADD COLUMN channel TEXT NOT NULL DEFAULT 'stable'");
+    db.exec(`CREATE TABLE IF NOT EXISTS releases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, title TEXT NOT NULL, note TEXT,
+      kind TEXT NOT NULL CHECK (kind IN ('web','desktop')), version TEXT,
+      audience TEXT NOT NULL DEFAULT 'nobody' CHECK (audience IN ('nobody','chosen','everyone')),
+      companies TEXT NOT NULL DEFAULT '[]', spread_days INTEGER NOT NULL DEFAULT 0,
+      paused INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, released_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS release_log (id INTEGER PRIMARY KEY AUTOINCREMENT, release_key TEXT NOT NULL, at TEXT NOT NULL, who TEXT, what TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_release_log ON release_log(release_key, id);`);
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;

@@ -108,8 +108,8 @@ module.exports = (ctx) => {
 
   route('GET', '/api/admin/storage', ({ user }) => {
     needOwner(user);
-    let bytes = 0, files = 0;
-    for (const f of fs.readdirSync(shotDir)) { try { bytes += fs.statSync(path.join(shotDir, f)).size; files++; } catch { /* gone */ } }
-    return { files, bytes, screenshots: db.prepare('SELECT COUNT(*) n FROM screenshots WHERE deleted = 0').get().n };
+    const st = ctx.shotStats();
+    // every screenshot is encrypted when it arrives; `secured` counts the older ones already done
+    return { files: st.total, bytes: st.bytes, screenshots: db.prepare('SELECT COUNT(*) n FROM screenshots WHERE deleted = 0').get().n, encryption: { on: true, secured: st.secured, total: st.total } };
   });
 };
