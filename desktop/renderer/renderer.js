@@ -784,13 +784,27 @@ function startFailed(r, errEl) {
   }
 }
 
+// Opening: show what was there last time straight away (kept on this computer), then check with the server.
+// On a slow connection the window is usable at once instead of empty while it waits.
 async function boot() {
+  let shown = false, early = null;
+  try {
+    const q = await API.quickState();
+    // signed in: ask for the projects and tasks at the same time as who we are, not after
+    if (q && q.loggedIn && !q.cached) early = Promise.all([API.projects().catch(() => null), loadTasks().catch(() => {})]);
+    if (q && q.cached && q.user && q.user.consented) {
+      me = q.user; settings = q.settings || settings; tz = q.user.tz_offset_min ?? tz;
+      projects = Array.isArray(q.projects) ? q.projects : []; myTasks = Array.isArray(q.tasks) ? q.tasks : [];
+      mainView(q.status); shown = true;
+    }
+  } catch { /* no copy yet: wait for the server as before */ }
   const s = await API.state();
   if (!s.loggedIn) return loginView(s.serverUrl, '', s.fixedServer);
-  if (!s.user) return loginView(s.serverUrl, 'Cannot reach the server. Check your internet connection.', s.fixedServer);
+  if (!s.user) { if (shown) return; return loginView(s.serverUrl, 'Cannot reach the server. Check your internet connection.', s.fixedServer); }
   me = s.user; settings = s.settings || settings; tz = s.user.tz_offset_min ?? tz;
   if (!s.user.consented) { const pc = s.user.policy_changes; return pc && pc.reaccept && ((pc.news || []).length || (pc.settings || []).length) ? changesView(pc) : policyView(); }
-  const [p] = await Promise.all([API.projects(), loadTasks()]);
+  if (shown) { refreshLists(true); return; }
+  const [p] = await (early || Promise.all([API.projects(), loadTasks()]));
   projects = Array.isArray(p) ? p : [];
   mainView(s.status);
 }
@@ -831,13 +845,14 @@ API.onEvent((e) => {
 });
 API.onConfirmStop(() => { if ($('hero') && lastStatus && lastStatus.active) openOverlay('stop', $('stop')); });
 // New or changed projects and tasks (made on the website): reload both, and redraw only if something changed.
-API.onTasksChanged(async () => {
+API.onTasksChanged(() => refreshLists());
+async function refreshLists(force) {
   if (!$('body')) return;
-  const before = JSON.stringify([projects, myTasks]);
+  const before = force ? '' : JSON.stringify([projects, myTasks]);
   try { const p = await API.projects(); if (Array.isArray(p)) projects = p; } catch { /* keep the list we have */ }
   await loadTasks().catch(() => {});
   if (JSON.stringify([projects, myTasks]) === before) return;
   if (overlay === 'picker') { const q = $('pkq'); if (q) q.dispatchEvent(new Event('input')); }
   bodyKey = null; if (lastStatus) update(lastStatus);
-});
+}
 boot();

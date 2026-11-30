@@ -109,6 +109,20 @@ let quitting = false;
 
 // ---------- config (token encrypted with the OS keychain when available) ----------
 const cfgFile = () => path.join(app.getPath('userData'), 'config.json');
+// What the window last showed (who, settings, projects, tasks), kept on this computer so the window can
+// open straight away next time and refresh from the server in the background. Only for the same sign-in.
+const bootFile = () => path.join(app.getPath('userData'), 'boot-cache.json');
+let bootCache = null, bootTimer = null;
+function loadBoot() { try { bootCache = JSON.parse(fs.readFileSync(bootFile(), 'utf8')); } catch { bootCache = null; } }
+function keepBoot(part) {
+  if (!config.token) return;
+  const server = String(config.serverUrl || '');
+  if (!bootCache || bootCache.server !== server) bootCache = { server };
+  Object.assign(bootCache, part, { at: Date.now() });
+  clearTimeout(bootTimer);
+  bootTimer = setTimeout(() => { try { fs.writeFileSync(bootFile(), JSON.stringify(bootCache)); } catch { /* next time */ } }, 400);
+}
+function dropBoot() { bootCache = null; clearTimeout(bootTimer); try { fs.unlinkSync(bootFile()); } catch { /* not there */ } }
 function loadConfig() {
   try {
     const raw = JSON.parse(fs.readFileSync(cfgFile(), 'utf8'));
@@ -718,12 +732,13 @@ handle('open-dashboard', () => { if (panel && !panel.isDestroyed()) panel.hide()
 handle('quit-app', () => { if (panel && !panel.isDestroyed()) panel.hide(); app.quit(); return { ok: true }; });
 
 async function loadSettings() {
-  try { settings = await client.settings(); } catch { /* older server or offline: built-in defaults apply */ }
+  try { settings = await client.settings(); keepBoot({ settings }); } catch { /* older server or offline: built-in defaults apply */ }
   applyPrivacySettings(settings);
   return settings;
 }
 function applyUser(u) {
   user = u;
+  if (u && u.id) keepBoot({ user: u });
   if (u && u.id) { config.owner = `${String(config.serverUrl || '').replace(/\/+$/, '')}|${u.id}`; if (queue) queue.setOwner(config.owner); }
   // the work day: for a shift past midnight it starts later than midnight, so the whole shift is one day
   if (u && u.tz_offset_min != null) {
@@ -751,13 +766,23 @@ function keepAwake() {
   else if (!want && awakeId != null) { try { powerSaveBlocker.stop(awakeId); } catch { /* already gone */ } awakeId = null; }
 }
 
+// The window opens with what it showed last time (no waiting for the server), then 'state' refreshes it.
+handle('quick-state', async () => {
+  if (!config.token) return { loggedIn: false, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER };
+  const b = bootCache && bootCache.server === String(config.serverUrl || '') ? bootCache : null;
+  const u = user || (b && b.user);
+  if (!u || !b || !Array.isArray(b.projects)) return { loggedIn: true, cached: false };
+  return { loggedIn: true, cached: true, user: u, settings: settings || b.settings || null, projects: b.projects, tasks: b.tasks || [], serverUrl: config.serverUrl, status: status() };
+});
+
 handle('state', async () => {
   if (!config.token) return { loggedIn: false, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER };
+  const settingsP = loadSettings();   // at the same time as who we are, not after it
   try { applyUser(await client.me()); } catch (e) {
-    if (e instanceof ApiError && e.status === 401) { config.token = null; config.owner = null; if (queue) queue.setOwner(null); saveConfig(); return { loggedIn: false, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER }; }
+    if (e instanceof ApiError && e.status === 401) { dropBoot(); config.token = null; config.owner = null; if (queue) queue.setOwner(null); saveConfig(); return { loggedIn: false, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER }; }
     return { loggedIn: true, offline: true, user, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER, settings, status: status() };
   }
-  await loadSettings();
+  await settingsP;
   pollNotifications().catch(() => {});   // sets the starting point straight away, so nothing new is missed
   return { loggedIn: true, user, serverUrl: config.serverUrl, settings, status: status() };
 });
@@ -772,7 +797,7 @@ handle('login', async ({ serverUrl, email, password }) => {
   tracker.client = client;
   updater.baseUrl = config.serverUrl;
   const r = await client.login(email, password);
-  config.token = r.token; applyUser(r.user); saveConfig();
+  dropBoot(); config.token = r.token; applyUser(r.user); saveConfig();
   live.baseUrl = config.serverUrl.replace(/\/+$/, ''); live.reconnect();
   return { user };
 });
@@ -791,13 +816,13 @@ handle('open-forgot', ({ serverUrl } = {}) => { const u = allowedServer(serverUr
 handle('logout', async () => {
   if (tracker.status().active) return { error: 'Stop the timer before signing out.' };
   try { await client.req('POST', '/api/auth/logout'); } catch { /* offline: token is discarded locally anyway */ }
-  config.token = null; config.owner = null; user = null; if (queue) queue.setOwner(null); saveConfig(); live.reconnect();
+  config.token = null; config.owner = null; user = null; dropBoot(); if (queue) queue.setOwner(null); saveConfig(); live.reconnect();
   return { ok: true };
 });
 
 handle('accept-policy', async () => { await client.acceptPolicy(); applyUser(await client.me()); taskNudge().catch(() => {}); return { user }; });
-handle('projects', () => client.projects());
-handle('my-tasks', () => client.myTasks());
+handle('projects', async () => { const p = await client.projects(); if (Array.isArray(p)) keepBoot({ projects: p }); return p; });
+handle('my-tasks', async () => { const t = await client.myTasks(); if (Array.isArray(t)) keepBoot({ tasks: t }); return t; });
 handle('task-status', async (id, status) => { const r = await client.setTaskStatus(id, status); taskNudge().catch(() => {}); return r; });
 handle('request-permission', async () => { const p = await requestScreenAccess(); push(); return { permission: p }; });
 
@@ -891,6 +916,7 @@ app.whenReady().then(() => {
     ]));
   }           // another Staffwarden is running; this one hands over or closes (above)
   loadConfig();
+  loadBoot();
   build();
   // Start with the computer, so a timer that was running before a restart carries on by itself.
   // Starting with the computer is the person's choice (it is their computer): off unless they turn it on.

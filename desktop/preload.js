@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // The renderer gets exactly these calls and nothing else.
 contextBridge.exposeInMainWorld('tracker', {
   state: () => ipcRenderer.invoke('state'),
+  quickState: () => ipcRenderer.invoke('quick-state'),
   login: (p) => ipcRenderer.invoke('login', p),
   findCompany: (email) => ipcRenderer.invoke('find-company', { email }),
   openForgot: (serverUrl) => ipcRenderer.invoke('open-forgot', { serverUrl }),
