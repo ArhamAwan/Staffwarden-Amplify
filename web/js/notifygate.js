@@ -118,6 +118,8 @@ async function checkNow(saySo) {
 
 export async function requireNotifications() {
   if (!S.me || S.me.kind === 'client' || S.me.preview || isDesktopApp()) return;
+  // a company that doesn't notify its employees: no gate, and no push sign-up (so nothing is ever sent)
+  if (S.me.capabilities && S.me.capabilities.quiet) return;
   await checkNow(false);
   if (watching) return;
   watching = true;

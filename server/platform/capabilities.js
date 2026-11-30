@@ -19,6 +19,9 @@
 //                     manual break/stop while this is on; automatic pauses for sleep/idle still work)
 //   no_breaks        desktop app (the "Pause (break)" controls are removed) + server (the pause API refuses
 //                     a manual break while this is on; automatic away/idle pauses are unaffected)
+//   quiet            desktop app (every OS notification is suppressed — one guard on the popup funnel; the
+//                     owner's boost cheer is a window, not a notification, so it still shows) + web (the
+//                     "turn on notifications" gate and push sign-up are skipped). Managers are never quiet.
 // Monitoring is disclosed to every employee through the one-time consent screen they accept before tracking
 // can start (POLICY_VERSION), and through an always-visible note in the desktop app's Settings. There is no
 // per-start acknowledgment step.
@@ -31,6 +34,7 @@ const FLAGS = {
   auto_start: { def: false, owner: true, label: 'Start when the laptop opens' },
   no_stop: { def: false, owner: true, label: 'Staff can’t stop the timer' },
   no_breaks: { def: false, owner: true, label: 'No breaks' },
+  quiet: { def: false, owner: true, label: 'No notifications' },
 };
 const KEYS = Object.keys(FLAGS);
 

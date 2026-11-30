@@ -246,7 +246,14 @@ async function captureScreens() {
 // Every pop-up goes through here: when the system refuses one (notifications switched off for the app,
 // a missing Windows shortcut...), it is sent to the developer's error reports instead of failing silently.
 let popupFailReported = false;
+// A company with the `quiet` capability doesn't disturb its employees with any app notifications
+// (screenshots, idle, away, shift reminders, tasks, updates, the still-running nudge). Every one of
+// them goes through this single funnel, so one guard covers them all. The owner's boost cheer is a
+// separate on-screen window, not a notification, so it still reaches them. Managers are never quiet.
+const quietMode = () => !!(caps && caps.quiet);
+const NOOP_NOTIF = { on() { return this; }, show() {}, close() {} };
 function popup(opts) {
+  if (quietMode()) return NOOP_NOTIF;
   const n = new Notification(opts);
   n.on('failed', (_e, err) => reportDesktopError(`Notification failed: ${String(err || 'unknown').slice(0, 160)}`, `${process.platform} ${process.arch} ${app.getVersion()}`));
   return n;
