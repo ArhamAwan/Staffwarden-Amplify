@@ -8,7 +8,7 @@
 .sx-nav { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; padding: 4px 2px 18px; }
 .sx-nav h1 { margin: 4px 10px 14px; font-size: 24px; font-weight: 650; letter-spacing: -.01em; }
 .sx-find { display: flex; align-items: center; gap: 8px; height: 38px; margin: 0 2px 12px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--c-7); color: var(--muted); }
-.sx-find:focus-within { border-color: var(--lilac); box-shadow: 0 0 0 3px var(--c-28); }
+.sx-find:has(:focus-visible) { border-color: var(--lilac); box-shadow: 0 0 0 3px var(--c-28); }
 .sx-find .ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; }
 .sx-find input { all: unset; flex: 1; min-width: 0; font-size: 14px; color: var(--ink); }
 .sx-find input::placeholder { color: var(--muted); opacity: .8; }
@@ -171,3 +171,61 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
   .sx .srow:has(.seg-r) .srow-c, .sx .srow.wide:has(.days) .srow-c { align-items: flex-start; }
   .sx #set-company .co-cols { display: flex; }
 }
+
+/* ---- the menu: header with the pin, groups that fold, and the icon strip that opens when pointed at ---- */
+.sx-nvh { display: flex; align-items: center; gap: 6px; margin: 4px 2px 14px 10px; }
+.sx-nvh h1 { margin: 0 !important; flex: 1; white-space: nowrap; }
+.sx-pin, .sx-rfind { all: unset; box-sizing: border-box; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); cursor: pointer; flex: none; }
+.sx-pin:hover, .sx-rfind:hover { background: var(--line-2); color: var(--ink); }
+.sx-pin:focus-visible, .sx-rfind:focus-visible, .sx-ng:focus-visible { outline: 2px solid var(--lilac); outline-offset: 1px; }
+.sx-pin .ic, .sx-rfind .ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sx-rfind, .sx-sep { display: none; }
+.sx-ng { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; padding: 13px 10px 4px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.sx-ng:hover { color: var(--ink); }
+.sx-ng .ic { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; flex: none; transition: transform .18s ease; }
+.sx-ng[aria-expanded="false"] .ic { transform: rotate(-90deg); }
+.sx-ng .sx-gc { margin-left: auto; font-weight: 500; font-size: 11.5px; display: none; }
+.sx-ng[aria-expanded="false"] .sx-gc { display: inline; }
+.sx-ng.has { color: var(--lilac); }
+.sx-gdot { width: 7px; height: 7px; border-radius: 50%; background: var(--late); flex: none; }
+.sx-gdot[hidden] { display: none; }
+.sx-gl { display: flex; flex-direction: column; gap: 1px; }
+.sx-gl[hidden] { display: none; }
+.sx-ni span, .sx-ni em { white-space: nowrap; }
+
+@media (min-width: 1081px) {
+  .sx-navw { position: sticky; top: 14px; z-index: 40; align-self: start; height: calc(100vh - 28px); }
+  .sx-navw .sx-nav { position: static; height: 100%; max-height: 100%; }
+  .sx.sx-folded, .sx.sx-folded[data-sec] { grid-template-columns: 64px minmax(0, 1fr); gap: 28px; }
+  .sx.sx-folded .sx-nav { position: absolute; left: 0; top: 0; width: 64px; height: auto; max-height: 100%; padding: 4px 8px 14px; border-radius: 16px; border: 1px solid transparent; overflow-x: hidden;
+    transition: width .24s cubic-bezier(.2, .8, .2, 1), box-shadow .24s, border-color .24s, background-color .24s; }
+  .sx.sx-folded .sx-nav:hover, .sx.sx-folded .sx-nav:has(:focus-visible) { width: 252px; padding: 4px 10px 14px; background: linear-gradient(var(--card), var(--card)), var(--c-7); border-color: var(--glass-edge); box-shadow: 26px 0 60px -26px rgba(0, 0, 0, .65); }
+  html[data-mode="light"] .sx.sx-folded .sx-nav:hover, html[data-mode="light"] .sx.sx-folded .sx-nav:has(:focus-visible) { box-shadow: 26px 0 50px -26px rgba(30, 24, 80, .3); }
+  /* folded: icons only */
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) :is(.sx-nvh h1, .sx-find, .sx-ng, .sx-ni span, .sx-ni em) { display: none; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-nvh { margin: 4px 0 10px; justify-content: center; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) :is(.sx-rfind, .sx-sep) { display: grid; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-rfind { margin: 0 auto 4px; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-sep { width: 26px; height: 1px; background: var(--line); margin: 8px auto; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-gl[hidden] { display: flex; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-ni { justify-content: center; padding: 9px 0; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-dot { position: absolute; top: 6px; right: 8px; margin: 0; }
+  /* opening: the names fade in as the menu widens */
+  .sx.sx-folded .sx-nav:is(:hover, :has(:focus-visible)) :is(.sx-nvh h1, .sx-find, .sx-ng, .sx-ni span, .sx-ni em) { animation: sxFade .2s .06s both; }
+}
+@media (max-width: 1080px) { .sx-pin { display: none; } .sx-nvh { margin: 0 0 12px; } }
+
+/* ---- motion, only in answer to what someone did ---- */
+@keyframes sxIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes sxFade { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+@keyframes sxBar { from { opacity: 0; transform: translateY(22px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes sxDot { from { transform: scale(0); } 60% { transform: scale(1.45); } to { transform: scale(1); } }
+@keyframes sxUnfold { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.sx-main .sset, .sx-main .sx-ov, .sx-res:not([hidden]) { animation: sxIn .3s cubic-bezier(.2, .8, .2, 1) both; }
+.sx-bar:not([hidden]) { animation: sxBar .3s cubic-bezier(.2, .9, .25, 1.1) both; }
+.sx-dot:not([hidden]), .sx-gdot:not([hidden]) { animation: sxDot .3s ease-out both; }
+.sx-gl:not([hidden]) { animation: sxUnfold .22s ease-out both; }
+.sx-ni, .sx-gi, .sx-hit, .sx-ng { transition: background-color .15s, color .15s; }
+.sx .switch span, .sx .switch span::after, .sx .seg-r span { transition: background-color .18s, transform .18s, left .18s, color .15s, box-shadow .15s; }
+@media (prefers-reduced-motion: reduce) { .sx *, .sx *::before, .sx *::after { animation: none !important; transition: none !important; } }
+.sx-ni, .sx-ni:hover, .sx-gi, .sx-gi:hover, .sx-back:hover { text-decoration: none; }

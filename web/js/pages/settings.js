@@ -99,6 +99,34 @@ const OWNER_ONLY = new Set(['billing', 'account']);
 // words people search for that aren't in a section's own text
 const ALSO = { company: 'logo payslip certificate signature stamp brand colour color address tax', formats: 'date time currency money number week country', timeoff: 'leave holiday holidays vacation sick annual paid days', hours: 'shift break schedule late grace target timezone time zone days', shots: 'screenshot blur idle activity monitor', privacy: 'whatsapp password incognito bank hide private blackout', open: 'transparency visibility status colleagues', live: 'signal offline session', integrations: 'google calendar ics outlook apple feed', reports: 'email smtp mail report gmail', chat: 'gif giphy tenor', storage: 'disk space delete purge', billing: 'plan card invoice price payment stripe', account: 'owner admin export close handover', timesheets: 'approve approval lock payroll', tasks: 'review done' };
 
+// the menu: folded to icons unless pinned open (it opens when pointed at), and groups folded by name;
+// both remembered on this computer
+const PANEL_SVG = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M9 4v16M16 9.5 13.5 12l2.5 2.5"/></svg>';
+const PIN_SVG = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M6 17h12l-2-4.5V4H8v8.5z"/></svg>';
+const CHEV_SVG = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
+function navPrefs() {
+  let pinned = false, shut = [];
+  try { pinned = localStorage.getItem('sw-set-pinned') === '1'; shut = JSON.parse(localStorage.getItem('sw-set-shut') || '[]') || []; } catch { /* private window: defaults */ }
+  return { pinned, shut: Array.isArray(shut) ? shut : [] };
+}
+actions['sx-pin'] = (el) => {
+  const sx = el.closest('.sx'), pinned = sx.classList.contains('sx-folded');
+  try { localStorage.setItem('sw-set-pinned', pinned ? '1' : '0'); } catch { /* fine */ }
+  sx.classList.toggle('sx-folded', !pinned);
+  el.innerHTML = pinned ? PANEL_SVG : PIN_SVG;
+  const t = pinned ? 'Fold the menu to icons' : 'Keep the menu open'; el.setAttribute('aria-label', t); el.title = pinned ? `${t}. It opens when you point at it.` : t;
+  if (!pinned) el.blur();
+};
+actions['sx-fold'] = (el) => {
+  const list = el.nextElementSibling, open = list.hidden;
+  list.hidden = !open; el.setAttribute('aria-expanded', String(open));
+  el.classList.toggle('has', !open && !!list.querySelector('.on'));
+  const { shut } = navPrefs(), g = el.dataset.g;
+  try { localStorage.setItem('sw-set-shut', JSON.stringify(open ? shut.filter((x) => x !== g) : [...new Set([...shut, g])])); } catch { /* fine */ }
+  updateBar();
+};
+actions['sx-rfind'] = () => { const i = document.querySelector('.sx-nav [data-sx-find]'); if (i) i.focus(); };
+
 let lastSec = null, pendingHl = null;
 export const settingsPage = {
   title: 'Settings',
@@ -125,16 +153,18 @@ export const settingsPage = {
     const holidays = s.holidays_this_year;
     const navItem = (k) => html`<a class="sx-ni${cur === k ? ' on' : ''}" href="#/settings?sec=${k}" data-sx="${k}" ${cur === k ? raw('aria-current="page"') : ''}>${icon(SEC_ICON[k] || 'gear')}<span>${TITLE[k]}</span><i class="sx-dot" title="Unsaved changes" hidden></i>${OWNER_ONLY.has(k) ? html`<em>Owner</em>` : ''}</a>`;
     const groups = GROUPS.map(([t, ks]) => [t, ks.filter(shown)]).filter(([, ks]) => ks.length);
+    const { pinned, shut } = navPrefs();
     return html`
-      <div class="sx${cur ? ' in-sec' : ''}" data-sec="${cur || 'home'}">
-        <nav class="sx-nav" aria-label="Settings">
-          <h1>Settings</h1>
+      <div class="sx${cur ? ' in-sec' : ''}${pinned ? '' : ' sx-folded'}" data-sec="${cur || 'home'}">
+        <div class="sx-navw"><nav class="sx-nav" aria-label="Settings">
+          <div class="sx-nvh"><h1>Settings</h1><button type="button" class="sx-pin" data-act="sx-pin" aria-label="${pinned ? 'Fold the menu to icons' : 'Keep the menu open'}" title="${pinned ? 'Fold the menu to icons. It opens when you point at it.' : 'Keep the menu open'}">${raw(pinned ? PANEL_SVG : PIN_SVG)}</button></div>
           <label class="sx-find">${icon('search')}<input type="search" data-sx-find placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></label>
+          <button type="button" class="sx-rfind" data-act="sx-rfind" aria-label="Find a setting" title="Find a setting">${icon('search')}</button>
           <div class="sx-groups">
             <a class="sx-ni${cur ? '' : ' on'}" href="#/settings" ${cur ? '' : raw('aria-current="page"')}>${icon('home')}<span>Overview</span></a>
-            ${groups.map(([t, ks]) => html`<div class="sx-ng">${t}</div>${ks.map(navItem)}`)}
+            ${groups.map(([t, ks]) => { const closed = shut.includes(t); return html`<i class="sx-sep" aria-hidden="true"></i><button type="button" class="sx-ng${closed && ks.includes(cur) ? ' has' : ''}" data-act="sx-fold" data-g="${t}" aria-expanded="${String(!closed)}">${raw(CHEV_SVG)}<span>${t}</span><i class="sx-gdot" title="Unsaved changes inside" hidden></i><b class="sx-gc">${ks.length}</b></button><div class="sx-gl" ${closed ? raw('hidden') : ''}>${ks.map(navItem)}</div>`; })}
           </div>
-        </nav>
+        </nav></div>
         <div class="sx-main">
           <a class="sx-back" href="#/settings">${icon('left')}Settings</a>
           <div class="sx-res" data-own="sx-res" hidden aria-live="polite"></div>
@@ -377,6 +407,7 @@ function updateBar() {
   for (const f of saveForms()) for (const n of changedIn(f)) list.push({ f, n, sec: secOf(fieldEl(f, n)) });
   const secs = [...new Set(list.map((x) => x.sec).filter(Boolean))];
   for (const a of document.querySelectorAll('.sx-ni[data-sx]')) { const d = a.querySelector('.sx-dot'); if (d) d.hidden = !secs.includes(a.dataset.sx); }
+  for (const g of document.querySelectorAll('.sx-ng')) { const d = g.querySelector('.sx-gdot'), l = g.nextElementSibling; if (d && l) d.hidden = !(l.hidden && Array.from(l.querySelectorAll('[data-sx]')).some((x) => secs.includes(x.dataset.sx))); }
   document.body.classList.toggle('set-dirty', !!list.length);
   if (!list.length && !barErr) { bar.hidden = true; bar.innerHTML = ''; return; }
   bar.hidden = false;
