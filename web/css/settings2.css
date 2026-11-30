@@ -261,3 +261,15 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
   body:has(.sx.sx-folded) nav.rail.sx-joined { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
 }
 @media (min-width: 1081px) { html[data-mode="light"] .sx.sx-folded .sx-nav { border-left: 1px solid var(--line); } }
+
+/* the overview's two columns pack their cards; Settings uses the page's full width like other pages */
+.sx-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.sx-gcol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@container sxmain (max-width: 720px) { .sx-glance { display: flex; flex-direction: column; } .sx-gcol { display: contents; } }
+@media (max-width: 720px) { .sx-glance { display: flex; flex-direction: column; } .sx-gcol { display: contents; } }
+.sx-main, .sx[data-sec="company"] .sx-main, .sx[data-sec="billing"] .sx-main { max-width: 1180px; }
+/* the company preview sits beside the form whenever the column has room, not only on wide windows */
+@container sxmain (min-width: 780px) {
+  .sx #set-company .co-cols { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 22px; }
+  .sx #set-company .co-pv { max-width: none; position: sticky; top: 20px; }
+}

@@ -158,6 +158,20 @@ const queueFit = () => { if (fitQueued) return; fitQueued = true; requestAnimati
 window.addEventListener('scroll', queueFit, { passive: true });
 window.addEventListener('resize', queueFit);
 
+// the overview's group cards in two columns of about the same height (a card is as tall as its rows),
+// so neither column ends in a gap; on one column they go back to the menu's order
+function glanceCols(groups) {
+  const g = groups.map(([t, ks], n) => [t, ks, n]), h = (list) => list.reduce((a, [, ks]) => a + ks.length + 1.2, 0);
+  let best = null;
+  for (let m = 0; m < 1 << g.length; m++) {
+    if (!(m & 1)) continue;                     // the first group stays on the left
+    const a = g.filter((_, i) => m & (1 << i)), b = g.filter((_, i) => !(m & (1 << i)));
+    const d = Math.abs(h(a) - h(b));
+    if (!best || d < best.d - 0.01) best = { d, cols: [a, b] };
+  }
+  return best.cols.filter((c) => c.length);
+}
+
 let lastSec = null, pendingHl = null;
 export const settingsPage = {
   title: 'Settings',
@@ -203,7 +217,7 @@ export const settingsPage = {
           <div class="sx-ov">
             <header class="sx-ovh"><h2>Overview</h2><p>The rules for the whole company. Teams and people can have their own screenshots, schedule and privacy on the People page.</p></header>
             ${needsYou({ s, mail, co, acct })}
-            <div class="sx-glance">${groups.map(([t, ks]) => html`<div class="sx-gc"><h3>${t}</h3>${ks.map((k) => html`<a class="sx-gi" href="#/settings?sec=${k}">${icon(SEC_ICON[k] || 'gear')}<span class="t"><b>${TITLE[k]}</b>${sum[k] ? html`<span>${sum[k]}</span>` : ''}</span>${icon('right')}</a>`)}</div>`)}</div>
+            <div class="sx-glance">${glanceCols(groups).map((col) => html`<div class="sx-gcol">${col.map(([t, ks, n]) => html`<div class="sx-gc" style="order:${n}"><h3>${t}</h3>${ks.map((k) => html`<a class="sx-gi" href="#/settings?sec=${k}">${icon(SEC_ICON[k] || 'gear')}<span class="t"><b>${TITLE[k]}</b>${sum[k] ? html`<span>${sum[k]}</span>` : ''}</span>${icon('right')}</a>`)}</div>`)}</div>`)}</div>
           </div>
 
           ${acct ? billingBlock(acct) : ''}

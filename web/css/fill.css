@@ -1,0 +1,25 @@
+/* Filling the gaps: a short side column stays in view beside a long one, a lone card takes the row,
+   tiles share the height of what sits next to them, and big numbers fit their tiles. */
+
+/* Today's shift and Activity: the side column (what needs you, screenshots, last 7 days) */
+@media (min-width: 1101px) {
+  .sh-grid > .sh-rail { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; scrollbar-width: thin; padding-bottom: 2px; }
+}
+/* Check-ins: "Not checked in yet" beside the cards; Expenses: the open claim beside the list */
+@media (min-width: 1101px) {
+  .cols.ci-team > :last-child, .exp-cols > :last-child { position: sticky; top: 14px; align-self: start; max-height: calc(100vh - 28px); overflow-y: auto; scrollbar-width: thin; }
+}
+/* Announcements: with none opened, the list takes the whole row */
+.cols.an-cols:has(> div:last-child:empty) { grid-template-columns: minmax(0, 1fr); }
+.cols.an-cols > div:empty { display: none; }
+
+/* Time off: the four rules on one row; the three numbers stacked beside the calendar */
+@media (min-width: 900px) { .lv-rules { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1101px) {
+  .kpis.bento.lv-bento { grid-template-areas: "wa wa wa wa ca ca ca ca ca ca ca ca" "aw aw aw aw ca ca ca ca ca ca ca ca" "ho ho ho ho ca ca ca ca ca ca ca ca"; grid-auto-rows: minmax(110px, auto); }
+  .lv-bento > .bt-wa .v, .lv-bento > .bt-aw .v, .lv-bento > .bt-ho .v { font-size: clamp(40px, 20cqi, 76px) !important; margin: 4px 0 !important; }
+}
+
+/* Today's shift: the three numbers at the top shrink to fit their tiles instead of running into each other */
+.sh-tile { container-type: inline-size; }
+.sh-tile > b { font-size: clamp(20px, 18cqi, 34px) !important; white-space: nowrap; }
