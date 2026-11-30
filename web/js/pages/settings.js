@@ -127,6 +127,18 @@ actions['sx-fold'] = (el) => {
 };
 actions['sx-rfind'] = () => { const i = document.querySelector('.sx-nav [data-sx-find]'); if (i) i.focus(); };
 
+// the menu stays inside the window: its height is what's left below where it starts (it sticks 14px
+// from the top once the page scrolls)
+let fitQueued = false;
+function fitNav() {
+  const w = document.querySelector('.sx-navw'); if (!w) return;
+  const top = Math.max(14, w.getBoundingClientRect().top);
+  w.style.setProperty('--sx-avail', `${Math.max(240, window.innerHeight - top - 14)}px`);
+}
+const queueFit = () => { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitNav(); }); };
+window.addEventListener('scroll', queueFit, { passive: true });
+window.addEventListener('resize', queueFit);
+
 let lastSec = null, pendingHl = null;
 export const settingsPage = {
   title: 'Settings',
@@ -248,6 +260,7 @@ export const settingsPage = {
     if (d) companyAfter(view, d.co);
     setupForm();
     const cur = sx.dataset.sec;
+    fitNav();
     snapAll(view);
     updateBar();
     // a new section starts at the top; a search result goes straight to its row

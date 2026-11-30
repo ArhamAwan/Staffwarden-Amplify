@@ -229,3 +229,18 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
 .sx .switch span, .sx .switch span::after, .sx .seg-r span { transition: background-color .18s, transform .18s, left .18s, color .15s, box-shadow .15s; }
 @media (prefers-reduced-motion: reduce) { .sx *, .sx *::before, .sx *::after { animation: none !important; transition: none !important; } }
 .sx-ni, .sx-ni:hover, .sx-gi, .sx-gi:hover, .sx-back:hover { text-decoration: none; }
+
+/* the strip is the same card as the open menu, so opening only widens it; it never runs past the window */
+@media (min-width: 1081px) {
+  .sx-navw { height: auto; }
+  .sx-navw .sx-nav { height: auto; max-height: var(--sx-avail, calc(100vh - 28px)); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+  .sx.sx-folded .sx-nav { width: 62px; padding: 10px 8px 12px; max-height: var(--sx-avail, calc(100vh - 28px));
+    background: linear-gradient(var(--card), var(--card)), var(--c-7); border-color: var(--glass-edge); box-shadow: inset 0 1px 0 var(--c-259); scrollbar-width: none; }
+  .sx.sx-folded .sx-nav::-webkit-scrollbar { display: none; }
+  .sx.sx-folded .sx-nav:is(:hover, :has(:focus-visible)) { width: 252px; padding: 10px 10px 12px; box-shadow: inset 0 1px 0 var(--c-259), 26px 0 60px -26px rgba(0, 0, 0, .65); scrollbar-width: thin; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-nvh { margin: 0 0 6px; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) :is(.sx-pin, .sx-rfind) { margin: 0 auto; }
+  .sx.sx-folded .sx-nav:not(:hover):not(:has(:focus-visible)) .sx-ni { width: 44px; height: 38px; margin: 0 auto; padding: 0; }
+  .sx.sx-folded .sx-nav:is(:hover, :has(:focus-visible)) .sx-nvh { margin: 2px 2px 12px 10px; }
+  .sx.sx-folded { gap: 26px; }
+}
