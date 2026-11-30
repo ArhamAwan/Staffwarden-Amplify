@@ -28,6 +28,7 @@ import { remotePage, locationsPage } from './pages/remote.js';
 import reports from './pages/reports.js';
 import shiftReport from './pages/shiftreport.js';
 import people from './pages/people.js';
+import shotrates from './pages/shotrates.js';
 import { projectsPage as projects, projectPage as project } from './pages/projects.js';
 import { reviewPage as review } from './pages/pm.js';
 import notes from './pages/notes.js';
@@ -84,7 +85,7 @@ const HR_PAGES = { payroll, hr: hrPage, expenses, 'hr-import': importPage };
 const god = () => !!(S.me && S.me.fun_mode && S.me.kind !== 'client');
 const routes = () => {
   const base = isMgr()
-    ? { ...MGR, team: teamPage, expenses, ...(S.me.role === 'owner' ? { settings: settingsPage, locations: locationsPage } : {}), ...(S.me.role !== 'owner' || S.me.dev_owner ? { pay } : {}), ...(isHR() ? HR_PAGES : {}) }
+    ? { ...MGR, team: teamPage, expenses, ...(S.me.role === 'owner' ? { settings: settingsPage, locations: locationsPage, shotrates } : {}), ...(S.me.role !== 'owner' || S.me.dev_owner ? { pay } : {}), ...(isHR() ? HR_PAGES : {}) }
     : { ...EMP, pay, ...(isHR() ? HR_PAGES : {}) };
   const lb = S.me.leaderboard ? { leaderboard } : {};
   const dev = S.me.is_dev ? { dev: devHome, 'dev-apps': devApps, 'dev-errors': devErrors, 'dev-tools': devTools } : {};

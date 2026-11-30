@@ -252,8 +252,9 @@ export const settingsPage = {
           ${sec('tasks', 'How assigned work is counted as done.', card('', row('Review before done', 'Assigned tasks go to a manager or the project manager before they count as done. Task accuracy on Performance is the share approved first time.', sw('task_review_required', s.task_review_required !== false, 's-rv'), { id: 's-rv', tog: true })))}
           ${sec('shots', 'What the desktop app captures, and what counts as working.', html`
             ${card('Screenshots', html`
-              ${row('Per 10 minutes', 'The company default. Teams and people can have their own on People.', radios('shots_per_10', s.shots_per_10, SHOTS, 'Screenshots per 10 minutes'))}
+              ${row('Per 10 minutes', 'The company default. Set a different rate for one person, a team or a group on the per-person page.', radios('shots_per_10', s.shots_per_10, SHOTS, 'Screenshots per 10 minutes'))}
               <div data-ruler>${shotRuler(s.shots_per_10)}</div>
+              ${row('Rate by person', 'See everyone’s screenshot rate and set it for one person or many at once.', html`<a class="btn" href="#/shotrates">Open per-person rates</a>`)}
               ${row('Screens to capture', 'People work on their own computers, so other monitors are left out by default.', radios('capture_screens', s.capture_screens === 'all' ? 'all' : 'active', [['active', 'The one in use'], ['all', 'All screens']], 'Screens to capture'))}
               ${row('Blur screenshots', 'Blurred on the person’s computer before sending: you see that work is happening, not what is on screen.', sw('blur_shots', s.blur_shots, 's-blur'), { id: 's-blur', tog: true })}
               ${row('Keep screenshots for', 'Older ones are deleted on their own.', num('s-rd', 'retention_days', s.retention_days, 1, 3650, 'days'), { id: 's-rd' })}

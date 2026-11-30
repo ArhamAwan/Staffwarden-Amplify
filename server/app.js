@@ -374,7 +374,7 @@ function createApp(opts = {}) {
       account: opts.tenant && opts.tenant.publicInfo ? opts.tenant.publicInfo(u) : null,
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, ack: !!c.ack }; })(),
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent }; })(),
       // how they arranged their dashboard: { page: [[section, shown], ...] }
       dash_layout: (() => { try { return u.dash_layout ? JSON.parse(u.dash_layout) : {}; } catch { return {}; } })(),
     };

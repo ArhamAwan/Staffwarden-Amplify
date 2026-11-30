@@ -38,7 +38,7 @@ export default {
     const addItem = (act, ic, label, text) => html`<button type="button" role="menuitem" data-act="${act}" ${act === 'edit-user' ? raw('data-id=""') : ''}>${icon(ic)}<span><b>${label}</b><small>${text}</small></span></button>`;
     return html`
       <div class="page-h"><div><h1>People</h1><p class="sub">${plural(active.length, 'person', 'people')}${counts.working ? `, ${counts.working} working now` : ''}</p></div>
-        <div class="tools">${owner ? html`<button class="btn" data-act="new-team">New team</button>` : ''}
+        <div class="tools">${owner ? html`<a class="btn" href="#/shotrates" title="Set screenshot rates per person">Screenshot rates</a>` : ''}${owner ? html`<button class="btn" data-act="new-team">New team</button>` : ''}
           <details class="hr-more pp-add" data-k="pp-add"><summary class="btn primary">${raw('+')} Add people ${icon('dn')}</summary>
             <div class="hr-menu" role="menu" aria-label="Add people">${addItem('invite-many', 'mail', 'Invite by email', 'They get a link and set their own password.')}${addItem('pp-import', 'file', 'From a spreadsheet', 'Names, teams, hours and pay from Excel or CSV.')}${addItem('create-logins', 'lock', 'Create logins', 'For people without a work email: a username and a one-time password.')}${addItem('edit-user', 'user', 'Add one person yourself', 'Fill in their details, then invite them later.')}</div></details></div></div>
 

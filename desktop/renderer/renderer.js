@@ -639,10 +639,21 @@ function settingsSheet() {
     verMsg.textContent = !r || r.error || r.answer === 'offline' ? 'Could not reach the server' : r.answer === 'unsupported' ? 'Updates work in the installed app' : r.answer === 'available' ? `Version ${r.latest} is ready` : 'You have the latest version';
     if (r && r.answer === 'available') { updLater = null; renderUpdate(r); }
   } }, 'Check for updates');
+  // Always-visible disclosure of what is monitored. Not a prompt and nothing to accept — a plain note so
+  // the fact is on hand in the app at any time, alongside the full first-run "How it works" walkthrough.
+  const co = (me && me.account && me.account.name) || 'your company';
+  const monitorText = shotsN() === 0
+    ? `While your timer runs, ${co} records your working time and activity level. No screenshots are taken.`
+    : `While your timer runs, ${co} captures screenshots of your screen and records your time and activity level.${cap.hide_shots ? ' Screenshots are visible to your manager.' : ''}`;
+  const monitorRow = el('div', { class: 'set' },
+    el('span', { class: 'tt full' }, el('b', {}, 'Monitoring'), el('small', { style: 'white-space:normal;overflow:visible;text-overflow:clip' }, monitorText)),
+    el('button', { class: 'btn sm sec', onclick: () => { closeOverlay(false); policyView(true); } }, 'How it works'));
+
   return el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'se-h' },
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'sh' }, el('h2', { id: 'se-h' }, 'Settings'), el('button', { class: 'ib', id: 'se-x', 'aria-label': 'Close', onclick: () => closeOverlay() }, ico('x'))),
     el('div', { class: 'scroller' },
+      monitorRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, cap.auto_start ? 'Your company requires this' : 'So the timer is ready when your shift begins')), login),
       boostRow, themeRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, `Version ${(upd && upd.current) || ''}`), verMsg), chk)));

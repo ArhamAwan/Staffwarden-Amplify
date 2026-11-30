@@ -70,14 +70,13 @@ export async function mountCapabilities(api, slug, c) {
   try { data = await call('GET', `/api/console/companies/${encodeURIComponent(slug)}/capabilities`); } catch { return; }
   const { defs } = data;
   let flags = { ...data.flags };
-  const where = (k) => (defs[k].owner ? (k === 'ack' ? 'Web' : 'App update 2.6') : (k === 'hide_from_staff' || k === 'silent' ? (k === 'silent' ? 'App update 2.6' : 'Web') : 'Web'));
+  const where = (k) => (defs[k].owner ? 'App update 2.6' : (k === 'silent' ? 'App update 2.6' : 'Web'));
   const hints = {
     hide_from_staff: 'Staff don’t see their own screenshots or the gallery. Enforced on the server, not just hidden.',
     silent: 'No capture sound, flash or reminder in the desktop app.',
     auto_start: 'The app opens at sign-in and starts tracking by itself.',
     no_stop: 'Stop and pause are removed. Only an admin can correct time.',
     no_breaks: 'Break buttons and break rules are removed for this company.',
-    ack: 'Shown once on first sign-in. Recommended where the law asks for notice.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" data-k="${k}"><i></i></button>`;
   const rowFor = (k) => `<div class="cx-cap"><div><b>${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c"><span class="chip">${where(k)}</span>${sw(k)}</div></div>`;

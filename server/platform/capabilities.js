@@ -19,7 +19,9 @@
 //                     manual break/stop while this is on; automatic pauses for sleep/idle still work)
 //   no_breaks        desktop app (the "Pause (break)" controls are removed) + server (the pause API refuses
 //                     a manual break while this is on; automatic away/idle pauses are unaffected)
-//   ack              web (a one-time acknowledgment at first sign-in) — built as a switch, not wired yet
+// Monitoring is disclosed to every employee through the one-time consent screen they accept before tracking
+// can start (POLICY_VERSION), and through an always-visible note in the desktop app's Settings. There is no
+// per-start acknowledgment step.
 // The covert flags (hide_from_staff, silent) are set from the console only and cannot be turned off by the
 // client, so an owner cannot half-undo the covert setup by accident.
 
@@ -29,7 +31,6 @@ const FLAGS = {
   auto_start: { def: false, owner: true, label: 'Start when the laptop opens' },
   no_stop: { def: false, owner: true, label: 'Staff can’t stop the timer' },
   no_breaks: { def: false, owner: true, label: 'No breaks' },
-  ack: { def: false, owner: true, label: 'Ask staff to acknowledge monitoring' },
 };
 const KEYS = Object.keys(FLAGS);
 

@@ -279,6 +279,25 @@ module.exports = (ctx) => {
     return userOut(db.prepare('SELECT * FROM users WHERE id = ?').get(t.id), user);
   });
 
+  // Set the screenshot rate for several people at once (the per-person Screenshots page). Owner only,
+  // the same as the single-person control. `shots_per_10` is 0-3, or null to clear a person's own rate
+  // and fall back to their team or the company default. Skips the owner and anyone the caller can't see;
+  // each change is tracked (the person is told what changed about their tracking) and audited.
+  route('POST', '/api/users/screenshot-rates', ({ user, body }) => {
+    needOwner(user);
+    const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map((x) => Number(x)).filter(Number.isInteger))] : [];
+    need(ids.length > 0 && ids.length <= 2000, 400, 'Choose at least one person');
+    const value = body.shots_per_10 === null ? null : int(body.shots_per_10, 'shots_per_10', 0, 3);
+    const targets = ids.map((id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id))
+      .filter((t) => t && t.active && t.role !== 'owner' && canSee(user, t.id) && (t.shots_per_10 ?? null) !== value);
+    for (const t of targets) ctx.changes.track([t], user, () => db.prepare('UPDATE users SET shots_per_10 = ? WHERE id = ?').run(value, t.id));
+    if (targets.length) {
+      audit(user, 'user.screenshot_rate', null, `${value === null ? 'default' : `${value} per 10 min`} for ${targets.length} ${targets.length === 1 ? 'person' : 'people'}`);
+      for (const t of targets) emit('users', t.id);
+    }
+    return { changed: targets.length, shots_per_10: value };
+  });
+
   // ---- teams ----
   route('GET', '/api/teams', ({ user }) => {
     const rows = db.prepare('SELECT * FROM teams ORDER BY name').all();
