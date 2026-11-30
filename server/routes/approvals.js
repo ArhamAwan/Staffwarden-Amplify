@@ -93,7 +93,7 @@ module.exports = (ctx) => {
   function approvable(user) {
     if (!approverOf(user)) return [];
     const list = cfg.tsApprover === 'owner_hr' ? db.prepare("SELECT * FROM users WHERE active = 1 AND tracks_time = 1").all() : visibleUsers(user, { tracking: true });
-    return list.filter((u) => u.id !== user.id && u.active);
+    return list.filter((u) => u.id !== user.id && u.active && u.tracks_time && u.role !== 'owner');
   }
   const needApprover = (user, uid) => {
     need(approverOf(user), 403, cfg.tsApprover === 'owner_hr' ? 'Only the owner and HR approve timesheets' : 'Only managers approve timesheets');
@@ -117,6 +117,8 @@ module.exports = (ctx) => {
     if (manSecs >= 60) out.push({ kind: 'manual', secs: Math.round(manSecs), text: `${dur(manSecs)} added by hand` });
     for (const [d, c] of Object.entries(cells)) if (c.idle_secs >= 2 * 3600) out.push({ kind: 'idle', day: d, secs: c.idle_secs, text: `Idle ${dur(c.idle_secs)} on ${ctx.fmt().dayShort(d).split(/[ ,]/)[0]}` });
     if (Object.values(cells).some((c) => c.extra && c.worked_secs > 0)) out.push({ kind: 'extra', text: 'Worked on a day off' });
+    const worked = Object.values(cells).reduce((n, c) => n + (c.worked_secs || 0), 0), due = Object.values(cells).reduce((n, c) => n + (c.expected_secs || 0), 0);
+    if (!worked) out.unshift({ kind: 'none', text: due ? 'No time tracked' : 'No time tracked and none due' });
     const reqs = db.prepare("SELECT COUNT(*) AS n FROM time_requests WHERE user_id = ? AND status = 'pending' AND day >= ? AND day <= ?").get(u.id, p.start, p.end).n;
     if (reqs) out.push({ kind: 'request', n: reqs, text: `${reqs} open time request${reqs === 1 ? '' : 's'}` });
     return out;
@@ -258,11 +260,12 @@ module.exports = (ctx) => {
 
   // ---------- a person's own period ----------
   route('GET', '/api/me/timesheet', ({ user, query }) => {
-    if (!on()) return { on: false };
+    // the owner's hours aren't approved by anyone, and someone who doesn't track time has none
+    if (!on() || !user.tracks_time || user.role === 'owner') return { on: false };
     const today = calc.todayOf(user);
     let p = query.get('start') && T.isDay(query.get('start')) ? periodOf(query.get('start')) : periodOf(today);
     // the period that is due (the last one, while it isn't sent or approved yet) comes first
-    if (!query.get('start')) { const last = prevPeriod(p); if (inScope(last) && ['missing', 'back'].includes(statusOf(user, last))) p = last; }
+    if (!query.get('start')) { const last = prevPeriod(p); if (inScope(last) && ['missing', 'back', 'ready'].includes(statusOf(user, last))) p = last; }
     const first = firstStart();
     if (p.start < first) p = periodOf(first);
     const g = calc.grid([user], p.start, p.end).rows[0];
@@ -278,6 +281,7 @@ module.exports = (ctx) => {
   });
   route('POST', '/api/me/timesheet/send', ({ user, body }) => {
     need(on(), 409, 'Timesheet approval is off');
+    need(user.tracks_time && user.role !== 'owner', 400, 'Your hours aren’t approved by anyone');
     need(cfg.tsSubmit !== false, 400, 'Your hours don’t need sending: your manager approves them once the period ends');
     const p = periodOf(T.isDay(body.start) ? body.start : calc.todayOf(user));
     need(inScope(p), 400, 'Approvals start later than that period');

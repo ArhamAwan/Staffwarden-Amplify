@@ -152,7 +152,7 @@ export default {
 function tsTabs(q, waiting) {
   const cur = q.get('view') === 'approve' ? 'ap' : q.get('mine') === '1' ? 'me' : 'grid';
   const t = (k, href, label) => html`<a class="${cur === k ? 'on' : ''}" href="${href}" ${cur === k ? raw('aria-current="page"') : ''}>${label}</a>`;
-  return html`<nav class="ts-tabs" aria-label="Timesheets">${t('grid', '#/timesheets', 'Week grid')}${t('ap', '#/timesheets?view=approve', html`Approvals${waiting ? html`<span class="ap-badge num">${waiting}</span>` : ''}`)}${t('me', '#/timesheets?mine=1', 'Yours')}</nav>`;
+  return html`<nav class="ts-tabs" aria-label="Timesheets">${t('grid', '#/timesheets', 'Week grid')}${t('ap', '#/timesheets?view=approve', html`Approvals${waiting ? html`<span class="ap-badge num">${waiting}</span>` : ''}`)}${S.me.tracks_time && S.me.role !== 'owner' ? t('me', '#/timesheets?mine=1', 'Yours') : ''}</nav>`;
 }
 
 // the week as a bento: hours worked against what was due (a ring and a bar a day), and six numbers

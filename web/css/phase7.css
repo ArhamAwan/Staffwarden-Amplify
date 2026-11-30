@@ -5,7 +5,7 @@
 .ts-tabs a { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 9px; color: var(--muted); font-weight: 650; font-size: 13.5px; text-decoration: none; white-space: nowrap; }
 .ts-tabs a:hover { color: var(--ink); }
 .ts-tabs a.on { background: var(--blue-wash); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lilac) 45%, transparent); }
-.ap-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--lilac); color: #fff; font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
+.ap-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--blue); color: var(--c-36); font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
 
 /* ---------- statuses ---------- */
 .tag.ap-wait { background: color-mix(in srgb, var(--lilac) 18%, transparent); color: var(--lilac); }
@@ -27,11 +27,11 @@
 .ap-box[aria-pressed="true"] { border-color: var(--lilac); background: color-mix(in srgb, var(--lilac) 9%, var(--card)); }
 .ap-box:focus-visible { outline: 2px solid var(--lilac); outline-offset: 2px; }
 .ap-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 18px; align-items: start; }
-.ap-list { overflow: hidden; }
+.ap-list { overflow: visible; }
 .ap-tools, .ap-sel { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .ap-tools .lst-find { flex: 1; min-width: 180px; max-width: 320px; }
 .ap-tools .btn { margin-left: auto; }
-.ap-sel { background: color-mix(in srgb, var(--lilac) 12%, var(--card)); }
+.ap-sel { background-color: var(--c-7); background-image: linear-gradient(color-mix(in srgb, var(--lilac) 14%, transparent), color-mix(in srgb, var(--lilac) 14%, transparent)), linear-gradient(var(--c-8), var(--c-8)); position: sticky; top: 8px; z-index: 5; }
 .ap-sel .sp { flex: 1; }
 .ap-tr { display: grid; grid-template-columns: 30px minmax(0, 1.6fr) 90px 70px minmax(0, 1.4fr) 150px; gap: 8px; align-items: center; padding: 7px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .ap-tr:last-of-type { border-bottom: 0; }
@@ -128,7 +128,7 @@
 .pp-cb { flex: none; }
 .pp-cb-gap { width: 18px; flex: none; }
 .pp-row.sel { background: color-mix(in srgb, var(--lilac) 10%, transparent); }
-.pp-selbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--lilac) 12%, var(--card)); flex-wrap: wrap; position: sticky; top: 64px; z-index: 3; }
+.pp-selbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background-color: var(--c-7); background-image: linear-gradient(color-mix(in srgb, var(--lilac) 14%, transparent), color-mix(in srgb, var(--lilac) 14%, transparent)), linear-gradient(var(--c-8), var(--c-8)); flex-wrap: wrap; position: sticky; top: 8px; z-index: 5; border-radius: 12px 12px 0 0; box-shadow: 0 8px 18px -12px rgba(0,0,0,.5); }
 .pp-selbar .sp { flex: 1; }
 .pp-selbar .linkish { background: none; border-color: transparent; color: var(--lilac); }
 .pp-acts { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -155,8 +155,8 @@
 .im-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .im-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 10px; border: 1px solid var(--line); font-weight: 650; font-size: 13.5px; color: var(--muted); }
 .im-steps i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--line); font-size: 12px; }
-.im-steps li.on { border-color: var(--lilac); color: var(--ink); }
-.im-steps li.on i { background: var(--lilac); color: #fff; }
+.im-steps li.on { border-color: var(--blue); color: var(--ink); }
+.im-steps li.on i { background: var(--blue); color: var(--c-36); }
 .im-steps li.done i { background: var(--work); color: #fff; }
 .im-drop { border: 1.5px dashed var(--line-2); border-radius: 14px; padding: 30px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .im-drop.over { border-color: var(--lilac); background: color-mix(in srgb, var(--lilac) 8%, transparent); }
@@ -180,7 +180,8 @@
 .im-tr { display: grid; grid-template-columns: 34px minmax(0, 1.5fr) minmax(0, .9fr) minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1.5fr); gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .im-tr:last-child { border-bottom: 0; }
 .im-tr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.im-tr small { display: block; color: var(--muted); font-size: 12px; white-space: normal; }
+.im-tr small { display: block; color: var(--muted); font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.im-tr b { overflow-wrap: anywhere; }
 .im-th { color: var(--muted); font-size: 12px; font-weight: 650; }
 .im-new { color: var(--lilac); }
 .im-why { color: var(--bad) !important; }
@@ -221,3 +222,16 @@
 
 /* the hidden attribute wins over the display rules above */
 .ap-sel[hidden], .ap-tools[hidden], .pp-selbar[hidden], .ts-more[hidden], .cal-what[hidden], .pp-selbar [hidden], [data-bk][hidden] { display: none !important; }
+.pl-tog[hidden] { display: none !important; }
+
+/* the drawer header and the import choices keep their own layout inside the generic panel and modal rules */
+.ap-dr .ap-dh { flex-direction: row; justify-content: flex-start; text-align: left; flex-wrap: nowrap; }
+.ap-dr .ap-dh > div { flex: 1; min-width: 0; }
+.ap-dr .ap-dh h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-dr .ap-dh .tag { flex: none; }
+.im .im-r { display: flex; flex-direction: row; align-items: flex-start; justify-content: flex-start; text-align: left; gap: 10px; }
+.im .im-r input { width: auto; height: auto; flex: none; margin: 4px 0 0; }
+.im .im-r > span { flex: 1; min-width: 0; }
+
+/* a month's grid: weekday names over the columns */
+.ap-wh { font-size: 11px; color: var(--muted); text-align: center; font-weight: 600; padding-bottom: 2px; }

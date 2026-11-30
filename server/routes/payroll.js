@@ -63,6 +63,8 @@ module.exports = (ctx) => {
     return runDetail(id, user);
   });
 
+  // a few names, then how many more (a company of 100 doesn't get 100 names in one line)
+  const few = (names) => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`);
   function runDetail(id, user) {
     const r = runOf(id);
     const slips = db.prepare('SELECT * FROM payslips WHERE run_id = ? ORDER BY net DESC').all(r.id).map((s) => slipOut(s));
@@ -70,11 +72,11 @@ module.exports = (ctx) => {
     const qn = slips.reduce((n, s) => n + s.open_questions, 0);
     if (qn) checks.push({ kind: 'question', text: `${qn === 1 ? '1 question' : qn + ' questions'} to answer`, people: slips.filter((s) => s.open_questions).map((s) => ({ id: s.id, name: s.name })), blocks: true });
     const noBank = slips.filter((s) => !s.facts.bank && !s.by_hand);
-    if (noBank.length) checks.push({ kind: 'bank', text: `${noBank.map((s) => s.name).join(', ')} ${noBank.length === 1 ? 'has' : 'have'} no bank details`, people: noBank.map((s) => ({ id: s.id, name: s.name })) });
+    if (noBank.length) checks.push({ kind: 'bank', text: `${few(noBank.map((s) => s.name))} ${noBank.length === 1 ? 'has' : 'have'} no bank details`, people: noBank.map((s) => ({ id: s.id, name: s.name })) });
     const att = slips.filter((s) => s.lines.some((l) => l.kind === 'attendance' && l.counted && l.amount < 0));
     if (att.length) checks.push({ kind: 'attendance', text: `${att.length === 1 ? '1 person has' : att.length + ' people have'} attendance deductions`, people: att.map((s) => ({ id: s.id, name: s.name })) });
     const zero = slips.filter((s) => s.facts.owed > 0 || s.facts.advance_held);
-    if (zero.length) checks.push({ kind: 'zero', text: `${zero.map((s) => s.name).join(', ')}: ${zero.length === 1 ? 'pay doesn’t' : 'pay doesn’t'} cover this month’s deductions${zero.some((s) => s.facts.advance_held) ? '. The advance repayment was held back to what the month covers' : ''}`, people: zero.map((s) => ({ id: s.id, name: s.name })) });
+    if (zero.length) checks.push({ kind: 'zero', text: `${few(zero.map((s) => s.name))}: ${zero.length === 1 ? 'pay doesn’t' : 'pay doesn’t'} cover this month’s deductions${zero.some((s) => s.facts.advance_held) ? '. The advance repayment was held back to what the month covers' : ''}`, people: zero.map((s) => ({ id: s.id, name: s.name })) });
     const fx = slips.filter((s) => (s.facts.other_expenses || []).length);
     if (fx.length) checks.push({ kind: 'expenses', text: `${fx.map((s) => `${s.name} (${s.facts.other_expenses.map((e) => P().fmtMoney(e.amount, e.currency)).join(', ')})`).join(', ')}: approved expenses in another currency than their pay. Pay these by hand`, people: fx.map((s) => ({ id: s.id, name: s.name })) });
     // weeks (or months) of the pay month not approved yet in Timesheets
@@ -83,7 +85,7 @@ module.exports = (ctx) => {
     const shown = slips.filter((s) => s.lines.some((l) => !l.counted));
     if (shown.length) checks.push({ kind: 'shown', text: `${shown.length === 1 ? '1 person has' : shown.length + ' people have'} lines to decide by hand`, people: shown.map((s) => ({ id: s.id, name: s.name })) });
     const missing = db.prepare("SELECT id, name FROM users WHERE active = 1 AND role != 'owner' AND COALESCE((SELECT employed FROM hr_records WHERE user_id = users.id), CASE WHEN users.is_dev = 1 AND users.tracks_time = 0 THEN 0 ELSE 1 END) = 1 AND id NOT IN (SELECT user_id FROM pay_setup) ORDER BY name").all();
-    if (missing.length && !P().LOCKED(r.status)) checks.push({ kind: 'missing', text: `${missing.map((m) => m.name).join(', ')} ${missing.length === 1 ? 'has' : 'have'} no pay set, so ${missing.length === 1 ? 'is' : 'are'} not on this month`, people: missing });
+    if (missing.length && !P().LOCKED(r.status)) checks.push({ kind: 'missing', text: `${few(missing.map((m) => m.name))} ${missing.length === 1 ? 'has' : 'have'} no pay set, so ${missing.length === 1 ? 'is' : 'are'} not on this month`, people: missing });
     const prev = db.prepare("SELECT * FROM pay_runs WHERE period < ? AND status IN ('approved','paid') ORDER BY period DESC LIMIT 1").get(r.period);
     const leftOff = db.prepare("SELECT w.user_id, w.reason, w.created_at, u.name, u.title, b.name by_name FROM pay_waivers w JOIN users u ON u.id = w.user_id LEFT JOIN users b ON b.id = w.by_id WHERE w.run_id = ? AND w.line_key = '*' ORDER BY u.name").all(r.id);
     return { run: runOut(r), slips, totals: totals(slips), checks, left_off: leftOff, previous: prev ? { period: prev.period, name: P().periodName(prev.period), totals: totals(db.prepare('SELECT * FROM payslips WHERE run_id = ?').all(prev.id)) } : null, can_approve: canApprove(user), rules: JSON.parse(r.rules || '{}') };

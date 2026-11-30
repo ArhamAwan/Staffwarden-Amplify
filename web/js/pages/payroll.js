@@ -96,7 +96,7 @@ function runView(ov, d, q) {
         ${prevNet != null ? html`<div class="pr-vs">${icon(main.net >= prevNet ? 'up' : 'down')}<b class="num">${money(Math.abs(main.net - prevNet), mc)} ${main.net >= prevNet ? 'more' : 'less'} than ${d.previous.name.split(' ')[0]}</b></div>` : ''}`
         : html`<p>No one has pay set yet.</p>`}</div>
       <div class="pr-checks"><b>${s === 'draft' || s === 'review' ? 'Before it is approved' : 'This month'}</b>
-        ${d.checks.length ? d.checks.map((c) => html`<a class="pr-check ${c.kind}" href="${c.kind === 'missing' ? '#/hr' : c.people && c.people[0] && c.kind !== 'missing' ? `#/payroll?id=${c.people[0].id}` : '#/payroll'}" data-k="c${c.kind}">${icon({ question: 'msg', bank: 'bank', attendance: 'flag', shown: 'eye', missing: 'users', zero: 'flag', expenses: 'receipt' }[c.kind])}<span>${c.text}</span>${icon('right')}</a>`)
+        ${d.checks.length ? d.checks.map((c) => html`<a class="pr-check ${c.kind}" href="${c.link ? c.link : c.kind === 'missing' ? '#/hr' : c.people && c.people[0] && c.kind !== 'missing' ? `#/payroll?id=${c.people[0].id}` : '#/payroll'}" data-k="c${c.kind}">${icon({ question: 'msg', bank: 'bank', attendance: 'flag', shown: 'eye', missing: 'users', zero: 'flag', expenses: 'receipt', timesheets: 'check' }[c.kind])}<span>${c.text}</span>${icon('right')}</a>`)
           : html`<p class="pr-ok">${icon('check')} Nothing to look at.</p>`}</div></div>`;
   const paidCol = s === 'approved' || s === 'paid', canEdit = s === 'draft' || s === 'review';
   // a big company: find a person, 25 at a time; the total row still counts everyone

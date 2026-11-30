@@ -93,7 +93,7 @@ export function billingBlock({ bill: b, acc }) {
   else if (b.owed) mid = html`<p class="lbl">Owed</p><div class="bl-big num">${usd2(b.owed.amount_cents)}</div><p class="muted">${b.owed.failure ? `${esc(b.owed.failure)}. ` : ''}${b.owed.next_try_at ? `We try the card again on ${brief(b.owed.next_try_at)}.` : 'Update the card and try again.'}</p>`;
   else if (b.status === 'paused' || b.status === 'closed') mid = html`<p class="lbl">Bills</p><div class="bl-big num">$0</div><p class="muted">Nothing is charged while the account is paused. Choose a plan to start again.</p>`;
   else if (b.next) {
-    const other = plan.year_cents == null || plan.month_cents == null || b.custom ? '' : b.interval === 'year' ? `Pay monthly instead: ${usd(people * plan.month_cents, { round: true })} a month.` : `Pay yearly instead: ${usd(people * plan.year_cents, { round: true })} a year, two months free.`;
+    const other = plan.year_cents == null || plan.month_cents == null || b.custom || b.legacy ? '' : b.interval === 'year' ? `Pay monthly instead: ${usd(people * plan.month_cents, { round: true })} a month.` : `Pay yearly instead: ${usd(people * plan.year_cents, { round: true })} a year, two months free.`;
     mid = html`<p class="lbl">${b.status === 'trial' ? 'First bill' : 'Next bill'}</p><div class="bl-big num">${usd(b.next.amount_cents, { round: b.next.amount_cents >= 100000 })}</div>
       <p class="muted">${brief(b.next.at)}, for a ${b.interval}: ${plural(b.next.seats, 'person', 'people')} at ${usd(b.pending_plan || b.each_cents == null ? each(planOf(b, b.pending_plan || b.plan), b.pending_interval || b.interval) : b.each_cents)} a month.${b.pending_plan ? ` Moves to ${planOf(b, b.pending_plan).name} then.` : ` ${other}`}</p>`;
   } else mid = html`<p class="lbl">Next bill</p><div class="bl-big num">–</div><p class="muted">Shown once a card is added.</p>`;
@@ -159,9 +159,10 @@ actions['bill-reopen'] = async (el) => { el.disabled = true; try { await post('/
 actions['bill-plan'] = async () => {
   let b; try { b = await freshBill(); } catch (e) { toast(errMsg(e), true); return; }
   const people = Math.max(1, b.seats);
-  let plan = b.plan, interval = b.interval, seq = 0;
+  // an older plan opens on the one plan: that is what the button offers
+  let plan = b.legacy ? 'standard' : b.plan, interval = b.legacy ? 'month' : b.interval, seq = 0;
   const m = openModal({
-    title: 'Change plan', wide: true, submit: 'Choose', sub: `For ${plural(people, 'person', 'people')}. ${b.has_subscription && b.paid_through ? `You’re on ${planOf(b, b.plan).name}, billed ${b.interval}ly, renewing ${shortDay(b.paid_through)}.` : `You’re on ${planOf(b, b.plan).name}${b.status === 'trial' ? ' after the trial' : ''}.`}`,
+    title: b.legacy ? 'Move to one price' : 'Change plan', wide: true, submit: 'Choose', sub: `For ${plural(people, 'person', 'people')}. ${b.has_subscription && b.paid_through ? `You’re on ${planOf(b, b.plan).name}, billed ${b.interval}ly, renewing ${shortDay(b.paid_through)}.` : `You’re on ${planOf(b, b.plan).name}${b.status === 'trial' ? ' after the trial' : ''}.`}`,
     body: html`<div class="pl-tog" role="group" aria-label="Billing period" ${b.plans.some((p) => p.year_cents == null) ? raw('hidden') : ''}><button type="button" data-iv="month">Monthly</button><button type="button" data-iv="year">Yearly, 2 months free</button></div>
       <div class="pl-opts" role="radiogroup" aria-label="Plan">${b.plans.map((p) => html`<button type="button" class="pl-opt" role="radio" data-plan="${p.id}"><span class="tag idle pl-now" hidden><i></i>Now</span><b>${p.name}</b><span class="pl-p num" data-price="${p.id}"></span><small>a person a month. ${PLAN_ADDS[p.id]}${p.id === 'starter' ? ' Payroll and HR switch off.' : ''}</small></button>`)}</div>
       <div class="pl-sum" aria-live="polite"></div>`,
@@ -179,8 +180,8 @@ actions['bill-plan'] = async () => {
     for (const p of b.plans) {
       const o = f.querySelector(`[data-plan="${p.id}"]`);
       o.setAttribute('aria-checked', String(p.id === plan)); o.classList.toggle('on', p.id === plan);
-      o.querySelector('.pl-now').hidden = !(p.id === b.plan && interval === b.interval);
-      f.querySelector(`[data-price="${p.id}"]`).textContent = usd(each(p, interval));
+      o.querySelector('.pl-now').hidden = !(p.id === b.plan && (b.legacy || interval === b.interval));
+      f.querySelector(`[data-price="${p.id}"]`).textContent = usd(each(p, b.legacy && p.id === b.plan ? b.interval : interval));
     }
     const P = planOf(b, plan);
     if (plan === b.plan && interval === b.interval) { sum.innerHTML = '<p class="muted">This is your plan now.</p>'; btn.textContent = 'Keep this plan'; return; }
@@ -196,7 +197,7 @@ actions['bill-plan'] = async () => {
   f.addEventListener('click', (e) => {
     const iv = e.target.closest('[data-iv]'), op = e.target.closest('[data-plan]');
     if (iv) { interval = iv.dataset.iv; draw(); }
-    if (op) { plan = op.dataset.plan; const p = planOf(b, plan); if (p.year_cents == null) interval = 'month'; else if (p.month_cents == null) interval = 'year'; else if (plan === b.plan) interval = b.interval; draw(); }
+    if (op) { plan = op.dataset.plan; const p = planOf(b, plan); if (plan === b.plan) interval = b.interval; else if (p.year_cents == null) interval = 'month'; else if (p.month_cents == null) interval = 'year'; draw(); }
   });
   draw();
 };

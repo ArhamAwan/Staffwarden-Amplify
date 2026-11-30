@@ -37,7 +37,6 @@ const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'S
 actions['pp-bulk'] = (el) => {
   const kind = el.dataset.kind, ids = [...picked], n = ids.length;
   const st = S.settings, teams = S.teams || [];
-  const whole = ['PKR', 'INR', 'BDT', 'IDR', 'NGN', 'KES', 'PHP', 'EGP'].includes(st.pay_currency);
   const today = new Date().toISOString().slice(0, 10);
   const nextMonth = (() => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10); })();
   const forms = {
@@ -46,7 +45,7 @@ actions['pp-bulk'] = (el) => {
       <p class="hint">A shift that ends before it starts runs overnight. Their break and time zone stay as they are.</p>`,
       body2: (f) => ({ kind: 'hours', shift_start: f.get('shift_start'), shift_end: f.get('shift_end'), work_days: f.getAll('wd').join(',') || null }), go: `Change hours for ${n}` },
     pay: { title: 'Change pay', body: html`<div class="bk-g2"><div class="field"><label class="f" for="bk-m">Change</label><select id="bk-m" name="mode"><option value="pct">Raise by a percentage</option><option value="add">Raise by an amount</option><option value="set">Set to an amount</option></select></div><div class="field"><label class="f" for="bk-v">By</label><input id="bk-v" name="value" inputmode="decimal" value="10" required></div></div>
-      <div class="bk-g2"><div class="field"><label class="f" for="bk-f">From</label><input id="bk-f" name="effective_from" type="date" value="${nextMonth}" required></div><div class="field"><label class="f" for="bk-r">Round to</label><select id="bk-r" name="round">${(whole ? [[500, 'Nearest 500'], [1000, 'Nearest 1,000'], [100, 'Nearest 100'], [1, 'Nearest 1'], [0, 'Don’t round']] : [[0, 'Don’t round'], [1, 'Nearest 1'], [10, 'Nearest 10'], [100, 'Nearest 100']]).map(([v, t]) => html`<option value="${v}">${t}</option>`)}</select></div></div>
+      <div class="bk-g2"><div class="field"><label class="f" for="bk-f">From</label><input id="bk-f" name="effective_from" type="date" value="${nextMonth}" required></div><div class="field"><label class="f" for="bk-r">Round to</label><select id="bk-r" name="round">${[[0, 'Don’t round'], [1, 'Nearest 1'], [10, 'Nearest 10'], [100, 'Nearest 100'], [500, 'Nearest 500'], [1000, 'Nearest 1,000']].map(([v, t]) => html`<option value="${v}">${t}</option>`)}</select></div></div>
       <div class="field"><label class="f" for="bk-n">Note for salary history</label><input id="bk-n" name="note" maxlength="200" placeholder="Yearly raise"></div>
       <p class="hint">Only the owner and HR see this. Each person’s salary history gets a line, and their next payslip shows the new pay.</p>`,
       body2: (f) => ({ kind: 'pay', mode: f.get('mode'), value: Number(String(f.get('value')).replace(/[,%\s]/g, '')), effective_from: f.get('effective_from'), round: Number(f.get('round')), note: f.get('note') }), go: `Change pay for ${n}` },
@@ -132,7 +131,7 @@ actions['pp-import'] = () => {
       body = `<p class="im-lead">${plural(c.counts.new, 'new person', 'new people')}, ${plural(c.counts.update, 'change')} for people already here${c.counts.bad ? `. ${plural(c.counts.bad, 'row')} skipped` : ''}.</p>
         <div class="im-choose">
           <label class="im-r"><input type="radio" name="inv" value="now" ${c.mail ? 'checked' : 'disabled'}><span><b>Send the invitations now</b><small>${c.mail ? 'Each new person gets an email to set their own password and download the app. They don’t count toward your bill until they join.' : 'Email isn’t set up on this server, so invitations can’t be sent from here.'}</small></span></label>
-          <label class="im-r"><input type="radio" name="inv" value="later" ${c.mail ? '' : 'checked'}><span><b>Add them, invite later</b><small>They show in People as invited. Use Invite again on their row when you’re ready, or Create logins for people without email.</small></span></label>
+          <label class="im-r"><input type="radio" name="inv" value="later" ${c.mail ? '' : 'checked'}><span><b>Add them, invite later</b><small>They show in People as “Not invited yet”. Use Send invite on their row when you’re ready, or Create logins for people without email.</small></span></label>
           ${c.new_teams.length ? `<label class="im-r"><input type="checkbox" name="teams" checked><span>Make the ${plural(c.new_teams.length, 'new team')}: <b>${c.new_teams.map(esc).join(', ')}</b><small>Without them, the people in ${c.new_teams.length === 1 ? 'it' : 'them'} are skipped.</small></span></label>` : ''}
         </div>
         <div class="im-foot"><span class="err" data-err></span><button type="button" class="btn" data-im="back">Back</button><button type="button" class="btn primary" data-im="commit">Add ${plural(c.counts.new + c.counts.update, 'person', 'people')}</button></div>`;

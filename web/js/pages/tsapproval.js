@@ -4,13 +4,17 @@
 //   - "Your week" at the top of a person's own timesheet: their hours, send for approval, its status
 //   - Settings › Timesheets: on or off, how often, who approves, reminders
 // Approved periods are locked by the server; the pages only say so.
-import { html, raw, esc, icon, dur, plural, dayMD, dayShort, dowShort, dayNum, dow } from '../util.js';
+import { html, raw, esc, icon, dur, plural, dayMD, dayShort, dowShort, dayNum, dow, weekDays } from '../util.js';
 import { get, post, put, qs } from '../api.js';
 import { S, actions, toast, errMsg, openModal, avatar, findPeople, findBox, longList, noMatch, qAttr, empty } from '../ui.js';
 
 const ST = { ready: ['Waiting for you', 'ap-wait'], back: ['Sent back', 'ap-back'], missing: ['Not sent yet', 'ap-none'], approved: ['Approved', 'ap-ok'], open: ['Still running', 'ap-none'] };
 export const approvalOn = () => !!S.settings && S.settings.ts_approval && S.settings.ts_approval !== 'off';
 const hm = (s) => dur(s || 0);
+// in a month's grid the first day sits under its own weekday
+const lead = (day, i) => (i === 0 ? `grid-column-start:${weekDays().indexOf(dow(day)) + 1}` : '');
+const DOW3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const heads = () => weekDays().map((d) => html`<span class="ap-wh" aria-hidden="true">${DOW3[d]}</span>`);
 const periodWord = () => ({ week: 'week', two: 'two weeks', month: 'month' }[S.settings.ts_approval] || 'week');
 
 // ---------- the approver's list ----------
@@ -64,12 +68,12 @@ function drawer(r, d) {
   ];
   return html`<aside class="panel ap-dr" aria-label="${r.name}’s ${periodWord()}">
     <header class="ap-dh">${avatar(r)}<div><h2>${r.name}</h2><p class="muted small">${[r.team || r.title, d.period.label].filter(Boolean).join(' · ')}</p></div><span class="tag ${ST[r.status][1]}"><i></i>${ST[r.status][0]}</span></header>
-    <div class="ap-days${many ? ' many' : ''}">${r.days.map((x) => html`<a class="ap-day" href="#/timeline?user=${r.user_id}&day=${x.day}" title="${dayShort(x.day)}: ${hm(x.worked_secs)}${x.manual_secs ? `, ${hm(x.manual_secs)} added by hand` : ''}">
+    <div class="ap-days${many ? ' many' : ''}">${many ? heads() : ''}${r.days.map((x, i) => html`<a class="ap-day" style="${many ? lead(x.day, i) : ''}" href="#/timeline?user=${r.user_id}&day=${x.day}" title="${dayShort(x.day)}: ${hm(x.worked_secs)}${x.manual_secs ? `, ${hm(x.manual_secs)} added by hand` : ''}">
       <span class="ap-dn">${many ? dayNum(x.day) : html`${dowShort(x.day)} ${dayNum(x.day)}`}</span>
       <span class="ap-db"><i style="width:${Math.round((100 * Math.max(0, x.worked_secs - x.manual_secs)) / max)}%"></i>${x.manual_secs ? html`<i class="m" style="width:${Math.round((100 * x.manual_secs) / max)}%"></i>` : ''}</span>
       <b class="num">${x.worked_secs ? hm(x.worked_secs) : '–'}</b>
       ${x.manual_secs && !many ? html`<em>${hm(x.manual_secs)} added by hand${x.manual_notes.length ? `: ${x.manual_notes[0]}` : ', no note'}</em>` : ''}</a>`)}</div>
-    <div class="ap-tot"><span>Worked</span><b class="num">${hm(r.worked_secs)} <span class="muted">of ${hm(r.expected_secs)}</span></b></div>
+    <div class="ap-tot"><span>Worked</span><b class="num">${hm(r.worked_secs)}${r.expected_secs ? html` <span class="muted">of ${hm(r.expected_secs)}</span>` : ''}</b></div>
     <ul class="ap-checks">${checks}</ul>
     ${r.status === 'back' && r.note ? html`<p class="ap-note warn">Sent back${r.decided_by ? ` by ${r.decided_by}` : ''}: “${r.note}”</p>` : ''}
     ${r.status === 'approved' ? html`<p class="ap-note ok">Approved${r.decided_by ? ` by ${r.decided_by}` : ''}${r.decided_at ? ` on ${dayShort(r.decided_at.slice(0, 10))}` : ''}. Locked.</p>` : ''}
@@ -174,8 +178,8 @@ export function yourWeek(m) {
     <header class="ap-mh"><div><h2>Your ${w}, ${m.period.label}</h2><p class="muted small">${m.submit ? 'Check your hours, then send them for approval.' : 'Approved by your manager once it ends.'}</p></div>
       <span class="ap-mnav">${m.prev ? html`<button class="btn icon sm" data-act="q" ${raw(qAttr('start', m.prev.start))} aria-label="Earlier">${icon('left')}</button>` : ''}${m.next ? html`<button class="btn icon sm" data-act="q" ${raw(qAttr('start', m.next.start))} aria-label="Later">${icon('right')}</button>` : ''}</span>
       <span class="tag ${S2[1]}"><i></i>${S2[0]}</span></header>
-    <div class="ap-mb"><div class="ap-mt"><b class="num">${hm(m.worked_secs)}</b><span class="muted">of ${hm(m.expected_secs)}</span></div>
-      <div class="ap-md${many ? ' many' : ''}">${m.days.map((x) => html`<a href="#/timeline?day=${x.day}" class="${x.manual_secs ? 'm' : ''}${dow(x.day) % 6 === 0 ? ' we' : ''}" title="${dayShort(x.day)}">${many ? dayNum(x.day) : dowShort(x.day)}<b class="num">${x.worked_secs ? hm(x.worked_secs) : '–'}</b></a>`)}</div>
+    <div class="ap-mb"><div class="ap-mt"><b class="num">${hm(m.worked_secs)}</b>${m.expected_secs ? html`<span class="muted">of ${hm(m.expected_secs)}</span>` : ''}</div>
+      <div class="ap-md${many ? ' many' : ''}">${many ? heads() : ''}${m.days.map((x, i) => html`<a style="${many ? lead(x.day, i) : ''}" href="#/timeline?day=${x.day}" class="${x.manual_secs ? 'm' : ''}${dow(x.day) % 6 === 0 ? ' we' : ''}" title="${dayShort(x.day)}">${many ? dayNum(x.day) : dowShort(x.day)}<b class="num">${x.worked_secs ? hm(x.worked_secs) : '–'}</b></a>`)}</div>
       ${note}</div>
     ${btns || foot ? html`<footer class="ap-df"><span class="muted small">${foot}</span>${btns}</footer>` : ''}
   </section>`;
