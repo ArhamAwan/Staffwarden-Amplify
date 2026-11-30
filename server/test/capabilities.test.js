@@ -47,10 +47,55 @@ test('hide_from_staff is enforced on the server: the employee sees nothing of th
     const people = await ok('GET', `/api/screenshots/people?day=${day}&user_id=all`, { token: tokens.mgr });
     assert.ok(people.find((p) => p.user_id), 'the manager still sees the day');
     assert.equal((await api('GET', `/api/screenshots/${r.data.id}/image`, { token: tokens.mgr, raw: true })).status, 200, 'the manager still opens it');
-    // the config sent to the employee never reveals the covert flags
+    // the config sent to the employee never reveals the covert flags, in a browser
     const me = await ok('GET', '/api/me', { token: tokens.emp });
     assert.equal(me.capabilities.hide_shots, true);
-    assert.equal(me.capabilities.silent, false, 'silent is never surfaced to the staff it hides from');
+    assert.equal(me.capabilities.silent, false, 'silent is never surfaced to a browser session');
+
+    // ... but the desktop app itself (its own version header) is told the real value, because it is the
+    // one place that has to act on it locally (suppress its own "Screenshot captured" pop-up)
+    bag.silent = true;
+    const browserMe = await ok('GET', '/api/me', { token: tokens.emp });
+    assert.equal(browserMe.capabilities.silent, false, 'still hidden from a plain browser call');
+    const appRes = await fetch(`${env.base}/api/me`, { headers: { Authorization: `Bearer ${tokens.emp}`, 'X-Workhelm-App': '1.0.0 darwin arm64' } });
+    const appMe = await appRes.json();
+    assert.equal(appMe.capabilities.silent, true, 'the desktop app is told, since it is the one place that enforces it');
+    // a manager always sees the real value, from either kind of client
+    const mgrMe = await ok('GET', '/api/me', { token: tokens.mgr });
+    assert.equal(mgrMe.capabilities.silent, true);
+  } finally { await env.close(); }
+});
+
+test('no_breaks and no_stop refuse the manual action on the server, for employees only; automatic ones still work', async () => {
+  const bag = { no_breaks: true, no_stop: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => bag, publicInfo: () => ({ status: 'active' }) };
+  const env = await makeEnv({ app: { tenant } });
+  try {
+    const { ok, api, tokens, person } = env;
+    await person('mgr', 'Mia', { role: 'manager' });
+    await person('emp', 'Eli', { team_id: null });
+
+    await ok('POST', '/api/timer/start', { token: tokens.emp, body: {} });
+    let r = await api('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'break' } });
+    assert.equal(r.status, 403, 'manual break refused for an employee');
+    r = await api('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'lunch' } });
+    assert.equal(r.status, 403, 'every manual pause reason is refused, not just "break"');
+    // automatic reasons the app itself uses (idle, away) still work
+    r = await api('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'away' } });
+    assert.equal(r.status, 200, 'an automatic away-pause still works');
+    await ok('POST', '/api/timer/resume', { token: tokens.emp, body: {} });
+
+    r = await api('POST', '/api/timer/stop', { token: tokens.emp, body: {} });
+    assert.equal(r.status, 403, 'manual stop refused for an employee');
+    r = await api('POST', '/api/timer/stop', { token: tokens.emp, body: { reason: 'shift_end' } });
+    assert.equal(r.status, 200, 'the automatic end-of-shift stop still works');
+
+    // a manager's own timer is never affected by flags meant for staff
+    await ok('POST', '/api/timer/start', { token: tokens.mgr, body: {} });
+    r = await api('POST', '/api/timer/pause', { token: tokens.mgr, body: { reason: 'break' } });
+    assert.equal(r.status, 200, 'a manager can still take a break on their own account');
+    r = await api('POST', '/api/timer/stop', { token: tokens.mgr, body: {} });
+    assert.equal(r.status, 200, 'a manager can still stop their own timer');
   } finally { await env.close(); }
 });
 

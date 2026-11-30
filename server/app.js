@@ -343,8 +343,13 @@ function createApp(opts = {}) {
       policy_changes: { news, settings: ts.lines, reaccept: !!u.consented_at && (!versionOk || ts.more) },
     };
   }
-  const publicUser = (u) => {
+  const publicUser = (u, req) => {
     const sp = shotPolicy(u);
+    // The desktop app (identified by its own version header, never sent by a browser) is the one place
+    // "silent" has to be enforced locally (it decides whether to pop up "Screenshot captured" on this
+    // computer), so it alone is told the real value for its own account. A browser session calling the
+    // same /api/me never sees it: that is what "never surfaced to the staff it hides things from" means.
+    const fromApp = !!(req && req.headers && req.headers['x-workhelm-app']);
     return {
       id: u.id, email: u.email, name: u.name, role: u.role, hr: !!u.hr, ...consentState(u), title: u.title || null, must_change_pw: !!u.must_change_pw, username: !String(u.email).includes('@'),
       tracks_time: !!u.tracks_time, tz_offset_min: ctx.calc.userTz(u), tz_name: ctx.calc.zoneOf(u),
@@ -369,7 +374,7 @@ function createApp(opts = {}) {
       account: opts.tenant && opts.tenant.publicInfo ? opts.tenant.publicInfo(u) : null,
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine ? false : !!c.silent, ack: !!c.ack }; })(),
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, ack: !!c.ack }; })(),
       // how they arranged their dashboard: { page: [[section, shown], ...] }
       dash_layout: (() => { try { return u.dash_layout ? JSON.parse(u.dash_layout) : {}; } catch { return {}; } })(),
     };

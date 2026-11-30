@@ -100,10 +100,12 @@ function controls() {
     return box;
   }
   if (st && st.active) {
-    box.append(el('div', { class: 'ctl' },
-      st.paused ? btn('Back to work', 'go', 'play', async () => { const x = await API.resume(); err = x && x.error ? x.error : ''; key = ''; render(); }, 'p-resume')
-        : btn('Take a break', 'sec', 'cup', () => { view = 'reasons'; key = ''; render(); }, 'p-break'),
-      btn('Stop', 'stop', 'stop', () => { view = 'stop'; key = ''; render(); }, 'p-stop')));
+    const cap = (info && info.capabilities) || {};
+    const left = st.paused
+      ? btn('Back to work', 'go', 'play', async () => { const x = await API.resume(); err = x && x.error ? x.error : ''; key = ''; render(); }, 'p-resume')
+      : cap.no_breaks ? null : btn('Take a break', 'sec', 'cup', () => { view = 'reasons'; key = ''; render(); }, 'p-break');
+    const right = cap.no_stop ? el('span', { class: 's' }, 'Ends with your shift') : btn('Stop', 'stop', 'stop', () => { view = 'stop'; key = ''; render(); }, 'p-stop');
+    box.append(el('div', { class: 'ctl' }, left, right));
     return box;
   }
   const open = tasks.filter((t) => t.status !== 'in_review' && t.status !== 'done');
@@ -138,7 +140,7 @@ function render() {
     const task = st.active ? taskName(st.taskId) : null;
     let note = null;
     if (st.running && st.idle) note = el('div', { class: 'note idl' }, 'No keyboard or mouse for a while. It still counts, shown as idle; no screenshots until you’re back.');
-    else if (st.active && st.shiftOver) note = el('div', { class: 'note warn' }, `Your shift ended at ${st.shiftEnd}. Finished for the day? Stop your timer.`);
+    else if (st.active && st.shiftOver) note = el('div', { class: 'note warn' }, (info && info.capabilities && info.capabilities.no_stop) ? `Your shift ended at ${st.shiftEnd}. It ends on its own; there's nothing you need to do.` : `Your shift ended at ${st.shiftEnd}. Finished for the day? Stop your timer.`);
     else if (st.running && st.otherDevice) note = el('div', { class: 'note' }, 'Working on another device: this computer stays awake while the timer is on.');
     else if (!st.active && info.shotsPer10 === 0) note = el('div', { class: 'note' }, 'Screenshots are off for you. Only your time is tracked.');
     body.replaceChildren(...[

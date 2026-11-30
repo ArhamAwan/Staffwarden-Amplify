@@ -5,11 +5,21 @@
 //
 // Where each flag is enforced:
 //   hide_from_staff  server (the screenshot APIs return nothing to the employee in them) + web
-//   silent           desktop app (no capture hint) + web (screenshot notifications suppressed)
-//   auto_start       desktop app (login item)
-//   no_stop          desktop app (Stop/Pause removed) + server (bounded by the shift)
-//   no_breaks        desktop app + web (break button hidden)
-//   ack              web (a one-time acknowledgment at first sign-in)
+//   silent           desktop app (suppresses its own "Screenshot captured" pop-up). A browser session's
+//                    own /api/me never gets the real value for its own account (see publicUser in app.js);
+//                    only the desktop app, calling with its version header, is told, because it is the one
+//                    place that has to act on it locally. Whether screenshots are taken at all, and that the
+//                    company's monitoring policy covers them, is always disclosed through the one-time
+//                    consent screen every employee accepts before tracking can start (POLICY_VERSION).
+//   auto_start       desktop app (login item, forced on and the toggle hidden rather than editable) +
+//                     the timer itself starts by itself once per shift, once screen-recording permission
+//                     is granted — the person never has to press Start
+//   no_stop          desktop app (Stop removed from the window, panel and tray; the quit dialog no longer
+//                     offers "stop the timer") + server (defence in depth: the pause/stop APIs refuse a
+//                     manual break/stop while this is on; automatic pauses for sleep/idle still work)
+//   no_breaks        desktop app (the "Pause (break)" controls are removed) + server (the pause API refuses
+//                     a manual break while this is on; automatic away/idle pauses are unaffected)
+//   ack              web (a one-time acknowledgment at first sign-in) — built as a switch, not wired yet
 // The covert flags (hide_from_staff, silent) are set from the console only and cannot be turned off by the
 // client, so an owner cannot half-undo the covert setup by accident.
 

@@ -233,20 +233,31 @@ function wizardSteps(review) {
   const days = settings && settings.retention_days ? settings.retention_days : 60;
   const idle = settings && settings.idle_limit_min ? settings.idle_limit_min : 10;
   const canDelete = !settings || settings.employees_can_delete_shots !== false;
+  const cap = (me && me.capabilities) || {};
   const list = [
     { title: first ? `Welcome, ${first}` : 'Welcome', text: 'Staffwarden records your working time, and only while you choose to. Here is exactly what it does, step by step.', points: [
       ['shield', `Only for ${co}`, 'Your time and screenshots go only to your company’s Staffwarden account. They aren’t sold or shared with anyone else.'],
-      ['clock', 'Only while the timer runs', 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
-    { title: 'You are in control', text: 'Nothing is recorded until you press Start.', points: [
-      ['cup', 'Breaks are yours', 'Take a break any time and pick why: a short break, lunch, prayer or something personal. Breaks are not counted.'],
-      ['list', 'Every break is saved', 'Each one is kept with its start and end, so your day adds up.'],
+      ['clock', 'Only while the timer runs', cap.auto_start
+        ? 'Nothing is recorded outside your shift.'
+        : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
+    { title: 'You are in control', text: cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
+      cap.no_breaks
+        ? ['cup', 'No breaks on this account', 'Your company has turned breaks off for your account. The timer runs without a break option; only sleep and time away from the keyboard are ever excluded.']
+        : ['cup', 'Breaks are yours', 'Take a break any time and pick why: a short break, lunch, prayer or something personal. Breaks are not counted.'],
+      cap.no_breaks ? null : ['list', 'Every break is saved', 'Each one is kept with its start and end, so your day adds up.'],
       ['moon', 'If the computer sleeps', 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
-      ['gear', 'Opening and closing', 'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.'],
-      ['check', 'A reminder at the end', 'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks “are you sure?” first.']] },
+      ['gear', 'Opening and closing', cap.auto_start
+        ? 'Staffwarden opens by itself when this computer starts, and your timer starts with it once a shift begins. You never need to press Start.'
+        : 'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.'],
+      cap.no_stop
+        ? ['check', 'The timer ends with your shift', 'There is no Stop button on this account. Your timer ends automatically at the end of your shift; it doesn’t stop if you simply close or quit the app.']
+        : ['check', 'A reminder at the end', 'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks “are you sure?” first.']].filter(Boolean) },
     shotsN() === 0
       ? { title: 'Screenshots are off for you', text: 'Your manager has turned screenshots off for you. Only your working time, breaks and activity level are tracked.', points: [] }
       : { title: 'Screenshots while the timer runs', text: `A screenshot is taken ${everyText()}, at random moments.`, points: [
-        ['check', 'You are told each time', 'A notification appears whenever one is taken.'],
+        cap.silent
+          ? ['check', 'No notice each time', 'Your company has turned off the pop-up that normally appears when a screenshot is taken. Screenshots are still taken on the same schedule as everyone else — you just aren’t notified in the moment.']
+          : ['check', 'You are told each time', 'A notification appears whenever one is taken.'],
         ['screen', settings && settings.capture_screens === 'all' ? 'Every screen' : 'Only the screen you are on', settings && settings.capture_screens === 'all' ? 'Every screen connected to this computer is included.' : 'Only the screen with your mouse is captured, not your other screens.'],
         settings && settings.blur_shots ? ['eye', 'Blurred first', 'Screenshots are blurred on this computer before they are sent, so only the outline of your work can be seen.'] : null,
         ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
@@ -261,8 +272,10 @@ function wizardSteps(review) {
       ['list', 'Yours first', 'Your own tasks are listed first; overdue ones are marked, and the project fills itself in.'],
       ['check', 'When you finish', settings && settings.task_review_required === false ? 'Starting moves the task to In progress. When you finish, mark it done.' : 'Starting moves the task to In progress. When you finish, press Send for review; a manager or the project lead approves it.'],
       ['clock', 'A daily reminder', 'Once a day you are reminded of tasks that are overdue or due today.']] },
-    { title: review ? 'That is everything' : 'Your data, your view', text: `Your manager sees your time, breaks, attendance and screenshots. ${canDelete ? 'You can see all of your screenshots on the website and delete any of them.' : 'You can see all of your screenshots on the website.'} They are deleted automatically after ${days} days.`, points: [
-      ['eye', 'Who looked', 'On the website you can see who opened each of your screenshots, and when.'],
+    { title: review ? 'That is everything' : 'Your data, your view', text: cap.hide_shots
+        ? `Your manager sees your time, breaks, attendance and screenshots. Screenshots on this account are visible to your manager, not to you. They are deleted automatically after ${days} days.`
+        : `Your manager sees your time, breaks, attendance and screenshots. ${canDelete ? 'You can see all of your screenshots on the website and delete any of them.' : 'You can see all of your screenshots on the website.'} They are deleted automatically after ${days} days.`, points: [
+      cap.hide_shots ? null : ['eye', 'Who looked', 'On the website you can see who opened each of your screenshots, and when.'],
       settings && settings.team_visibility === 'off' ? null : ['user', 'What colleagues see', `${settings && settings.team_visibility === 'team' ? 'People in your team' : 'Everyone in the company'} can see whether you are working, on a break, idle or not started, and your hours today. Never your screenshots, activity or why you are on a break.`],
       ['help', 'You are told about changes', 'You are told whenever anyone changes your schedule, what is captured, or your time, and by whom. You can explain a late start, idle time or a screenshot, and ask for missing time to be added.'],
       ['down', 'Keep the app up to date', 'Only the newest version of this app can start the timer; updating takes about a minute.'],
@@ -411,11 +424,13 @@ function buildActs(st) {
     } }, ico('play'), 'Start working'));
     return;
   }
+  const cap = (me && me.capabilities) || {};
   const ctl = el('div', { class: 'ctl', id: 'ctl' });
-  if (st.running) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break'));
+  if (st.running) { if (!cap.no_breaks) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break')); }
   else ctl.append(el('button', { class: 'btn go', id: 'resume', onclick: async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; } }, ico('play'), 'Back to work'));
-  ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
-  box.append(ctl);
+  if (!cap.no_stop) ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
+  if (ctl.children.length) box.append(ctl);
+  if (cap.no_stop) box.append(el('div', { class: 'note', id: 'nostop-note' }, ico('clock'), el('span', {}, 'Ends automatically at the end of your shift. There’s no Stop button on this account.')));
 }
 // your open tasks; the current one can be sent for review from here
 function buildMyTasks(st) {
@@ -594,12 +609,15 @@ function pickerSheet(st) {
     el('div', { class: 'sf' }, el('i', { class: 'live', 'aria-hidden': 'true' }), st.running ? 'Switching task starts a new session; your time so far stays on the old one.' : 'New tasks from the website show up here by themselves.'));
 }
 function settingsSheet() {
-  const login = el('button', { class: 'sw', role: 'switch', 'aria-checked': 'false', 'aria-label': 'Open when this computer starts', onclick: async () => {
-    const want = login.getAttribute('aria-checked') !== 'true';
-    login.setAttribute('aria-checked', String(want));
-    const r = await API.setOpenAtLogin(want); if (r && !r.error) login.setAttribute('aria-checked', String(!!r.openAtLogin));
-  } });
-  API.prefs().then((p) => { if (p && !p.error) login.setAttribute('aria-checked', String(!!p.openAtLogin)); });
+  const cap = (me && me.capabilities) || {};
+  const login = cap.auto_start
+    ? el('span', { class: 'ts' }, 'Always on')
+    : el('button', { class: 'sw', role: 'switch', 'aria-checked': 'false', 'aria-label': 'Open when this computer starts', onclick: async () => {
+      const want = login.getAttribute('aria-checked') !== 'true';
+      login.setAttribute('aria-checked', String(want));
+      const r = await API.setOpenAtLogin(want); if (r && !r.error) login.setAttribute('aria-checked', String(!!r.openAtLogin));
+    } });
+  if (!cap.auto_start) API.prefs().then((p) => { if (p && !p.error) login.setAttribute('aria-checked', String(!!p.openAtLogin)); });
   const seg = (label, opts, value, pick) => el('div', { class: 'seg2', role: 'group', 'aria-label': label }, opts.map(([v, t]) => el('button', { 'aria-pressed': String(v === value), onclick: () => pick(v) }, t)));
   const boostRow = el('div', { class: 'set' });
   const drawBoost = (p) => {
@@ -625,7 +643,7 @@ function settingsSheet() {
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'sh' }, el('h2', { id: 'se-h' }, 'Settings'), el('button', { class: 'ib', id: 'se-x', 'aria-label': 'Close', onclick: () => closeOverlay() }, ico('x'))),
     el('div', { class: 'scroller' },
-      el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, 'So the timer is ready when your shift begins')), login),
+      el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, cap.auto_start ? 'Your company requires this' : 'So the timer is ready when your shift begins')), login),
       boostRow, themeRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, `Version ${(upd && upd.current) || ''}`), verMsg), chk)));
 }
@@ -845,7 +863,7 @@ API.onEvent((e) => {
   if (e.type === 'idle-pause' || e.type === 'sleep-pause') toast('The timer paused itself. That time is not counted. Press Back to work when you are back.');
   if (e.type === 'reconnected') toast(e.note);
 });
-API.onConfirmStop(() => { if ($('hero') && lastStatus && lastStatus.active) openOverlay('stop', $('stop')); });
+API.onConfirmStop(() => { if ($('hero') && $('stop') && lastStatus && lastStatus.active) openOverlay('stop', $('stop')); });
 // New or changed projects and tasks (made on the website): reload both, and redraw only if something changed.
 API.onTasksChanged(() => refreshLists());
 async function refreshLists(force) {

@@ -100,6 +100,11 @@ const protoOf = (u) => { try { return new URL(u).protocol; } catch { return ''; 
 const underBase = (u) => { const h = hostOf(u), b = hostOf(DEFAULT_SERVER); return !!h && !!b && protoOf(u) === protoOf(DEFAULT_SERVER) && /^[a-z0-9-]+$/.test(h.slice(0, -b.length - 1)) && h.endsWith(`.${b}`); };
 const allowedServer = (u) => (FIXED_SERVER ? (u && (sameUrl(u, DEFAULT_SERVER) || underBase(u)) ? String(u).replace(/\/+$/, '') : DEFAULT_SERVER) : u);
 let win, tray, panel, tracker, queue, client, updater, user = null, settings = null;
+// Per-company capabilities (empty for a normal company), refreshed every time applyUser() runs.
+// hide_shots and silent have no effect here by themselves (hide_shots is server-side, silent only
+// suppresses the local "Screenshot captured" pop-up below); auto_start, no_stop and no_breaks change
+// what this app shows and allows.
+let caps = {};
 // Every request says which app version this is, so the owner can see on the People page who needs to update.
 // the version, and the computer's own time zone (offered to managers as a suggestion for this person's zone)
 const APP_HEADERS = { 'X-Workhelm-App': `${app.getVersion()} ${process.platform} ${process.arch}`, ...(() => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return z ? { 'X-Workhelm-Tz': z } : {}; } catch { return {}; } })() };
@@ -286,7 +291,10 @@ function build() {
     // 10:30 AM, so midnight is not a new day even when the app restarts or starts offline after midnight.
     tzOffsetMin: config.dayTzMin != null ? config.dayTzMin : -new Date().getTimezoneOffset(),
     onEvent: (e) => {
-      if (e.type === 'screenshot') notify('Staffwarden', 'Screenshot captured');
+      // "silent" only removes this one pop-up (so capture doesn't interrupt a tough shift); it changes
+      // nothing about whether or how often screenshots are taken, and the first-run walkthrough and the
+      // Settings page always say plainly that this account's screenshots come with no per-shot notice.
+      if (e.type === 'screenshot' && !caps.silent) notify('Staffwarden', 'Screenshot captured');
       if (e.type === 'started' && e.offline) notify('Timer started offline', 'There is no internet right now. Your time is saved on this computer and sent to Staffwarden as soon as you are back online.', false);
       if (e.type === 'switch-refused') notify('Task not changed', `Staffwarden kept your timer on the earlier task: ${String(e.message).replace(/\.?$/, '.')}`, false);
       if (e.type === 'start-refused') notify('Timer stopped', `Staffwarden did not accept the timer you started while offline: ${String(e.message).replace(/\.?$/, ".")} That time was not counted.`, false);
@@ -294,6 +302,7 @@ function build() {
       if (e.type === 'away-stopped') notify('Timer stopped', `Your computer went to sleep at ${ampmAt(e.atMs)}${e.why === 'long' ? ' and stayed asleep for hours' : e.why === 'off-shift' ? ', outside your shift' : ''}, so the timer was stopped then. Start it again when you're working.`, false);
       if (e.type === 'away-resumed') notify('Timer continued', `Your computer was asleep for ${mins(e.gapSecs)} min. That time counts as work and shows as idle. Your timer is running again.`, false);
       if (e.type === 'reconnected') notify('Timer reconnected', e.note, false);
+      if (e.type === 'stopped') autoStarted = false;   // lets auto_start try again next shift
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
       push();
     },
@@ -419,6 +428,7 @@ function shiftNudge() {
   if (!sh.over || Date.now() - lastShiftNudge < 30 * 60000) return;
   lastShiftNudge = Date.now();
   if (!Notification.isSupported()) return;
+  if (caps.no_stop) { popup({ title: 'Your shift has ended', body: `Your shift ended at ${sh.endText}. Your timer stops on its own; there's nothing you need to do.`, silent: false }).show(); return; }
   const n = popup({ title: 'Your shift has ended', body: `Your shift ended at ${sh.endText}. If you're done for the day, stop your timer before you shut down your computer.`, silent: false });
   n.on('click', () => { showWin(); if (win) win.webContents.send('confirm-stop'); });
   n.show();
@@ -523,7 +533,7 @@ const live = new LiveFeed({
 // taking it) and, if they are still paused 5 minutes after it ends, that it is over.
 let breakNudged = '';
 function breakNudge() {
-  if (!tracker || !user || !user.break_start || !user.break_end || !Notification.isSupported()) return;
+  if (!tracker || !user || !user.break_start || !user.break_end || !Notification.isSupported() || caps.no_breaks) return;
   const st = tracker.status();
   if (!st.active) return;
   const tz = user.tz_offset_min ?? -new Date().getTimezoneOffset();
@@ -635,6 +645,7 @@ function panelInfo() {
     update: updater && ['available', 'downloading', 'ready'].includes(updater.state.status) ? updater.state.latest : null,
     tz: user && user.tz_offset_min != null ? user.tz_offset_min : 0,
     reasons: (settings && settings.pause_reasons) || null, shotsPer10: user && user.shots_per_10 != null ? user.shots_per_10 : settings ? settings.shots_per_10 : null,
+    capabilities: caps,
   };
 }
 
@@ -659,7 +670,9 @@ function createWindow() {
     if (tracker && tracker.status().active) {
       const where = process.platform === 'darwin' ? 'menu bar' : 'system tray';
       if (Notification.isSupported()) {
-        const n = popup({ title: 'Your timer is still running', body: `Staffwarden is still tracking from the ${where}. Finished for the day? Open Staffwarden and press Stop.`, silent: false });
+        const n = popup({ title: 'Your timer is still running', body: caps.no_stop
+          ? `Staffwarden is still tracking from the ${where}. It ends on its own at the end of your shift.`
+          : `Staffwarden is still tracking from the ${where}. Finished for the day? Open Staffwarden and press Stop.`, silent: false });
         n.on('click', showWin); n.show();
       }
     }
@@ -671,6 +684,8 @@ function applyOpenAtLogin() {
   try { app.setLoginItemSettings({ openAtLogin: !!config.openAtLogin, args: ['--hidden'] }); } catch { /* not supported here */ }
 }
 function setOpenAtLogin(on) {
+  // A company that requires this (auto_start) can't have it turned off from here, by the person or the tray.
+  if (caps.auto_start && !on) on = true;
   config.openAtLogin = !!on; saveConfig(); applyOpenAtLogin();
   if (win && !win.isDestroyed()) win.webContents.send('prefs', { openAtLogin: config.openAtLogin });
 }
@@ -680,13 +695,16 @@ function trayMenu(st) {
   const items = [];
   if (config.token && today) items.push({ label: st.running ? `Tracking · ${today} today` : st.paused ? `Paused · ${today} today` : `Not tracking · ${today} today`, enabled: false }, { type: 'separator' });
   items.push({ label: 'Show today…', click: () => togglePanel() }, { label: 'Open Staffwarden', click: showWin }, { type: 'separator' });
-  if (st.mode === 'running') items.push({ label: 'Pause (break)', click: () => tracker.pause({ reason: 'break' }).then(push) });
+  if (st.mode === 'running' && !caps.no_breaks) items.push({ label: 'Pause (break)', click: () => tracker.pause({ reason: 'break' }).then(push) });
   if (st.mode === 'paused') items.push({ label: 'Resume', click: () => tracker.resume().then(push) });
-  // Stopping always asks first: the window shows the "Stop the timer?" prompt.
-  if (st.mode !== 'stopped') items.push({ label: 'Stop…', click: () => { showWin(); win.webContents.send('confirm-stop'); } });
+  // Stopping always asks first: the window shows the "Stop the timer?" prompt. Not offered at all when
+  // the company requires no_stop; the timer still ends by itself at the end of the shift.
+  if (st.mode !== 'stopped' && !caps.no_stop) items.push({ label: 'Stop…', click: () => { showWin(); win.webContents.send('confirm-stop'); } });
   if (updater && updater.state.status === 'available') items.push({ type: 'separator' }, { label: `Update to ${updater.state.latest}…`, click: () => { showWin(); installUpdate(); } });
   items.push({ type: 'separator' }, { label: `Check for updates… (version ${app.getVersion()})`, click: () => manualCheck(true) });
-  items.push({ type: 'separator' }, { label: 'Open Staffwarden when this computer starts', type: 'checkbox', checked: !!config.openAtLogin, click: (m) => setOpenAtLogin(m.checked) });
+  items.push({ type: 'separator' }, caps.auto_start
+    ? { label: 'Opens when this computer starts (required)', enabled: false }
+    : { label: 'Open Staffwarden when this computer starts', type: 'checkbox', checked: !!config.openAtLogin, click: (m) => setOpenAtLogin(m.checked) });
   items.push({ type: 'separator' }, { label: 'Quit', click: () => app.quit() });
   return Menu.buildFromTemplate(items);
 }
@@ -741,6 +759,12 @@ async function loadSettings() {
 }
 function applyUser(u) {
   user = u;
+  caps = (u && u.capabilities) || {};
+  // auto_start is a company policy, not a personal preference: forced on, and the tray/settings toggle
+  // is replaced with an informational line (see trayMenu and the renderer's Settings sheet). It also
+  // starts the timer itself, once per shift, rather than waiting for the person to press Start.
+  if (caps.auto_start && !config.openAtLogin) setOpenAtLogin(true);
+  maybeAutoStart();
   if (u && u.id) keepBoot({ user: u });
   if (u && u.id) { config.owner = `${String(config.serverUrl || '').replace(/\/+$/, '')}|${u.id}`; if (queue) queue.setOwner(config.owner); }
   // the work day: for a shift past midnight it starts later than midnight, so the whole shift is one day
@@ -769,6 +793,22 @@ function keepAwake() {
   else if (!want && awakeId != null) { try { powerSaveBlocker.stop(awakeId); } catch { /* already gone */ } awakeId = null; }
 }
 
+// auto_start: the timer starts itself, once per shift, instead of waiting for Start to be pressed. It
+// tries again (on the next sign-in, or the next periodic refresh) until screen permission is granted and
+// the shift has begun; it never fires again after a stop until the next shift (shiftState().over is
+// false again) so an end-of-shift auto-stop is not immediately undone.
+let autoStarted = false;
+function maybeAutoStart() {
+  if (autoStarted || !caps.auto_start || !tracker || !config.token) return;
+  if (!user || !user.consented || tracker.status().active) return;
+  if (screenPermission() !== 'granted' || shiftState().over) return;
+  autoStarted = true;
+  loadSettings().then(() => {
+    tracker.configure(settings ? { idleLimitSecs: settings.idle_limit_min * 60, activeWindowSecs: settings.active_window_secs } : {});
+    return tracker.start(null, null);
+  }).then(push).catch((e) => { logError('auto-start', e); autoStarted = false; });
+}
+
 // The window opens with what it showed last time (no waiting for the server), then 'state' refreshes it.
 handle('quick-state', async () => {
   if (!config.token) return { loggedIn: false, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER };
@@ -791,6 +831,7 @@ handle('state', async () => {
 });
 
 handle('login', async ({ serverUrl, email, password }) => {
+  autoStarted = false;   // a fresh sign-in (possibly a different person) gets its own auto-start attempt
   // Accept "192.168.1.5:3000" as well as "http://192.168.1.5:3000"
   let url = (FIXED_SERVER ? allowedServer(serverUrl) : (serverUrl || DEFAULT_SERVER)).trim().replace(/\/+$/, '');
   if (!/^https?:\/\//i.test(url)) url = 'http://' + url;
@@ -827,7 +868,7 @@ handle('accept-policy', async () => { await client.acceptPolicy(); applyUser(awa
 handle('projects', async () => { const p = await client.projects(); if (Array.isArray(p)) keepBoot({ projects: p }); return p; });
 handle('my-tasks', async () => { const t = await client.myTasks(); if (Array.isArray(t)) keepBoot({ tasks: t }); return t; });
 handle('task-status', async (id, status) => { const r = await client.setTaskStatus(id, status); taskNudge().catch(() => {}); return r; });
-handle('request-permission', async () => { const p = await requestScreenAccess(); push(); return { permission: p }; });
+handle('request-permission', async () => { const p = await requestScreenAccess(); maybeAutoStart(); push(); return { permission: p }; });
 
 // Takes one capture and returns a small preview so the person can see exactly what gets recorded.
 handle('test-capture', async () => {
@@ -863,10 +904,19 @@ handle('switch-task', async (projectId, taskId) => {
   push();
   return ok ? { ok: true } : { error: 'The timer isn’t running. Start it on this task instead.' };
 });
-handle('pause', async (reason) => { await tracker.pause({ reason: reason || 'break' }); push(); return { ok: true }; });
+// Defence in depth behind the removed buttons: the server refuses these too (see routes/timer.js), but
+// failing fast here avoids a confusing round trip, and covers a manual pause/stop reaching the tracker
+// by any other path.
+handle('pause', async (reason) => {
+  if (caps.no_breaks) return { error: 'Breaks are off for your account.' };
+  await tracker.pause({ reason: reason || 'break' }); push(); return { ok: true };
+});
 handle('resume', async () => { await tracker.resume(); push(); return { ok: true }; });
 // The renderer asks "are you sure?" before calling this.
-handle('stop', async () => { const summary = await tracker.stop(); push(); return { ok: true, summary }; });
+handle('stop', async () => {
+  if (caps.no_stop) return { error: 'You can’t stop the timer yourself; it ends at the end of your shift.' };
+  const summary = await tracker.stop(); push(); return { ok: true, summary };
+});
 handle('summary', (day) => tracker.summary(day || undefined));
 handle('ack-recovered', () => { tracker.ackRecovered(); return { ok: true }; });
 handle('prefs', () => ({ openAtLogin: !!config.openAtLogin }));
@@ -951,7 +1001,7 @@ app.whenReady().then(() => {
   setInterval(checkForUpdate, 3600000);   // every hour
   // First launch on macOS: ask for screen recording straight away, so the system prompt appears now
   // and not in the middle of someone's first work session.
-  if (screenPermission() === 'not-determined') setTimeout(() => { requestScreenAccess().then(push); }, 800);
+  if (screenPermission() === 'not-determined') setTimeout(() => { requestScreenAccess().then(() => { maybeAutoStart(); push(); }); }, 800);
   setInterval(() => { tracker.tick().catch((e) => console.error('tick', e)); push(); }, 1000);
   setInterval(() => { if (config.token) tracker.sync().catch(() => {}); }, 30000);
   // settings a manager changed (screenshots, works on another device) reach the app within a few minutes
@@ -978,6 +1028,16 @@ app.on('before-quit', async (e) => {
   if (tracker && tracker.status().active) {
     e.preventDefault();
     showWin();
+    // no_stop: quitting never offers to end the shift from here; it only explains that the timer
+    // carries on and will end by itself. The one honest limit (documented, not hidden): someone who
+    // force-quits the process at the OS level still stops it, the same as it always could.
+    if (caps.no_stop) {
+      dialog.showMessageBoxSync(win, {
+        type: 'info', buttons: ['OK'], defaultId: 0,
+        message: 'Your timer is still on.', detail: 'Quitting Staffwarden does not stop it. It keeps running and ends automatically at the end of your shift.',
+      });
+      return;
+    }
     const choice = dialog.showMessageBoxSync(win, {
       type: 'question', buttons: ['Keep tracking', 'Stop timer and quit'], defaultId: 0, cancelId: 0,
       message: 'Your timer is still on.', detail: 'Quitting stops the timer. Your time so far is saved.',

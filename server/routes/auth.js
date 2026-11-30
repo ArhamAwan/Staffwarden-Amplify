@@ -57,7 +57,7 @@ module.exports = (ctx) => {
     // signing in is joining, however the password came about
     if (u.invited_at && !u.joined_at) { db.prepare('UPDATE users SET joined_at = ? WHERE id = ?').run(ctx.nowIso(), u.id); ctx.emit('users', u.id); }
     audit(u, 'login', u.id, `from ${ip}`);
-    return { token, user: publicUser(u) };
+    return { token, user: publicUser(u, req) };
   });
 
   route('POST', '/api/auth/logout', ({ req, user }) => {
@@ -85,7 +85,7 @@ module.exports = (ctx) => {
       .map((s) => ({ this_device: s.token === mine, created_at: s.created_at, last_used_at: s.last_used_at }));
   });
 
-  route('GET', '/api/me', ({ user }) => (user.kind === 'client' ? ctx.publicClient(user) : publicUser(user)), { client: true });
+  route('GET', '/api/me', ({ req, user }) => (user.kind === 'client' ? ctx.publicClient(user) : publicUser(user, req)), { client: true });
   // a person arranges their own dashboard: which sections show and in what order (nobody else's changes)
   route('PUT', '/api/me/dash-layout', ({ user, body }) => {
     const page = String((body && body.page) || '');

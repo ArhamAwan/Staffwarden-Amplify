@@ -6,7 +6,14 @@ const { need, int, isoDate, optStr } = require('../lib/http');
 // events while offline. A reported moment is clamped into the legal window instead of rejected, so a
 // slightly wrong laptop clock can never wedge a session.
 module.exports = (ctx) => {
-  const { db, cfg, route, calc, emit, audit, touch, needConsentNow, removeShots, nowIso, clockNow, T, PAUSE_REASONS } = ctx;
+  const { db, cfg, route, calc, emit, audit, touch, needConsentNow, removeShots, nowIso, clockNow, T, PAUSE_REASONS, capabilities, isManager } = ctx;
+  // A manual break or stop ("I'm pressing the button") is the only thing no_breaks/no_stop refuse; the app's
+  // own automatic reasons (idle, away, quit, shutdown, shift_end) still work exactly as before, for everyone,
+  // and a manager or owner is never affected by either flag. Any reason on PAUSE_REASONS (break, lunch,
+  // dinner, prayer, personal, other) is someone choosing to pause, not the app noticing idle/away.
+  const MANUAL_PAUSE_REASONS = new Set(PAUSE_REASONS.map((r) => r.id));
+  const manualBreakBlocked = (user, reason) => MANUAL_PAUSE_REASONS.has(reason) && !isManager(user) && !!capabilities().no_breaks;
+  const manualStopBlocked = (user, reason) => reason === 'manual' && !isManager(user) && !!capabilities().no_stop;
   // 'idle' (older apps paused on idle) and 'away' (computer asleep, restarting or off) are set by the app itself.
   const REASONS = new Set([...PAUSE_REASONS.map((r) => r.id), 'idle', 'away']);
 
@@ -183,6 +190,7 @@ module.exports = (ctx) => {
     need(e, 409, 'Timer is not running');
     const reason = body.reason == null ? 'break' : body.reason;
     need(REASONS.has(reason), 400, 'Unknown pause reason');
+    need(!manualBreakBlocked(user, reason), 403, 'Breaks are off for your account');
     const existing = openPause(e.id);
     if (existing) { touch(user.id); return { pause_id: existing.id, started_at: existing.started_at, already: true }; } // retry-safe
     // A pause dated before the end of a break already recorded is that break sent again (the app
@@ -251,6 +259,7 @@ module.exports = (ctx) => {
     const at = when(body, 'ended_at', lo, req);
     if (at < clockNow() - 2000) trimAfter(user.id, at);
     const reason = ['manual', 'idle', 'quit', 'shutdown', 'shift_end'].includes(body.reason) ? body.reason : 'manual';
+    need(!manualStopBlocked(user, reason), 403, 'You can’t stop the timer yourself; it ends at the end of your shift');
     if (body.note != null) db.prepare('UPDATE time_entries SET note = ? WHERE id = ?').run(optStr(body.note, 'note', 500), e.id);
     const endedAt = closeEntry(e, at, reason);
     touch(user.id);

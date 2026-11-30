@@ -118,7 +118,7 @@ module.exports = (ctx) => {
     };
   }, { open: true });
 
-  route('POST', '/api/auth/reset', ({ body }) => {
+  route('POST', '/api/auth/reset', ({ req, body }) => {
     const l = findLink(body.token, ['reset', 'client_reset']);
     const password = str(body.password, 'password', 200);
     const client = l.kind === 'client_reset';
@@ -137,10 +137,10 @@ module.exports = (ctx) => {
     db.prepare('UPDATE users SET pw_salt = ?, pw_hash = ? WHERE id = ?').run(salt, hash, who.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(who.id);   // signed out everywhere else, the desktop app too
     audit(who, 'password.reset', who.id);
-    return { token: newSession(who.id), user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(who.id)) };
+    return { token: newSession(who.id), user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(who.id), req) };
   }, { open: true });
 
-  route('POST', '/api/join', ({ body }) => {
+  route('POST', '/api/join', ({ req, body }) => {
     const l = findLink(body.token, ['invite']);
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(l.user_id);
     need(u && u.active, 403, 'This account was turned off. Ask whoever invited you.');
@@ -155,18 +155,18 @@ module.exports = (ctx) => {
     db.prepare('UPDATE users SET name = ?, pw_salt = ?, pw_hash = ?, joined_at = ? WHERE id = ?').run(name, salt, hash, nowIso(), u.id);
     audit({ id: u.id, name }, 'user.joined', u.id, 'Accepted the invite and read what is tracked');
     emit('users', u.id);
-    return { token: newSession(u.id), user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)) };
+    return { token: newSession(u.id), user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id), req) };
   }, { open: true });
 
   // the owner arriving from sign-up on the plain address
-  route('POST', '/api/auth/handoff', ({ body }) => {
+  route('POST', '/api/auth/handoff', ({ req, body }) => {
     need(T, 404, 'Not used on this server');
     const userId = T.takeHandoff(String(body.code || ''));
     need(userId, 401, 'That sign-in link ran out. Sign in with your email and password.');
     const u = db.prepare('SELECT * FROM users WHERE id = ? AND active = 1').get(userId);
     need(u, 401, 'Sign in with your email and password');
     audit(u, 'login', u.id, 'from sign-up');
-    return { token: newSession(u.id), user: publicUser(u) };
+    return { token: newSession(u.id), user: publicUser(u, req) };
   }, { open: true });
 
   // ---------- who runs the company; handing it over ----------
