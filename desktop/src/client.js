@@ -19,7 +19,8 @@ class Client {
     try {
       res = await this.fetch(this.baseUrl + path, {
         method,
-        headers: { 'Content-Type': 'application/json', ...this.extraHeaders, ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+        // X-Sent-At: this computer's clock at the moment of sending, so the server can correct a wrong clock
+        headers: { 'Content-Type': 'application/json', ...this.extraHeaders, 'X-Sent-At': new Date().toISOString(), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(20000),
       });
@@ -44,8 +45,9 @@ class Client {
   notifications({ after, limit = 30 } = {}) { return this.req('GET', `/api/notifications?limit=${limit}${after != null ? `&after=${after}` : ''}`); }
   readNotifications(ids) { return this.req('POST', '/api/notifications/read', ids === 'all' ? { all: true } : { ids }); }
   notifyPrefs() { return this.req('GET', '/api/me/notify-prefs'); }
-  startTimer(projectId, taskId) {
-    return this.req('POST', '/api/timer/start', { ...(projectId ? { project_id: projectId } : {}), ...(taskId ? { task_id: taskId } : {}) });
+  // startedAt: when the timer really started, for a start made while offline and sent later
+  startTimer(projectId, taskId, startedAt) {
+    return this.req('POST', '/api/timer/start', { ...(projectId ? { project_id: projectId } : {}), ...(taskId ? { task_id: taskId } : {}), ...(startedAt ? { started_at: startedAt } : {}) });
   }
   pauseTimer(reason, at) { return this.req('POST', '/api/timer/pause', { reason, ...(at ? { at } : {}) }); }
   resumeTimer(at) { return this.req('POST', '/api/timer/resume', at ? { at } : {}); }

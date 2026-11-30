@@ -230,7 +230,10 @@ export const L = {
 };
 // options for a currency picker: the company's own money first, then dollars, then the rest
 export const currencyOptions = (sel) => { const order = [home, 'USD', ...CURRENCIES.map(([c]) => c)].filter((c, i, a) => a.indexOf(c) === i); return order.map((c) => `<option value="${c}"${c === sel ? ' selected' : ''}>${curName(c).replace(/^\w/, (x) => x.toUpperCase())} (${c})</option>`).join(''); };
-export const money = (n, cur = home, { signed = false } = {}) => `${signed ? (n < 0 ? '− ' : n > 0 ? '+ ' : '') : n < 0 ? '− ' : ''}${curSign(cur || home)} ${Math.abs(Math.round(n || 0)).toLocaleString('en-US')}`;
+// dollars, pounds, euros... keep their cents ("2,500.50"); rupees and the like are whole. Same as server/lib/money.js.
+const CENTS = new Set(['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'SGD', 'MYR', 'AED', 'SAR', 'QAR', 'ZAR', 'TRY']);
+export const moneyNum = (n, cur = home) => { const c = CENTS.has(cur); const v = Math.abs(c ? Math.round((Number(n) || 0) * 100) / 100 : Math.round(Number(n) || 0)); return v.toLocaleString('en-US', Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+export const money = (n, cur = home, { signed = false } = {}) => `${signed ? (n < 0 ? '− ' : n > 0 ? '+ ' : '') : n < 0 ? '− ' : ''}${curSign(cur || home)} ${moneyNum(n, cur || home)}`;
 export const periodLabel = (p) => monthLabel(p);
 export const icon = (name) => raw(`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ''}</svg>`);
 

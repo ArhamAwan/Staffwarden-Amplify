@@ -62,3 +62,19 @@ test('an employee who runs a project approves their own work in it', async () =>
   await env.ok('PATCH', `/api/tasks/${t.id}`, { token: env.tokens.leo, body: { status: 'in_progress' } });
   assert.equal((await env.ok('PATCH', `/api/tasks/${t.id}`, { token: env.tokens.leo, body: { status: 'done' } })).status, 'done');
 });
+
+test('a manager created with teams ticked manages only those teams from the start', async () => {
+  const { makeEnv } = require('./helpers');
+  const env = await makeEnv();
+  const sales = await env.ok('POST', '/api/teams', { token: env.tokens.owner, body: { name: 'Sales' } });
+  const ops = await env.ok('POST', '/api/teams', { token: env.tokens.owner, body: { name: 'Ops' } });
+  const sid = sales.id || sales.team.id, oid = ops.id || ops.team.id;
+  const m = await env.person('mgr', 'Mia Grant', { role: 'manager', manages: [sid] });
+  assert.deepEqual(m.manages, [sid]);
+  const other = await env.person('opsy', 'Oli Page', { team_id: oid });
+  assert.equal((await env.api('GET', `/api/users/${other.id}/day`, { token: env.tokens.mgr })).status >= 403, true, 'cannot see the other team');
+  const bad = await env.api('POST', '/api/users', { token: env.tokens.owner, body: { email: 'x@test.com', name: 'X Y', password: 'x-pass-123-long', role: 'manager', manages: [99999] } });
+  assert.equal(bad.status, 404);
+  assert.equal(env.app.db.prepare("SELECT COUNT(*) AS n FROM users WHERE email = 'x@test.com'").get().n, 0, 'nothing created on a bad team');
+  await env.close();
+});

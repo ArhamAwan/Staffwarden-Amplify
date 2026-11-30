@@ -22,7 +22,13 @@ const CATEGORIES = {
   private_browsing: { always: false, label: 'Private and incognito browser windows',
     words: ['incognito', 'inprivate', 'private browsing', '(private)', 'private window'], exact: [] },
   banking: { always: false, label: 'Banking and payments',
-    words: ['bank', 'jazzcash', 'easypaisa', 'sadapay', 'nayapay', 'paypal', 'payoneer', 'raast', 'western union', 'remitly'], exact: [] },
+    words: ['bank', 'jazzcash', 'easypaisa', 'sadapay', 'nayapay', 'paypal', 'payoneer', 'raast', 'western union', 'remitly',
+      'wells fargo', 'capital one', 'citibank', 'citi online', 'citi.com', 'american express', 'venmo', 'zelle', 'cash app',
+      'coinbase', 'binance', 'kraken', 'robinhood', 'charles schwab', 'fidelity investments', 'vanguard', 'revolut', 'wise.com',
+      'mercury.com', 'ramp.com', 'xoom', 'moneygram', 'skrill'],
+    exact: [],
+    // short names that are also ordinary words: only as a whole word, or at the start of a window title
+    re: [/\bchase\b(?! the)/, /\bamex\b/, /\bbrex\b/, /(^|\n)citi\b/, /(^|\n)mercury\b/, /(^|\n)wise\b/, /\bdiscover (card|bank)\b/, /\bsofi\b/, /\bally (bank|invest)\b/, /\bnavy federal\b/, /\bus bank\b/, /\btruist\b/, /\bpnc\b/, /\bhsbc\b/, /\bbarclays\b/, /\bmonzo\b/, /\bstarling\b/] },
   // a pop-up from WhatsApp or any other app can show a message even while the app itself is hidden, and the
   // pop-up doesn't say which app it came from, so every notification on screen is hidden
   notifications: { always: false, label: 'Notification pop-ups (they can show messages)',
@@ -37,8 +43,8 @@ const COVER_FULL = 0.6;  // kept for older callers; no longer used to hide whole
 // Builds the matcher from the company settings. Returns (window) => category name, or null.
 function buildMatcher({ categories = {}, extra = [] } = {}) {
   const on = Object.keys(CATEGORIES).filter((k) => CATEGORIES[k].always || (k in categories ? categories[k] !== false : true));
-  const words = [], exact = new Set();
-  for (const k of on) { for (const w of CATEGORIES[k].words) words.push([w, k]); for (const e of CATEGORIES[k].exact) exact.add(e + '\u0000' + k); }
+  const words = [], exact = new Set(), res = [];
+  for (const k of on) { for (const w of CATEGORIES[k].words) words.push([w, k]); for (const e of CATEGORIES[k].exact) exact.add(e + '\u0000' + k); for (const r of CATEGORIES[k].re || []) res.push([r, k]); }
   for (const t of Array.isArray(extra) ? extra : []) { const v = String(t).trim().toLowerCase(); if (v) words.push([v, 'custom']); }
   const exactMap = new Map([...exact].map((x) => x.split('\u0000')));
   const match = (win) => {
@@ -49,6 +55,7 @@ function buildMatcher({ categories = {}, extra = [] } = {}) {
     if (exactMap.has(title)) return exactMap.get(title);
     const hay = app + '\n' + title;
     for (const [w, k] of words) if (hay.includes(w)) return k;
+    for (const [r, k] of res) if (r.test(hay)) return k;
     return null;
   };
   match.categories = on;

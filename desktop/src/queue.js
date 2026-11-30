@@ -107,6 +107,7 @@ class OfflineQueue {
 
   async send(client, item) {
     switch (item.type) {
+      case 'start': return client.startTimer(item.project_id, item.task_id, item.at);
       case 'activity': return client.postActivity(item.payload);
       case 'pause': return client.pauseTimer(item.reason, item.at);
       case 'resume': return client.resumeTimer(item.at);
@@ -139,12 +140,14 @@ class OfflineQueue {
       if (!item) break;
       this.sending = item;
       try {
-        await this.send(client, item);
+        const r = await this.send(client, item);
         sent++;
+        if (item.type === 'start' && this.onStarted) { try { this.onStarted(item, r); } catch { /* the tracker's own problem */ } }
       } catch (e) {
         if (e instanceof NetworkError) { blocked = 'offline'; break; }
         if (e instanceof ApiError && (e.status === 401 || e.status >= 500)) { blocked = e.status === 401 ? 'auth' : 'server'; break; }
         this.log(`dropping ${item.type}: ${e.message}`); // permanent failure
+        if (item.type === 'start' && this.onStartRefused) { try { this.onStartRefused(item, e); } catch { /* the tracker's own problem */ } }
       } finally { this.sending = null; }
       const i = this.items.indexOf(item);   // the list may have changed while we awaited
       if (i >= 0) this.items.splice(i, 1);

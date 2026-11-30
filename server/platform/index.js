@@ -158,7 +158,7 @@ function createPlatform(opts) {
   function loadTenant(r) {
     if (tenants.has(r.slug)) return tenants.get(r.slug);
     const dir = r.data_dir || path.join(companiesDir, r.slug);
-    const app = createApp({ ...appOpts, dataDir: dir, dbFile: path.join(dir, 'tracker.db'), webDir, dlDir, now, tenant: hooksFor(r.slug), mail: tenantMail(r.slug), publicUrl: urlOf(r.slug) });
+    const app = createApp({ ...appOpts, dataDir: dir, dbFile: path.join(dir, 'tracker.db'), webDir, dlDir, now, tenant: hooksFor(r.slug), mail: tenantMail(r.slug), publicUrl: urlOf(r.slug), downloadsUrl: apexUrl });
     tenants.set(r.slug, app);
     return app;
   }

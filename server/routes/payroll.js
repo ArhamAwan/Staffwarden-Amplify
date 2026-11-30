@@ -126,7 +126,8 @@ module.exports = (ctx) => {
     need(uid !== user.id || (user.role === 'owner' && !user.dev_owner) || P().rules().hr_own_pay, 403, 'Your own pay is changed by the owner');
     const kind = String(body.kind || '');
     need(kind in P().ITEM_KINDS && kind !== 'expense', 400, 'kind must be commission, bonus, allowance, deduction or correction');
-    const amount = int(body.amount, 'amount', -100000000, 100000000);
+    const slipCur = (db.prepare('SELECT currency FROM payslips WHERE run_id = ? AND user_id = ?').get(r.id, uid) || {}).currency;
+    const amount = require('../lib/money').amountIn(body.amount, 'amount', -100000000, 100000000, slipCur);
     need(amount !== 0, 400, 'Give an amount');
     need(kind === 'correction' || amount > 0, 400, 'Give the amount as a positive number');
     const label = optStr(body.label, 'label', 80) || { commission: 'Commission', bonus: 'Bonus', allowance: 'Allowance', deduction: 'Deduction', correction: 'Correction' }[kind];

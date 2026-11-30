@@ -135,7 +135,7 @@ actions['exp-new'] = () => {
   openModal({
     title: 'New expense', submit: 'Send', sub: 'Your manager approves it, then HR. It is paid with your next salary as its own line, and not taxed.',
     body: html`<div class="field"><label class="f" for="ex-r">Receipt (photo or PDF)</label><input id="ex-r" type="file" name="receipt" accept="image/png,image/jpeg,image/webp,application/pdf"><p class="hint">Up to 5 MB.</p></div>
-      <div class="grid2"><div class="field"><label class="f" for="ex-a">Amount</label><input id="ex-a" name="amount" type="number" min="1" step="1" required inputmode="numeric"></div>
+      <div class="grid2"><div class="field"><label class="f" for="ex-a">Amount</label><input id="ex-a" name="amount" type="number" min="1" step="0.01" required inputmode="decimal"></div>
         <div class="field"><label class="f" for="ex-d">Date</label><input id="ex-d" type="date" name="spent_on" value="${today}" max="${today}" required></div></div>
       <div class="field"><span class="f" style="display:block">Category</span><div class="chips">${CATS.map(([v, n], i) => html`<label class="chip"><input type="radio" name="category" value="${v}" ${i === 0 ? raw('checked') : ''}> ${n}</label>`)}</div></div>
       <div class="field"><label class="f" for="ex-n">What it was for</label><input id="ex-n" name="note" maxlength="300" required placeholder="Careem to a client meeting"></div>`,

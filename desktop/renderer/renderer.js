@@ -715,7 +715,7 @@ function renderNotices(st) {
     el('div', {}, me.account.billing ? 'Choose a plan on the website to start tracking again. Nothing is lost.' : 'The company’s Staffwarden account needs attention, and the owner already knows. Your hours, payslips and time off are all still on the website.'))));
   if (st.recovered) box.append(el('div', { class: 'note', role: 'status' }, ico('clock'), el('div', { style: 'flex:1' },
     el('div', {}, st.recovered.continued
-      ? `Your timer carried on after your computer was off from ${tod(new Date(st.recovered.endedAtMs).toISOString())} to ${tod(new Date(st.recovered.resumedAtMs).toISOString())}. That time was not counted.`
+      ? `Your timer carried on after your computer was off from ${tod(new Date(st.recovered.endedAtMs).toISOString())} to ${tod(new Date(st.recovered.resumedAtMs).toISOString())}. That time counts as work and shows as idle.`
       : `Your last session ended at ${tod(new Date(st.recovered.endedAtMs).toISOString())} because the app was closed. The time after that was not counted.`),
     el('div', { class: 'acts2' }, el('button', { class: 'btn sm sec', onclick: async () => { await API.ackRecovered(); noticeKey = null; lastStatus = { ...lastStatus, recovered: null }; renderNotices(lastStatus); } }, 'Dismiss')))));
   if (st.active && st.shiftOver) box.append(el('div', { class: 'note warn', role: 'status' }, ico('clock'), el('div', {}, el('b', {}, `Your shift ended at ${st.shiftEnd}`), el('div', {}, 'If you’re done for the day, stop your timer before you shut down.'))));

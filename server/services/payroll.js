@@ -31,7 +31,7 @@ const nextPeriod = (p) => { const [y, m] = p.split('-').map(Number); return m ==
 const periodName = (p) => new Date(p + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const dayList = (days) => days.length <= 4 ? days.map((d) => T.human(d).replace(/^\w+, /, '')).join(', ') : `${T.human(days[0]).replace(/^\w+, /, '')} to ${T.human(days[days.length - 1]).replace(/^\w+, /, '')}`;
-const { fmtMoney } = require('../lib/money');
+const { fmtMoney, roundFor } = require('../lib/money');
 
 function createPayroll(ctx) {
   const { db, cfg } = ctx;
@@ -77,6 +77,7 @@ function createPayroll(ctx) {
       || db.prepare('SELECT base, currency FROM salary_history WHERE user_id = ? ORDER BY effective_from, id LIMIT 1').get(u.id);
     if (hist) { setup.base = hist.base; setup.currency = hist.currency; }
     const cur = setup.currency;
+    const rd = (n) => roundFor(n, cur);   // to the cent for dollars, pounds, euros...; whole rupees
     const joined = localJoin(u, rec), leaving = rec && rec.leaving_on;
     const inJob = (d) => (!joined || d >= joined) && (!leaving || d <= leaving);
     const wd = c.workDaySet(u);
@@ -92,12 +93,12 @@ function createPayroll(ctx) {
     let base = setup.base, baseNote = `${periodName(period)}, full month`;
     if (employedAll.length < days.length) {
       const part = R.day_basis === 'working' ? employedWork.length : Math.min(basisDays, employedAll.length);
-      base = Math.round(dayRate * part);
+      base = rd(dayRate * part);
       const why = joined && joined > from ? `Joined ${T.human(joined).replace(/^\w+, /, '')}` : `Last day ${T.human(leaving).replace(/^\w+, /, '')}`;
       baseNote = R.day_basis === 'working' ? `${why}: ${part} of ${workdays.length} working days` : `${why}: ${part} of ${basisDays} days`;
     }
     add({ key: 'base', label: 'Base salary', amount: base, source: baseNote, kind: 'base' });
-    for (const a of setup.allowances) if (a && a.amount) add({ key: `alw:${a.label}`, label: a.label, amount: Math.round(a.amount), source: 'Every month', kind: 'allowance', taxable: a.taxable !== false });
+    for (const a of setup.allowances) if (a && a.amount) add({ key: `alw:${a.label}`, label: a.label, amount: rd(a.amount), source: 'Every month', kind: 'allowance', taxable: a.taxable !== false });
 
     // attendance
     const absent = [], unpaid = [], late = [];
@@ -114,16 +115,16 @@ function createPayroll(ctx) {
       if (a.leave_kind === 'unpaid' && wd.has(T.dow(d)) && !a.holiday) unpaid.push(d);
     }
     const rule = (mode, l) => { if (mode === 'off') return; add({ ...l, counted: mode !== 'show', source: l.source + (mode === 'show' ? '. Shown only: decide by hand' : '') }); };
-    if (unpaid.length) rule(R.unpaid_leave === 'show' ? 'show' : 'deduct', { key: 'unpaid', label: 'Unpaid leave', amount: -Math.round(dayRate * unpaid.length), source: `${plural(unpaid.length, 'day')}: ${dayList(unpaid)}`, kind: 'attendance', link: `#/timeoff` });
-    if (absent.length) rule(R.absent, { key: 'absent', label: 'Absent', amount: -Math.round(dayRate * absent.length), source: `${plural(absent.length, 'day')}: ${dayList(absent)}. No time tracked, no leave`, kind: 'attendance', link: '#/attendance' });
+    if (unpaid.length) rule(R.unpaid_leave === 'show' ? 'show' : 'deduct', { key: 'unpaid', label: 'Unpaid leave', amount: -rd(dayRate * unpaid.length), source: `${plural(unpaid.length, 'day')}: ${dayList(unpaid)}`, kind: 'attendance', link: `#/timeoff` });
+    if (absent.length) rule(R.absent, { key: 'absent', label: 'Absent', amount: -rd(dayRate * absent.length), source: `${plural(absent.length, 'day')}: ${dayList(absent)}. No time tracked, no leave`, kind: 'attendance', link: '#/attendance' });
     if (late.length && R.late.mode !== 'off' && R.late.every > 0) {
       const units = Math.floor(late.length / R.late.every);
-      if (units > 0) rule(R.late.mode === 'show' ? 'show' : 'deduct', { key: 'late', label: 'Late arrivals', amount: -Math.round(dayRate * units * R.late.days), source: `${plural(late.length, 'late start')}: ${dayList(late)}. Every ${R.late.every} = ${R.late.days === 1 ? 'a day' : R.late.days === 0.5 ? 'half a day' : R.late.days + ' days'}`, kind: 'attendance', link: '#/attendance' });
+      if (units > 0) rule(R.late.mode === 'show' ? 'show' : 'deduct', { key: 'late', label: 'Late arrivals', amount: -rd(dayRate * units * R.late.days), source: `${plural(late.length, 'late start')}: ${dayList(late)}. Every ${R.late.every} = ${R.late.days === 1 ? 'a day' : R.late.days === 0.5 ? 'half a day' : R.late.days + ' days'}`, kind: 'attendance', link: '#/attendance' });
     }
     const otSecs = Math.max(0, worked - expected);
     if (R.overtime.mode !== 'off' && otSecs >= 1800 && planned > 0) {
       const hourly = setup.base / (planned / 3600), hours = Math.floor(otSecs / 1800) / 2;
-      rule(R.overtime.mode === 'show' ? 'show' : 'deduct', { key: 'overtime', label: 'Overtime', amount: Math.round(hours * hourly * R.overtime.rate), source: `${hours} hours past the target, at ${R.overtime.rate}×`, kind: 'attendance' });
+      rule(R.overtime.mode === 'show' ? 'show' : 'deduct', { key: 'overtime', label: 'Overtime', amount: rd(hours * hourly * R.overtime.rate), source: `${hours} hours past the target, at ${R.overtime.rate}×`, kind: 'attendance' });
     }
     // short hours: on the days they did work, the hours that fell short of their target, over the month
     // (days with no work at all are already counted as absent above). A few hours a month are allowed.
@@ -132,14 +133,14 @@ function createPayroll(ctx) {
       const shortSecs = Math.max(0, workedDayExp - worked) - Math.max(0, Number(S.allow_hours) || 0) * 3600;
       if (shortSecs >= 1800) {
         const hourly = setup.base / (planned / 3600), hours = Math.floor(shortSecs / 1800) / 2;
-        rule(S.mode === 'show' ? 'show' : 'deduct', { key: 'short', label: 'Short hours', amount: -Math.round(hours * hourly), source: `${hours} hours under the target on the ${plural(workedDays, 'day')} worked${S.allow_hours ? `, after ${S.allow_hours} hours allowed` : ''}`, kind: 'attendance', link: '#/timesheets' });
+        rule(S.mode === 'show' ? 'show' : 'deduct', { key: 'short', label: 'Short hours', amount: -rd(hours * hourly), source: `${hours} hours under the target on the ${plural(workedDays, 'day')} worked${S.allow_hours ? `, after ${S.allow_hours} hours allowed` : ''}`, kind: 'attendance', link: '#/timesheets' });
       }
     }
     // unused leave, when someone leaves this month
     if (leaving && leaving >= from && leaving <= to && R.leave_payout) {
       // paid days don't carry over from month to month, so only the leaving month's unused paid days are owed
       const left = Math.max(0, Number(cfg.paidLeavePerMonth ?? 1) - c.paidLeaveUsed(u, leaving.slice(0, 7)));
-      if (left) add({ key: 'leave_payout', label: 'Unused leave paid out', amount: Math.round(dayRate * left), source: `${plural(left, 'paid day')} for this month, not taken`, kind: 'leaving' });
+      if (left) add({ key: 'leave_payout', label: 'Unused leave paid out', amount: rd(dayRate * left), source: `${plural(left, 'paid day')} for this month, not taken`, kind: 'leaving' });
     }
     // their first, part month, carried into this one: its base and what attendance took off it
     // (not if that month was already run and paid with them on it)
@@ -172,13 +173,13 @@ function createPayroll(ctx) {
       const n = Math.round((a.amount - left) / Math.ceil(a.amount / a.months)) + 1;
       add({ key: `adv:${a.id}`, label: 'Advance repayment', amount: -inst, source: `${n} of ${a.months}. ${fmtMoney(left - inst, cur)} left after this`, kind: 'advance', taxable: false, left, step: `${n} of ${a.months}` });
     }
-    for (const d of setup.deductions) if (d && d.amount) add({ key: `ded:${d.label}`, label: d.label, amount: -Math.round(Math.abs(d.amount)), source: 'Every month', kind: 'deduction', taxable: false });
+    for (const d of setup.deductions) if (d && d.amount) add({ key: `ded:${d.label}`, label: d.label, amount: -rd(Math.abs(d.amount)), source: 'Every month', kind: 'deduction', taxable: false });
     // contributions
     const employer = [];
     const contractor = rec && rec.contract === 'contractor';
     if (R.eobi.on && cur === 'PKR' && !contractor) {
-      add({ key: 'eobi', label: 'EOBI, your share', amount: -Math.round((R.eobi.min_wage * R.eobi.ee) / 100), source: `${R.eobi.ee}% of the Rs ${Number(R.eobi.min_wage).toLocaleString('en-US')} minimum wage`, kind: 'contribution', taxable: false });
-      employer.push({ label: 'EOBI', amount: Math.round((R.eobi.min_wage * R.eobi.er) / 100), source: `${R.eobi.er}% of the minimum wage, paid by the company` });
+      add({ key: 'eobi', label: 'EOBI, your share', amount: -rd((R.eobi.min_wage * R.eobi.ee) / 100), source: `${R.eobi.ee}% of the Rs ${Number(R.eobi.min_wage).toLocaleString('en-US')} minimum wage`, kind: 'contribution', taxable: false });
+      employer.push({ label: 'EOBI', amount: rd((R.eobi.min_wage * R.eobi.er) / 100), source: `${R.eobi.er}% of the minimum wage, paid by the company` });
     }
     // lines HR took off this month for this person: kept on the slip, not counted
     for (const w of run ? db.prepare('SELECT w.*, u.name by_name FROM pay_waivers w LEFT JOIN users u ON u.id = w.by_id WHERE w.run_id = ? AND w.user_id = ?').all(run.id, u.id) : []) {
@@ -197,13 +198,13 @@ function createPayroll(ctx) {
     // Tax on the year the person is expected to earn: their regular pay (salary and monthly allowances) for 12
     // months, then this month's extras (a bonus, overtime, commission) or cuts (absence) added on once at the
     // rate they really fall in. So a bonus month isn't taxed as if every month had the bonus.
-    const regular = setup.base + setup.allowances.filter((a) => a && a.amount && a.taxable !== false).reduce((n, a) => n + Math.round(a.amount), 0);
+    const regular = setup.base + setup.allowances.filter((a) => a && a.amount && a.taxable !== false).reduce((n, a) => n + rd(a.amount), 0);
     const monthTax = (n) => {
       if (n <= 0) return 0;
       const yr = regular * 12, extra = n - regular;
-      return Math.max(0, Math.round(yt(yr) / 12 + (yt(yr + extra) - yt(yr))));
+      return Math.max(0, rd(yt(yr) / 12 + (yt(yr + extra) - yt(yr))));
     };
-    if (taxOn) tax = monthTax(taxable - carried) + (carried > 0 ? Math.round(yt(carried * 12) / 12) : 0);
+    if (taxOn) tax = monthTax(taxable - carried) + (carried > 0 ? rd(yt(carried * 12) / 12) : 0);
     const sumGross = () => lines.filter((l) => l.counted && l.amount > 0).reduce((n, l) => n + l.amount, 0);
     const sumDed = () => -lines.filter((l) => l.counted && l.amount < 0).reduce((n, l) => n + l.amount, 0);
     // Pay never goes below nothing: an advance repayment only takes what the month can cover, and the rest
@@ -217,8 +218,8 @@ function createPayroll(ctx) {
       l.source = l.amount === 0 ? `Nothing taken this month: the pay didn’t cover it. ${fmtMoney(l.left, cur)} left, taken in the months after` : `${l.step}. Only ${fmtMoney(-l.amount, cur)} this month, so pay doesn’t go below nothing. ${fmtMoney(l.left + l.amount, cur)} left, taken in the months after`;
       l.capped = true;
     }
-    const gross = sumGross();
-    const deductions = sumDed();
+    const gross = rd(sumGross());
+    const deductions = rd(sumDed());
     const yrNote = taxable - carried === regular ? `${fmtMoney(regular, cur)} × 12 = ${fmtMoney(regular * 12, cur)} a year, on the brackets` : `${fmtMoney(regular, cur)} regular pay × 12, and this month’s ${taxable - carried > regular ? 'extra' : 'cut'} of ${fmtMoney(Math.abs(taxable - carried - regular), cur)} taxed once, on the brackets`;
     const facts = {
       workdays: workdays.length, employed_days: employedWork.length, present, absent: absent.length, late: late.length, unpaid: unpaid.length,
@@ -228,7 +229,8 @@ function createPayroll(ctx) {
       // approved expenses in another currency than their pay can't go on this slip: HR pays them by hand
       other_expenses: run ? db.prepare("SELECT currency, SUM(amount) AS amount, COUNT(*) AS n FROM expenses WHERE user_id = ? AND currency != ? AND status = 'approved' AND run_id IS NULL GROUP BY currency").all(u.id, cur) : [],
     };
-    return { currency: cur, lines, gross, deductions, tax, net: Math.max(0, gross - deductions - tax), owed: Math.max(0, deductions + tax - gross), employer, facts };
+    for (const l of lines) l.amount = rd(l.amount);
+    return { currency: cur, lines, gross, deductions, tax, net: Math.max(0, rd(gross - deductions - tax)), owed: Math.max(0, rd(deductions + tax - gross)), employer, facts };
   }
 
   // works out every slip of a run again (not once it is approved)

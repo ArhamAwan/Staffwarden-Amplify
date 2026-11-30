@@ -50,6 +50,13 @@ class Tracker {
     this.shotSlot = null; this.shotTimes = []; this.lastShotSlot = null;
     this.lastTickAt = null; this.lastUploadAt = 0; this.lastPingAt = 0; this.lastSavedAt = 0;
     this.recovered = null;
+    this.pendingStart = null;   // a start made offline, waiting for the server to give it an entry id
+    if (queue) {
+      queue.onStarted = (item, r) => {
+        if (item.local && item.local === this.pendingStart && this.mode !== 'stopped') { this.entryId = r && r.entry_id; this.pendingStart = null; this.persist(true); }
+      };
+      queue.onStartRefused = (item, e) => this.startRefused(item, e);
+    }
     this.restore();
   }
 
@@ -131,7 +138,7 @@ class Tracker {
     for (const d of Object.keys(this.log.days)) if (Date.parse(d + 'T00:00:00Z') < keepFrom - DAY) delete this.log.days[d];
     this.store.save({
       mode: this.mode, entryId: this.entryId, projectId: this.projectId, taskId: this.taskId, startedAt: this.startedAt,
-      cur: this.cur, sessionMs: this.sessionMs, log: this.log, lastShotSlot: this.lastShotSlot, blockShots: this.blockShots, idleSince: this.idleSince, alive: t,
+      cur: this.cur, sessionMs: this.sessionMs, log: this.log, lastShotSlot: this.lastShotSlot, blockShots: this.blockShots, idleSince: this.idleSince, alive: t, pendingStart: this.pendingStart,
     });
   }
 
@@ -151,7 +158,7 @@ class Tracker {
     if (!resume && this.dayOf(alive) === this.dayOf(t)) { let end = false; try { end = !!this.endOnWake(alive, t); } catch { end = false; } resume = !end; }
     if (resume) {
       // A quick relaunch, or a restart / shutdown earlier today: carry on from where it was.
-      Object.assign(this, { mode: s.mode, entryId: s.entryId, projectId: s.projectId, taskId: s.taskId, startedAt: s.startedAt, cur: s.cur, sessionMs: s.sessionMs || 0 });
+      Object.assign(this, { mode: s.mode, entryId: s.entryId, projectId: s.projectId, taskId: s.taskId, startedAt: s.startedAt, cur: s.cur, sessionMs: s.sessionMs || 0, pendingStart: s.pendingStart || null });
       this.idleSince = null;
       if (this.cur && this.cur.t === 'iw') this.cur = { ...this.cur, t: 'w' };   // idle ends with the restart
       this.meter.begin(t); this.meter.hold();
@@ -180,15 +187,41 @@ class Tracker {
   // ---------- state changes ----------
   async start(projectId = null, taskId = null) {
     if (this.mode !== 'stopped') return;
-    const r = await this.client.startTimer(projectId, taskId); // needs a connection: the server issues the entry id
+    let r = null;
+    // an earlier offline start still waiting to be sent goes first, so this one waits behind it
+    const behind = this.queue.items && this.queue.items.some((x) => x.type === 'start' && this.queue.mine(x));
+    if (!behind) try { r = await this.client.startTimer(projectId, taskId); } catch (e) {
+      // No internet: the timer starts here anyway, and the start goes to the server, with its real time,
+      // first thing once the connection is back. Everything after it waits in the outbox behind it.
+      if (!(e instanceof NetworkError)) throw e;
+    }
     const t = this.now();
-    Object.assign(this, { entryId: r.entry_id, projectId, taskId, startedAt: t, mode: 'running', sessionMs: 0 });
+    if (!r) {
+      this.pendingStart = `${t}-${Math.floor(this.rng() * 1e9)}`;
+      this.queue.add({ type: 'start', at: iso(t), project_id: projectId, task_id: taskId, local: this.pendingStart });
+    } else this.pendingStart = null;
+    Object.assign(this, { entryId: r ? r.entry_id : null, projectId, taskId, startedAt: t, mode: 'running', sessionMs: 0 });
     this.openCur('w', t, { begin: true });
     this.meter.begin(t);
     this.plan(t);
     this.lastTickAt = t; this.lastUploadAt = t; this.lastPingAt = t;
     this.persist(true);
-    this.onEvent({ type: 'started' });
+    this.onEvent({ type: 'started', offline: !r });
+  }
+
+  // The server refused a start that was made offline (for example: away from a work location the company
+  // requires, or this app is too old). The work after it never reached the server, so the timer stops here
+  // and the time disappears from today's total, matching what the company sees.
+  startRefused(item, e) {
+    if (!item.local || item.local !== this.pendingStart) return;
+    const from = Date.parse(item.at);
+    this.pendingStart = null;
+    if (this.mode !== 'stopped') { this.mode = 'stopped'; this.entryId = null; this.shotTimes = []; this.cur = null; this.idleSince = null; }
+    this.log.segs = this.log.segs.filter((g) => g.s < from);
+    this.queue.items = this.queue.items.filter((x) => !(x.type === 'screenshot' && x.taken_at >= item.at && (this.queue.discard(x), true)));
+    this.queue.save();
+    this.persist(true);
+    this.onEvent({ type: 'start-refused', message: (e && e.message) || 'The server did not accept the start' });
   }
 
   // Pick this slot's random capture moment; ones already in the past are skipped, and a slot that

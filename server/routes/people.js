@@ -106,11 +106,15 @@ module.exports = (ctx) => {
       const scope = managedTeamIds(user);
       need(scope === null, 400, 'Choose a team for the new person');
     }
+    const manages = role === 'manager' && Array.isArray(body.manages) ? body.manages.map((tid) => int(tid, 'manages', 1, 1e9)) : [];
+    for (const t of manages) need(db.prepare('SELECT 1 FROM teams WHERE id = ?').get(t), 404, 'Team not found');
     const sched = readSchedule(body);
     const { salt, hash } = hashPassword(password);
     const id = Number(db.prepare(`INSERT INTO users (email,name,role,pw_salt,pw_hash,team_id,title,tracks_time,tz_offset_min,tz_name,shift_start,shift_end,break_start,break_end,work_days,weekly_target_min,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(email, name, role, salt, hash, teamId, optStr(body.title, 'title', 100), role === 'employee' ? 1 : (body.tracks_time && user.role === 'owner' ? 1 : 0),
       sched.tz_offset_min ?? null, sched.tz_name ?? null, sched.shift_start ?? null, sched.shift_end ?? null, sched.break_start ?? null, sched.break_end ?? null, sched.work_days ?? null, sched.weekly_target_min ?? null, ctx.nowIso()).lastInsertRowid);
+    // a new manager's teams, ticked in the same form: without this they started out seeing everyone
+    for (const t of manages) db.prepare('INSERT OR IGNORE INTO manager_teams (user_id, team_id) VALUES (?,?)').run(id, t);
     audit(user, 'user.created', id, `${name} (${role})`);
     const sent = invite ? await ctx.sendInvite(id, user) : null;
     emit('users', id);

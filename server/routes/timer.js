@@ -36,10 +36,27 @@ module.exports = (ctx) => {
     db.prepare('DELETE FROM idle_periods WHERE entry_id = ? AND started_at >= ?').run(entryId, at);
     db.prepare('UPDATE idle_periods SET ended_at = ? WHERE entry_id = ? AND (ended_at IS NULL OR ended_at > ?)').run(at, entryId, at);
   }
-  function when(body, key, lo) {
+  // A laptop clock that is wrong would date every queued pause, resume and stop wrongly. The app sends the
+  // moment it sent the request by its own clock (X-Sent-At); the difference to the server's clock is that
+  // laptop's error, and it is taken off every time the app reports. Under a minute is network delay, ignored.
+  function skewOf(req) {
+    const h = req && req.headers && req.headers['x-sent-at'];
+    const sent = h ? Date.parse(String(h)) : NaN;
+    if (!Number.isFinite(sent)) return 0;
+    const d = clockNow() - sent;
+    return Math.abs(d) > 60000 && Math.abs(d) < 7 * 86400000 ? d : 0;
+  }
+  ctx.clockSkew = skewOf;
+  // The reported moment, corrected for the laptop's clock, before it is fitted into the legal window.
+  function reported(body, key, req) {
+    if (body[key] == null) return null;
+    return Date.parse(isoDate(body[key], key)) + skewOf(req);
+  }
+  function when(body, key, lo, req) {
     const now = clockNow();
-    if (body[key] == null) return now;
-    return T.clamp(Date.parse(isoDate(body[key], key)), lo, now);
+    const r = reported(body, key, req);
+    if (r == null) return now;
+    return T.clamp(r, lo, now);
   }
 
   function closeEntry(entry, atMs, reason) {
@@ -140,9 +157,16 @@ module.exports = (ctx) => {
       projectId = projectId || task.project_id || null;
     }
     const now = clockNow();
+    // A start the app made while offline arrives later with the moment it really happened. It may go back
+    // at most 12 hours, and never into time already tracked.
+    let at = now;
+    if (body.started_at != null) {
+      const last = db.prepare('SELECT MAX(ended_at) AS t FROM time_entries WHERE user_id = ? AND ended_at IS NOT NULL').get(user.id);
+      at = when(body, 'started_at', Math.max(now - 12 * 3600000, last && last.t ? Date.parse(last.t) : 0), req);
+    }
     const prev = openEntry(user.id);
-    if (prev) closeEntry(prev, Math.max(now, Date.parse(prev.started_at)), 'restarted');
-    const startedAt = T.iso(now);
+    if (prev) closeEntry(prev, Math.max(at, Date.parse(prev.started_at)), 'restarted');
+    const startedAt = T.iso(at);
     const id = Number(db.prepare('INSERT INTO time_entries (user_id, project_id, task_id, started_at) VALUES (?,?,?,?)').run(user.id, projectId, taskId, startedAt).lastInsertRowid);
     // Starting work on a task that was waiting moves it to In progress.
     if (task && task.status === 'todo' && ((ctx.isOnTask && ctx.isOnTask(task, user.id)) || task.assignee_id === user.id || (task.assignee_id == null && task.created_by === user.id))) ctx.changeTaskStatus(task, 'in_progress', user);
@@ -153,7 +177,7 @@ module.exports = (ctx) => {
     return { entry_id: id, started_at: startedAt, project_id: projectId, task_id: taskId, location: { state: loc.state, place: loc.place || null } };
   });
 
-  route('POST', '/api/timer/pause', ({ user, body }) => {
+  route('POST', '/api/timer/pause', ({ user, body, req }) => {
     reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
@@ -161,7 +185,15 @@ module.exports = (ctx) => {
     need(REASONS.has(reason), 400, 'Unknown pause reason');
     const existing = openPause(e.id);
     if (existing) { touch(user.id); return { pause_id: existing.id, started_at: existing.started_at, already: true }; } // retry-safe
-    const at = when(body, 'at', lastEventMs(e));
+    // A pause dated before the end of a break already recorded is that break sent again (the app
+    // retried after its answer was lost, or a saved queue was replayed). Opening it again would turn the
+    // work done since the resume into a break.
+    const raw = reported(body, 'at', req);
+    if (raw != null) {
+      const done = db.prepare('SELECT id, started_at, ended_at FROM pauses WHERE entry_id = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1').get(e.id);
+      if (done && raw < Date.parse(done.ended_at)) { touch(user.id); return { pause_id: done.id, started_at: done.started_at, ended_at: done.ended_at, already: true }; }
+    }
+    const at = when(body, 'at', lastEventMs(e), req);
     const trimmed = at < clockNow() - 2000 ? trimAfter(user.id, at) : 0;
     closeIdle(e.id, T.iso(at));
     const id = Number(db.prepare('INSERT INTO pauses (entry_id, user_id, started_at, reason) VALUES (?,?,?,?)').run(e.id, user.id, T.iso(at), reason).lastInsertRowid);
@@ -170,13 +202,13 @@ module.exports = (ctx) => {
     return { pause_id: id, started_at: T.iso(at), reason, trimmed_screenshots: trimmed };
   });
 
-  route('POST', '/api/timer/resume', ({ user, body }) => {
+  route('POST', '/api/timer/resume', ({ user, body, req }) => {
     reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
     const p = openPause(e.id);
     if (!p) { touch(user.id); return { already: true }; }
-    const at = when(body, 'at', Date.parse(p.started_at));
+    const at = when(body, 'at', Date.parse(p.started_at), req);
     db.prepare('UPDATE pauses SET ended_at = ? WHERE id = ?').run(T.iso(at), p.id);
     touch(user.id);
     emit('pause', user.id);
@@ -185,7 +217,7 @@ module.exports = (ctx) => {
 
   // Idle while the timer keeps running: no keyboard or mouse for the idle limit. The time still counts as
   // worked, but it is shown as idle and no screenshots may exist inside it.
-  route('POST', '/api/timer/idle', ({ user, body }) => {
+  route('POST', '/api/timer/idle', ({ user, body, req }) => {
     reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
@@ -194,26 +226,29 @@ module.exports = (ctx) => {
     if (body.state === 'start') {
       need(!openPause(e.id), 409, 'Timer is paused');
       if (open) { touch(user.id); return { idle_id: open.id, started_at: open.started_at, already: true }; }
-      const at = when(body, 'at', Math.max(lastEventMs(e), lastIdleEndMs(e)));
+      // idle dated before the end of the last idle stretch is that stretch sent again
+      const raw = reported(body, 'at', req), lastEnd = lastIdleEndMs(e);
+      if (raw != null && lastEnd && raw < lastEnd) { touch(user.id); return { already: true }; }
+      const at = when(body, 'at', Math.max(lastEventMs(e), lastEnd), req);
       const trimmed = at < clockNow() - 2000 ? trimShots(user.id, at, 'while idle') : 0;
       const id = Number(db.prepare('INSERT INTO idle_periods (entry_id, user_id, started_at) VALUES (?,?,?)').run(e.id, user.id, T.iso(at)).lastInsertRowid);
       touch(user.id); emit('pause', user.id);
       return { idle_id: id, started_at: T.iso(at), trimmed_screenshots: trimmed };
     }
     if (!open) { touch(user.id); return { already: true }; }
-    const at = when(body, 'at', Date.parse(open.started_at));
+    const at = when(body, 'at', Date.parse(open.started_at), req);
     db.prepare('UPDATE idle_periods SET ended_at = ? WHERE id = ?').run(T.iso(at), open.id);
     touch(user.id); emit('pause', user.id);
     return { idle_id: open.id, ended_at: T.iso(at), idle_secs: Math.round((at - Date.parse(open.started_at)) / 1000) };
   });
 
-  route('POST', '/api/timer/stop', ({ user, body }) => {
+  route('POST', '/api/timer/stop', ({ user, body, req }) => {
     reviveLost(user);
     const e = openEntry(user.id);
     need(e, 409, 'Timer is not running');
     const p = openPause(e.id);
     const lo = Math.max(lastEventMs(e), p ? Date.parse(p.started_at) : 0);
-    const at = when(body, 'ended_at', lo);
+    const at = when(body, 'ended_at', lo, req);
     if (at < clockNow() - 2000) trimAfter(user.id, at);
     const reason = ['manual', 'idle', 'quit', 'shutdown', 'shift_end'].includes(body.reason) ? body.reason : 'manual';
     if (body.note != null) db.prepare('UPDATE time_entries SET note = ? WHERE id = ?').run(optStr(body.note, 'note', 500), e.id);

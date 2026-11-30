@@ -9,12 +9,17 @@ const isImage = (buf) => (buf[0] === 0xff && buf[1] === 0xd8) || buf.subarray(0,
 module.exports = (ctx) => {
   const { db, cfg, route, emit, audit, touch, needConsent, canSee, isManager, visibleUsers, targetUser, removeShots, shotDir, calc, clockNow, T, MAX_BODY } = ctx;
   const nowIso = () => new Date(clockNow()).toISOString();
+  // A laptop whose clock is wrong dates its blocks and screenshots wrongly: move them by its error (see
+  // timer.js). Blocks move by whole 10 minutes so they stay on the block grid.
+  const skew = (req) => (ctx.clockSkew ? ctx.clockSkew(req) : 0);
+  const fixSlot = (iso, req) => { const d = skew(req); return d ? T.iso(Date.parse(iso) + Math.round(d / 600000) * 600000) : iso; };
+  const fixAt = (iso, req) => { const d = skew(req); return d ? T.iso(Date.parse(iso) + d) : iso; };
 
   // --- activity: counts only (seconds of input), never key contents ---
-  route('POST', '/api/activity', ({ user, body }) => {
+  route('POST', '/api/activity', ({ user, body, req }) => {
     needConsent(user);
     if (ctx.reviveLost) ctx.reviveLost(user);
-    const slot = isoDate(body.slot_start, 'slot_start');
+    const slot = fixSlot(isoDate(body.slot_start, 'slot_start'), req);
     calc.touchedAt(user, Date.parse(slot));
     const tracked = int(body.tracked_secs, 'tracked_secs', 0, 3600);
     const active = int(body.active_secs, 'active_secs', 0, 3600);
@@ -34,11 +39,12 @@ module.exports = (ctx) => {
   });
 
   // --- screenshots ---
-  route('POST', '/api/screenshots', ({ user, body }) => {
+  route('POST', '/api/screenshots', ({ user, body, req }) => {
     needConsent(user);
     if (ctx.reviveLost) ctx.reviveLost(user);
-    const slot = isoDate(body.slot_start, 'slot_start');
-    const takenAt = isoDate(body.taken_at, 'taken_at');
+    const takenAt = fixAt(isoDate(body.taken_at, 'taken_at'), req);
+    // with a corrected time, the block is the 10 minutes the corrected moment falls in
+    const slot = skew(req) ? T.iso(Math.floor(Date.parse(takenAt) / 600000) * 600000) : isoDate(body.slot_start, 'slot_start');
     calc.touchedAt(user, Date.parse(takenAt));
     need(Date.parse(takenAt) <= clockNow() + 120000, 400, 'taken_at is in the future');
     const b64 = str(body.image_base64, 'image_base64', MAX_BODY);

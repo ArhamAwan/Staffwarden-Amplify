@@ -284,3 +284,13 @@ test('pixelate turns a rectangle into flat blocks and leaves the rest alone', ()
   assert.notEqual(px(10, 0), before[(0 * w + 10) * 4]);
   assert.equal(px(0, 0), before[0]); assert.equal(px(39, 19), before[(19 * w + 39) * 4]);   // outside untouched
 });
+
+test('US banks and payment apps are hidden, ordinary words that share their names are not', () => {
+  const { buildMatcher } = require('../src/privacy');
+  const m = buildMatcher({});
+  for (const t of ['Chase Online - Google Chrome', 'Wells Fargo - Sign On', 'Capital One', 'Citi Online', 'American Express', 'Amex Gold', 'Venmo', 'Zelle', 'Coinbase', 'Mercury - Dashboard', 'Wise - Send money', 'Cash App'])
+    assert.equal(m({ title: t, app: 'Google Chrome' }), 'banking', t);
+  for (const t of ['Purchase order - Google Docs', 'A wise choice - Medium', 'Brexit news', 'Payroll - Staffwarden', 'Citizens report'])
+    assert.equal(m({ title: t, app: 'Google Chrome' }), null, t);
+  assert.equal(buildMatcher({ categories: { banking: false } })({ title: 'Venmo', app: 'Google Chrome' }), null);
+});

@@ -287,3 +287,46 @@ test('an employee who has not accepted the policy cannot start tracking', async 
   await assert.rejects(() => tracker.start(project.id), /policy/i);
   assert.equal(tracker.status().mode, 'stopped');
 });
+
+test('offline start: the timer starts with no internet, and the server gets the real start time once back online', async () => {
+  online = true; clock = T0 + 9 * 3600000;
+  const s = await setup('offstart@t.com');
+  online = false;                                   // no internet when the shift begins
+  const startedAt = clock;
+  await s.tracker.start(project.id);
+  assert.equal(s.tracker.status().mode, 'running');
+  assert.ok(s.events.some((e) => e.type === 'started' && e.offline));
+  await run(s.tracker, 20 * 60);
+  await s.tracker.pause({ reason: 'break' });
+  await run(s.tracker, 5 * 60);
+  await s.tracker.resume();
+  await run(s.tracker, 10 * 60);
+  online = true;                                    // back online, still working
+  const r = await s.tracker.sync();
+  assert.equal(r.remaining, 0);
+  assert.ok(s.tracker.entryId, 'the server gave the session its id');
+  const cur = await raw('GET', '/api/timer/current', s.token);
+  assert.equal(cur.running, true);
+  assert.equal(cur.entry.started_at, new Date(startedAt).toISOString(), 'started when the person pressed Start, not when the internet came back');
+  await run(s.tracker, 5 * 60);
+  const sum = await s.tracker.stop();
+  const server = await myDay(s);
+  assert.equal(server.worked_secs, 35 * 60); assert.equal(sum.worked_secs, server.worked_secs);
+  assert.equal(server.break_secs, 5 * 60);
+  assert.ok(server.shots >= 2, 'screenshots from the offline stretch arrived: ' + server.shots);
+});
+
+test('offline start refused by the server: the timer stops and the time leaves today\'s total', async () => {
+  online = true; clock = T0 + 11 * 3600000;
+  const s = await setup('offrefuse@t.com');
+  online = false;
+  await s.tracker.start(999999);                    // a project that does not exist (or is not theirs)
+  await run(s.tracker, 10 * 60);
+  online = true;
+  await s.tracker.sync();
+  assert.equal(s.tracker.status().mode, 'stopped');
+  assert.ok(s.events.some((e) => e.type === 'start-refused'));
+  assert.equal(s.tracker.status().todayWorkedSecs, 0);
+  assert.equal(s.queue.size, 0);
+  assert.equal((await myDay(s)).worked_secs, 0);
+});

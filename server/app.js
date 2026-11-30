@@ -632,7 +632,10 @@ function createApp(opts = {}) {
     try { notes = fs.readFileSync(path.join(dlDir, 'release-notes.txt'), 'utf8').trim().slice(0, 1500); } catch { /* optional */ }
     // With a public address set (the Cloudflare Worker), downloads always go through it, so even apps that
     // still talk to the old address fetch the big installer over the fast route.
-    const base = /^https:\/\//.test(String(opts.publicUrl || '')) ? String(opts.publicUrl).replace(/\/+$/, '') : '';
+    // On the shared service the installers are the same for every company, so the link is the main address
+    // (staffwarden.com), never one company's own.
+    const pub = String(opts.downloadsUrl || opts.publicUrl || '');
+    const base = /^https:\/\//.test(pub) ? pub.replace(/\/+$/, '') : '';
     // the publisher's signature over the file (made offline with the release key): the app checks it before installing
     let sig = null;
     try { sig = fs.readFileSync(path.join(dlDir, `${f.file}.sig`), 'utf8').trim().slice(0, 400) || null; } catch { /* unsigned */ }

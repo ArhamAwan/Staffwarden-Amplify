@@ -176,7 +176,7 @@ function slipView({ slip, run }) {
   const add = editable ? html`<form class="pr-add" data-submit="pr-add-item" data-run="${r.id}" data-user="${slip.user_id}" novalidate>
       <b>Add to this month</b>
       <div class="chips" role="radiogroup" aria-label="What to add">${kinds.map(([v, n], j) => html`<label class="chip"><input type="radio" name="kind" value="${v}" ${j === 0 ? raw('checked') : ''}> ${n}</label>`)}</div>
-      <div class="pr-add-f"><div class="field"><label class="f" for="pa-a">Amount</label><input id="pa-a" name="amount" type="number" step="1" required inputmode="numeric" placeholder="12000"></div>
+      <div class="pr-add-f"><div class="field"><label class="f" for="pa-a">Amount</label><input id="pa-a" name="amount" type="number" step="0.01" required inputmode="decimal" placeholder="12000"></div>
         <div class="field"><label class="f" for="pa-r">Reason (${slip.name.split(' ')[0]} sees this)</label><input id="pa-r" name="reason" maxlength="300" required placeholder="9 closed deals in October"></div></div>
       <p class="hint">A correction can be negative, to take back something paid before.</p>
       <div class="form-end"><p class="err" data-err></p><button class="btn primary" type="submit">${icon('plus')} Add</button></div></form>` : '';

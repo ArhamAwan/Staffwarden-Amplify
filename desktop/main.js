@@ -287,9 +287,11 @@ function build() {
     tzOffsetMin: config.dayTzMin != null ? config.dayTzMin : -new Date().getTimezoneOffset(),
     onEvent: (e) => {
       if (e.type === 'screenshot') notify('Staffwarden', 'Screenshot captured');
+      if (e.type === 'started' && e.offline) notify('Timer started offline', 'There is no internet right now. Your time is saved on this computer and sent to Staffwarden as soon as you are back online.', false);
+      if (e.type === 'start-refused') notify('Timer stopped', `Staffwarden did not accept the timer you started while offline: ${String(e.message).replace(/\.?$/, ".")} That time was not counted.`, false);
       if (e.type === 'idle-start') notify('You seem to be away', `No keyboard or mouse for ${mins(e.idleSecs)} min. Your timer is still running and this time is marked idle. No screenshots are taken until you're back.`, false);
       if (e.type === 'away-stopped') notify('Timer stopped', `Your computer went to sleep at ${ampmAt(e.atMs)}${e.why === 'long' ? ' and stayed asleep for hours' : e.why === 'off-shift' ? ', outside your shift' : ''}, so the timer was stopped then. Start it again when you're working.`, false);
-      if (e.type === 'away-resumed') notify('Timer continued', `Your computer was asleep for ${mins(e.gapSecs)} min. That time wasn't counted, and your timer is running again.`, false);
+      if (e.type === 'away-resumed') notify('Timer continued', `Your computer was asleep for ${mins(e.gapSecs)} min. That time counts as work and shows as idle. Your timer is running again.`, false);
       if (e.type === 'reconnected') notify('Timer reconnected', e.note, false);
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
       push();
@@ -925,7 +927,7 @@ app.whenReady().then(() => {
   if (startedHidden) win.hide();
   createTray();
   if (tracker.recovered && tracker.recovered.continued) {
-    notify('Timer continued', `Welcome back. Your timer is running again. The time your computer was off wasn't counted.`, false);
+    notify('Timer continued', `Welcome back. Your timer is running again. The time your computer was off counts as work and shows as idle.`, false);
   }
   // Fetch who we are (shift, screenshot settings) in the background, so reminders and privacy rules are current.
   if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); }

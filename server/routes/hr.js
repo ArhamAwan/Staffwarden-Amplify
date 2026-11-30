@@ -1,4 +1,5 @@
 'use strict';
+const { amountIn } = require('../lib/money');
 // HR: people's records, pay, documents, joining and leaving, expense claims and advances.
 // HR (and the owner) see this for everyone; each person sees their own; managers see none of it, except
 // approving their team's expense claims as a first step. HR never gets screenshots or activity from here.
@@ -218,15 +219,15 @@ module.exports = (ctx) => {
   function savePay(user, u, body) {
     need(u.id !== user.id || (user.role === 'owner' && !user.dev_owner) || P().rules().hr_own_pay, 403, 'Your own pay is changed by the owner');
     const cur = P().setupOf(u.id);
-    const base = int(body.base ?? (cur && cur.base), 'base', 0, 100000000);
     const currency = body.currency || (cur && cur.currency) || ctx.homeCurrency();
     need(require('../lib/money').validCurrency(currency), 400, 'Choose a currency from the list');
+    const base = amountIn(body.base ?? (cur && cur.base), 'base', 0, 100000000, currency);
     const tax = body.tax_mode || (cur && cur.tax_mode) || 'pk';
     need(['pk', 'none'].includes(tax), 400, 'tax_mode must be pk or none');
     const list = (v, k) => {
       if (v === undefined) return cur ? cur[k] : [];
       need(Array.isArray(v) && v.length <= 10, 400, `${k} must be a list`);
-      return v.map((x) => ({ label: str(x.label, `${k}.label`, 60), amount: int(x.amount, `${k}.amount`, 0, 100000000), ...(k === 'allowances' ? { taxable: x.taxable !== false } : {}) }));
+      return v.map((x) => ({ label: str(x.label, `${k}.label`, 60), amount: amountIn(x.amount, `${k}.amount`, 0, 100000000, currency), ...(k === 'allowances' ? { taxable: x.taxable !== false } : {}) }));
     };
     const allowances = list(body.allowances, 'allowances'), deductions = list(body.deductions, 'deductions');
     db.prepare(`INSERT INTO pay_setup (user_id, base, currency, tax_mode, allowances, deductions, updated_at) VALUES (?,?,?,?,?,?,?)
@@ -270,7 +271,7 @@ module.exports = (ctx) => {
   route('PUT', '/api/hr/people/:id/salary-history/:hid', ({ user, params, body }) => {
     needHR(user);
     const { u, h } = histOf(params); ownPayGuard(user, u);
-    const base = int(body.base ?? h.base, 'base', 0, 100000000);
+    const base = amountIn(body.base ?? h.base, 'base', 0, 100000000, h.currency);
     const from = body.effective_from ? isoDate(body.effective_from, 'effective_from') : h.effective_from;
     const fmt = (n) => P().fmtMoney(n, h.currency);
     if (base === h.base && from === h.effective_from) return personOut(u, user, { full: true });
@@ -387,9 +388,9 @@ module.exports = (ctx) => {
   // ---- expense claims ----
   const expOut = (e) => ({ ...e, receipt: undefined, has_receipt: !!e.receipt, user_name: nameOf(e.user_id), manager_name: nameOf(e.manager_by), decided_name: nameOf(e.decided_by), limit: (P().rules().expense_limits || {})[e.category] ?? null });
   route('POST', '/api/expenses', ({ user, body }) => {
-    const amount = int(body.amount, 'amount', 1, 10000000);
-    need(CATS.includes(body.category), 400, `category must be one of ${CATS.join(', ')}`);
     const setup = P().setupOf(user.id);
+    const amount = amountIn(body.amount, 'amount', 1, 10000000, setup ? setup.currency : ctx.homeCurrency());
+    need(CATS.includes(body.category), 400, `category must be one of ${CATS.join(', ')}`);
     const f = body.receipt_base64 ? saveFile(body.receipt_base64, body.receipt_type) : null;
     const id = Number(db.prepare('INSERT INTO expenses (user_id, amount, currency, category, spent_on, note, receipt, receipt_type, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .run(user.id, amount, setup ? setup.currency : ctx.homeCurrency(), body.category, isoDate(body.spent_on, 'spent_on'), str(body.note, 'note', 300), f ? f.file : null, f ? body.receipt_type : null, 'pending', nowIso()).lastInsertRowid);
