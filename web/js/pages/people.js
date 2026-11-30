@@ -57,7 +57,7 @@ export default {
         ${show !== 'all' || teamF ? html`<span class="p3-count" role="status">Showing ${list.length} of ${plural(active.length, 'person', 'people')}</span>` : ''}
       </div>
 
-      <section class="panel flush pp-panel">${list.length ? html`<ul class="pp-list"><li class="pp-row pp-head" aria-hidden="true"><span>Person</span><span class="pp-tm">Team</span><span>Right now</span><span>${setup ? 'What needs doing' : 'Schedule'}</span><span></span></li>${list.map((u) => personRow(u, teams, downloads, st, { setup }))}</ul>`
+      <section class="panel flush pp-panel">${list.length ? html`<ul class="pp-list"><li class="pp-row pp-head" aria-hidden="true"><span>Person</span><span class="pp-tm">Team</span><span>Right now</span><span>${setup ? 'What needs doing' : 'Schedule'}</span><span></span></li>${list.map((u, i) => personRow(u, teams, downloads, st, { setup, extra: i >= ppShown }))}</ul>${list.length > ppShown ? html`<div class="lst-more pp-more"><span class="muted small">Showing ${ppShown} of ${list.length}</span><button class="btn sm" type="button" data-act="pp-more">Show ${Math.min(25, list.length - ppShown)} more</button></div>` : ''}`
         : empty(show === 'all' ? 'No one here yet' : show === 'attention' ? 'Everyone is set up' : 'No one matches', show === 'all' ? 'Add your first team member with Add people.' : show === 'attention' ? 'Nobody is waiting on an invite, a desktop app or an update.' : 'Try another filter.', { icon: show === 'attention' ? 'check' : 'users' })}</section>
 
       ${gone.length ? html`<details class="panel pgone" data-k="gone"><summary>Deactivated <span class="muted">${gone.length}</span></summary><ul class="pp-list">${gone.map((u) => personRow(u, teams, downloads, st, {}))}</ul></details>` : ''}
@@ -75,13 +75,17 @@ export default {
   },
 };
 
+// 25 people at a time; Show more adds 25 (kept while the page refreshes itself)
+let ppShown = 25;
+actions['pp-more'] = () => { ppShown += 25; S.refresh(); };
 // Finding a person filters the list as you type, without reloading (and survives live refreshes).
 let findStyle = null;
 document.addEventListener('input', (e) => {
   if (!e.target || !e.target.matches || !e.target.matches('input[data-find]')) return;
   if (!findStyle) { findStyle = document.createElement('style'); document.head.appendChild(findStyle); }
   const v = e.target.value.trim().toLowerCase().replace(/["\\]/g, '');
-  findStyle.textContent = v ? `.prow[data-find]:not([data-find*="${v}"]), .pp-row[data-find]:not([data-find*="${v}"]) { display: none; }` : '';
+  // while finding, every row is searched (not only the first 25 on show)
+  findStyle.textContent = v ? `.pp-x { display: grid !important; } .pp-more { display: none !important; } .prow[data-find]:not([data-find*="${v}"]), .pp-row[data-find]:not([data-find*="${v}"]) { display: none !important; }` : '';
 });
 
 // ---------- one person ----------
@@ -257,7 +261,7 @@ function statusOf(u, downloads, { setup = false } = {}) {
 const canEditUser = (u) => !((u.role === 'owner' && (S.me.dev_owner || S.me.role !== 'owner')) || (u.is_dev && S.me.role !== 'owner' && u.id !== S.me.id));
 const canNewPassword = (u) => (u.username || u.login_waiting) && u.active && u.role !== 'owner' && u.id !== S.me.id && (S.me.role === 'owner' || u.role === 'employee') && ((!u.hr && !u.is_dev) || (S.me.role === 'owner' && !S.me.dev_owner));
 
-function personRow(u, teams, downloads, st, { setup = false } = {}) {
+function personRow(u, teams, downloads, st, { setup = false, extra = false } = {}) {
   const diffs = differences(u, teams, st).filter((d) => !/^Team: |^Manages |^Sees everyone/.test(d));
   const fix = setup ? setupOf(u, downloads) : null;
   const tags = [u.role !== 'employee' ? html`<span class="pp-role ${u.role}">${ROLE[u.role]}</span>` : '', u.hr ? html`<span class="pp-role hr">HR</span>` : '', u.is_dev ? html`<span class="pp-role dev">Developer</span>` : ''].filter(Boolean);
@@ -273,7 +277,7 @@ function personRow(u, teams, downloads, st, { setup = false } = {}) {
     canEditUser(u) && u.id !== S.me.id && u.role !== 'owner' ? item(`${da('toggle-active')} data-active="${u.active ? 1 : 0}"`, u.active ? 'out' : 'refresh', u.active ? 'Deactivate' : 'Reactivate', u.active ? 'Signs them out; their history is kept' : 'Lets them sign in and track time again', u.active ? 'pp-danger' : '') : '',
   ].filter((x) => x !== '');
   const dayBtn = u.tracks_time && u.active && !u.invited && !(fix && fix.act);
-  return html`<li class="pp-row${u.active ? '' : ' off'}" data-k="u${u.id}" data-find="${(u.name + ' ' + u.email + ' ' + (u.title || '')).toLowerCase()}">
+  return html`<li class="pp-row${u.active ? '' : ' off'}${extra ? ' pp-x' : ''}" data-k="u${u.id}" data-find="${(u.name + ' ' + u.email + ' ' + (u.title || '')).toLowerCase()}">
     <div class="pp-who"><span class="avatar" style="background:${avColor(u.id)}" aria-hidden="true">${initials(u.name)}</span><span class="pp-two"><span class="pp-name"><b>${u.name}</b>${tags}</span><span class="pp-sub">${u.title || u.email}</span></span></div>
     <div class="pp-tm"><span>${u.team || html`<span class="faint">No team</span>`}</span>${manages ? html`<small>${manages}</small>` : ''}</div>
     <div class="pp-state">${statusOf(u, downloads, { setup })}</div>

@@ -487,7 +487,7 @@ module.exports = (ctx) => {
     const weeks = [];
     let d = `${month}-01`;
     while (d < nx) {
-      const end = T.addDays(T.mondayOf(d), 6) < nx ? T.addDays(T.mondayOf(d), 6) : T.addDays(nx, -1);
+      const end = T.addDays(ctx.fmt().weekStart(d), 6) < nx ? T.addDays(ctx.fmt().weekStart(d), 6) : T.addDays(nx, -1);
       const s0 = T.dayStartMs(d, tz()), s1 = T.dayStartMs(T.addDays(end, 1), tz());
       weeks.push({ from: d, to: end, secs: rows.filter((x) => x.start >= s0 && x.start < s1).reduce((n, x) => n + x.secs, 0) });
       d = T.addDays(end, 1);

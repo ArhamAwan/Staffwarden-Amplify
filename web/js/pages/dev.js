@@ -1,7 +1,7 @@
 // Developer access: run and fix Staffwarden. A developer also has the owner's view of everything else; these
 // pages add server health, the notice at the top of every screen, the desktop apps and their releases,
 // error reports, feature switches and test tools.
-import { html, raw, esc, icon, relTime, plural, initials, avColor, nowMs } from '../util.js';
+import { html, raw, esc, icon, relTime, plural, initials, avColor, nowMs, timeOf } from '../util.js';
 import { get, post, put, patch } from '../api.js';
 import { S, actions, toast, errMsg, kpis, tag, empty, openModal, confirmBox, qAttr } from '../ui.js';
 import { boostClipPreview } from '../v4.js';
@@ -9,7 +9,7 @@ import { boostClipPreview } from '../v4.js';
 // ---------- small helpers
 const bytes = (n) => (n == null ? '–' : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`);
 const upFor = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${plural(d, 'day')} ${plural(h, 'hour')}` : h ? `${plural(h, 'hour')} ${m} min` : `${m} min`; };
-const t12 = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const t12 = (iso) => timeOf(iso);
 const when = (iso) => {
   const d = new Date(iso), now = new Date(nowMs());
   if (d.toDateString() === now.toDateString()) return t12(iso);

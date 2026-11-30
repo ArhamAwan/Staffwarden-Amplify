@@ -128,10 +128,8 @@ export function billingBlock({ bill: b, acc }) {
 export function accountBlock({ acc, bill }) {
   if (!acc) return '';
   const canHand = acc.can_handover && acc.mail;
-  return html`<section class="panel sset" id="set-account" data-k="set-account"><header><div><h2>Account</h2><p>Who runs ${esc(acc.name)} on Staffwarden, and the money people are paid in.</p></div></header><div class="body">
+  return html`<section class="panel sset" id="set-account" data-k="set-account"><header><div><h2>Account</h2><p>Who runs ${esc(acc.name)} on Staffwarden.</p></div></header><div class="body">
     ${acc.address ? html`<div class="srow"><div class="srow-t"><span class="srow-l">Address</span><p>Where your team signs in. Changing it would sign everyone out, so write to us if you need to.</p></div><div class="srow-c"><a class="acc-addr" href="${acc.url}" target="_blank" rel="noopener">${acc.address}</a></div></div>` : ''}
-    <div class="srow"><div class="srow-t"><label for="acc-cur">Pay people in</label><p>The default for payroll, expenses and payslips. Each person can be paid in another currency from People and pay.</p></div>
-      <div class="srow-c"><select id="acc-cur" data-act-change="acc-currency">${raw(currencyOptions(acc.pay_currency))}</select></div></div>
     <div class="srow wide"><div class="srow-t"><span class="srow-l">Owner</span><p>The owner can see billing, change the plan and close the account.</p></div>
       <div class="srow-c acc-own"><span><b>${acc.owner ? acc.owner.name : ''}</b><span class="muted small">${acc.owner ? acc.owner.email : ''}</span></span>
         ${acc.handover ? html`<span class="muted small">Waiting for ${acc.handover.name} to accept, until ${brief(acc.handover.expires_at)}</span><button class="btn sm" type="button" data-act="acc-hand-cancel">Cancel</button>`

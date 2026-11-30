@@ -16,8 +16,10 @@ const hasCents = (cur) => CENTS.has(String(cur || ''));
 // an amount rounded the way that currency is paid: to the cent, or to the whole unit
 const roundFor = (n, cur) => (hasCents(cur) ? Math.round((Number(n) || 0) * 100) / 100 : Math.round(Number(n) || 0));
 // "2,500" for a whole amount, "2,500.50" when there are cents
-const numText = (n, cur) => { const v = Math.abs(roundFor(n, cur)); return v.toLocaleString('en-US', Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-const fmtMoney = (n, cur) => `${signOf(cur)} ${numText(n, cur)}`;
+// fmt: the company's number style (lib/formats.js); without it, "1,234.50"
+const numText = (n, cur, fmt) => { const v = Math.abs(roundFor(n, cur)); if (fmt) return fmt.number(v, Number.isInteger(v) ? 0 : 2); return v.toLocaleString('en-US', Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+// "€ 1.234,50" reads oddly; with the dot style the euro sign goes after, as it is written there
+const fmtMoney = (n, cur, fmt) => (cur === 'EUR' && fmt && (fmt.num === 'dot' || fmt.num === 'space') ? `${numText(n, cur, fmt)} €` : `${signOf(cur)} ${numText(n, cur, fmt)}`);
 // reads an amount from a request: cents allowed in a currency that has them, whole units otherwise
 function amountIn(v, name, min, max, cur) {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;

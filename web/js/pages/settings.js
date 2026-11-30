@@ -6,6 +6,7 @@ import { S, actions, empty, toast, errMsg, confirmBox, qAttr, timeInput } from '
 import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
 import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
+import { formatsBlock } from './formats.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
@@ -13,7 +14,7 @@ const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e
 // The settings page: a list of sections on the left (each with what it is set to now), the sections on
 // the right as plain rows (what it is, then the control), a picture of the shift that follows the times
 // as they are typed, and a save bar that only appears once something has changed.
-const SECTIONS = [['billing', 'Billing'], ['company', 'Your company'], ['account', 'Account'], ['hours', 'Working hours'], ['shots', 'Screenshots'], ['privacy', 'Private windows'], ['tasks', 'Tasks'], ['open', 'Transparency'], ['live', 'Live status'], ['reports', 'Report email'], ['storage', 'Storage'], ['chat', 'Chat']];
+const SECTIONS = [['billing', 'Billing'], ['company', 'Your company'], ['account', 'Account'], ['formats', 'Country and formats'], ['hours', 'Working hours'], ['shots', 'Screenshots'], ['privacy', 'Private windows'], ['tasks', 'Tasks'], ['open', 'Transparency'], ['live', 'Live status'], ['reports', 'Report email'], ['storage', 'Storage'], ['chat', 'Chat']];
 // the kinds of private window; each is hidden unless switched off (password managers always are)
 export const PRIVATE_KINDS = [
   ['messaging', 'Messaging apps', 'WhatsApp, Telegram, Signal and others.'],
@@ -39,7 +40,8 @@ function summaries(s, { storage, gifs, mail, co, bill } = {}) {
   const extra = (s.blackout_apps || []).filter((a) => a.toLowerCase() !== 'whatsapp').length;
   return {
     billing: bill ? (account() && account().demo ? 'Demo, never billed' : bill.comped ? 'Free' : bill.status === 'trial' ? `Trial, ${plural(bill.trial_days_left || 0, 'day')} left` : bill.status === 'past_due' ? 'Payment due' : bill.status === 'paused' ? 'Paused' : `${(bill.plans.find((p) => p.id === bill.plan) || {}).name || ''}, ${bill.interval}ly`) : '',
-    account: 'Owner, currency, export',
+    account: 'Owner, admins, export',
+    formats: (() => { const c = (s.countries || []).find((x) => x.code === s.country); return `${c ? c.name : 'Formats'}, ${{ mdy: 'Nov 30, 2026', dmy: '30 Nov 2026', iso: '2026-11-30', dot: '30.11.2026' }[s.date_format || 'mdy']}`; })(),
     company: co && co.images && co.images.logo ? 'Logo and details' : co && (co.address || co.ntn) ? 'Details, no logo yet' : 'Add your logo',
     hours: `${short(s.shift_start)}–${short(s.shift_end)}, ${dayRun(wd)}`,
     shots: s.shots_per_10 ? `${s.shots_per_10} per 10 min` : 'Off',
@@ -101,11 +103,12 @@ export const settingsPage = {
     return html`
       <div class="page-h"><div><h1>Settings</h1><p class="sub">Rules for the whole company. On the People page, a team can have its own screenshots, private windows and activity settings, and a person their own schedule and screenshots.</p></div></div>
       <div class="set-wrap">
-        <nav class="set-nav" aria-label="Settings sections">${SECTIONS.filter(([k]) => (k !== 'chat' || gifs) && (k !== 'reports' || mail) && (k !== 'billing' || (acct && acct.bill)) && (k !== 'account' || (acct && acct.acc))).map(([k, t]) => html`<button type="button" data-act="set-jump" data-to="${k}" data-k="nav-${k}" title="${sum[k] ? `${t}: ${sum[k]}` : t}"><i class="sn-ic" aria-hidden="true">${icon(SEC_ICON[k] || 'gear')}</i><span class="sn-t"><b>${t}</b>${sum[k] ? html`<span data-sum="${k}">${sum[k]}</span>` : ''}</span></button>`)}</nav>
+        <span class="set-sentinel" aria-hidden="true"></span><nav class="set-nav" aria-label="Settings sections">${SECTIONS.filter(([k]) => (k !== 'chat' || gifs) && (k !== 'reports' || mail) && (k !== 'billing' || (acct && acct.bill)) && (k !== 'account' || (acct && acct.acc))).map(([k, t]) => html`<button type="button" data-act="set-jump" data-to="${k}" data-k="nav-${k}" title="${sum[k] ? `${t}: ${sum[k]}` : t}"><i class="sn-ic" aria-hidden="true">${icon(SEC_ICON[k] || 'gear')}</i><span class="sn-t"><b>${t}</b>${sum[k] ? html`<span data-sum="${k}">${sum[k]}</span>` : ''}</span></button>`)}</nav>
         <div class="set-main">
         ${acct ? billingBlock(acct) : ''}
         ${companyBlock(co)}
         ${acct ? accountBlock(acct) : ''}
+        ${formatsBlock(s, row)}
         <form data-submit="save-settings" data-setform novalidate>
           <div class="set-cols"><div class="set-col">
 
@@ -286,6 +289,9 @@ let spyObs = null;
 function spy(view) {
   if (spyObs) spyObs.disconnect();
   const nav = view.querySelector('.set-nav'); if (!nav || !('IntersectionObserver' in window)) return;
+  // once the section tiles stick to the top, they shrink to one line of names you can slide through
+  const sent = view.querySelector('.set-sentinel');
+  if (sent) { if (stuckObs) stuckObs.disconnect(); stuckObs = new IntersectionObserver(([e]) => nav.classList.toggle('stuck', !e.isIntersecting && e.boundingClientRect.top < 0)); stuckObs.observe(sent); }
   const seen = new Map();
   spyObs = new IntersectionObserver((list) => {
     for (const e of list) seen.set(e.target.id, e.isIntersecting ? e.intersectionRect.top : null);
@@ -297,6 +303,7 @@ function spy(view) {
   }, { rootMargin: `-${Math.round(nav.offsetHeight + 30)}px 0px -50% 0px` });   // below the strip, which stays at the top
   for (const sec of view.querySelectorAll('.sset[id^="set-"]')) spyObs.observe(sec);
 }
+let stuckObs = null;
 actions['set-jump'] = (el) => {
   el.parentElement.dataset.jumping = '1'; setTimeout(() => { delete el.parentElement.dataset.jumping; }, 700); el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); const t = document.getElementById(`set-${el.dataset.to}`); if (t) t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); };
 actions['set-nobreak'] = () => { const f = formOf(); for (const n of ['break_start', 'break_end']) { const i = f.querySelector(`[name=${n}]`); i.value = ''; i.dataset.dirty = '1'; } refreshForm(f); };

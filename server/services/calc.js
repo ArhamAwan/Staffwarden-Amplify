@@ -352,7 +352,7 @@ function createCalc(ctx) {
 
   // ---------- the manager's dashboard ----------
   function teamDashboard(members, day, viewer) {
-    const mon = T.mondayOf(day);
+    const mon = ctx.fmt().weekStart(day);
     const from = mon < T.addDays(day, -6) ? mon : T.addDays(day, -6);
     const range = makeRange(members, from, day > T.addDays(mon, 6) ? day : T.addDays(mon, 6));
     const live = liveStates(members);
@@ -420,7 +420,7 @@ function createCalc(ctx) {
 
   // ---------- an employee's own dashboard ----------
   function myDashboard(u, day) {
-    const mon = T.mondayOf(day);
+    const mon = ctx.fmt().weekStart(day);
     const from30 = T.addDays(day, -29);
     const from = from30 < mon ? from30 : mon;
     const range = makeRange([u], from, T.addDays(mon, 6));

@@ -1,6 +1,6 @@
 // The shift report: one work day, everyone on it. What each person did, the hours they kept, their breaks,
 // the tasks they finished and what they wrote in their check-in, with the PDF to download.
-import { html, raw, icon, dur, pctText, dayShort, plural } from '../util.js';
+import { html, raw, icon, dur, pctText, dayShort, plural, timeOf } from '../util.js';
 import { get, download } from '../api.js';
 import { S, actions, toast, errMsg, avatar, ring, meter, empty, findPeople, findBox, longList, noMatch } from '../ui.js';
 
@@ -26,7 +26,7 @@ export default {
     const LVN2 = { red: 0, amber: 1 }, found = findPeople([...r.people].sort((a, b) => (LVN2[a.level] ?? 2) - (LVN2[b.level] ?? 2)), q), pg = longList(found, q);
     const missing = r.people.filter((p) => !worked.includes(p));
     const days = list.days.some((d) => d.day === r.day) ? list.days : [{ day: r.day, final: r.final }, ...list.days];
-    const readyAt = r.ready_at ? new Date(r.ready_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+    const readyAt = r.ready_at ? timeOf(r.ready_at) : null;
     return html`
       <div class="page-h"><div><h1>Shift report</h1><p class="sub">What everyone did on ${dayShort(r.day)}: hours, breaks, tasks and check-ins</p></div>
         <div class="tools"><button class="btn primary sr-dl" data-act="sr-pdf" data-day="${r.day}">${icon('download')}Download PDF</button></div></div>
@@ -47,8 +47,8 @@ export default {
             <td>${p.checkin ? html`<span class="sr-ci${p.checkin.blockers.trim() ? ' bad' : ''}">${icon(p.checkin.blockers.trim() ? 'alert' : 'check')}${p.checkin.blockers.trim() ? 'Blocked' : 'Written'}</span>` : html`<span class="muted">–</span>`}</td>
             <td class="r">${p.flags.length ? html`<span class="sr-fn lv-${p.level}">${p.flags.length}</span>` : html`<span class="muted">–</span>`}</td></tr>`)}
         </tbody></table></div>${pg.more}` : empty('Nobody was scheduled on this day', 'Pick another day above.')}</div></section>
-      ${worked.length ? html`<h2 class="sr-h2">Each person</h2><div class="sr-grid">${pg.items.filter((p) => worked.includes(p)).map(card)}</div>${pg.more}` : ''}
-      ${missing.length ? html`<section class="panel sr-miss"><div class="body"><b>Didn’t work this day</b><div class="sr-chips">${missing.map((p) => html`<span class="sr-chip">${avatar(p, true)}${p.name}<em class="${TONE[p.status] || ''}">${LABEL[p.status] || p.status}</em></span>`)}</div></div></section>` : ''}`;
+      ${worked.length ? (() => { const cg = longList(findPeople(worked, q), q, { size: 10, key: 'cn' }); return html`<h2 class="sr-h2">Each person <span class="sr-cnt">${worked.length}</span></h2><div class="sr-grid">${cg.items.map(card)}</div>${cg.more}`; })() : ''}
+      ${missing.length ? html`<section class="panel sr-miss"><div class="body"><b>Didn’t work this day</b><div class="sr-chips">${missing.slice(0, srUI.miss || 12).map((p) => html`<span class="sr-chip">${avatar(p, true)}${p.name}<em class="${TONE[p.status] || ''}">${LABEL[p.status] || p.status}</em></span>`)}${missing.length > (srUI.miss || 12) ? html`<button type="button" class="btn sm" data-act="sr-missall">Show all ${missing.length}</button>` : ''}</div></div></section>` : ''}`;
   },
 };
 
@@ -56,13 +56,35 @@ const lv = (p, ...keys) => { const f = p.flags.find((x) => keys.includes(x.key))
 const LVN = { red: 0, amber: 1, blue: 2 };
 
 // what's out of the ordinary, person by person: red to act on, amber worth a look, blue unusual but fine
+const srUI = { flag: '', n: 10 };
 function attention(r) {
-  const list = r.people.filter((p) => p.flags.length).sort((a, b) => LVN[a.level] - LVN[b.level]);
-  if (!list.length) return html`<section class="panel sr-att ok"><div class="body">${icon('check')}<b>Nothing unusual.</b><span>Everyone kept to their hours.</span></div></section>`;
-  return html`<section class="panel sr-att"><header><h2>Needs attention</h2><span class="sr-key"><span class="lv-red"><i></i>Act on it</span><span class="lv-amber"><i></i>Worth a look</span><span class="lv-blue"><i></i>Unusual but fine</span></span></header>
-    <div class="body"><ul class="sr-att-l">${list.map((p) => html`<li class="lv-${p.level}"><span class="sr-who">${avatar(p, true)}<b>${p.name}</b></span><ul class="sr-flags">${p.flags.map((f) => html`<li class="lv-${f.level}"><i></i>${f.label}</li>`)}</ul></li>`)}</ul></div></section>`;
+  const all = r.people.filter((p) => p.flags.length).sort((a, b) => LVN[a.level] - LVN[b.level] || b.flags.length - a.flags.length);
+  if (!all.length) return html`<section class="panel sr-att ok"><div class="body">${icon('check')}<b>Nothing unusual.</b><span>Everyone kept to their hours.</span></div></section>`;
+  // the kind of flag, without its numbers: "Late by 54m" is "Late", "No check-in written" stays whole
+  const key = (f) => { const k = String(f.label).split(/[\d:,]/)[0].replace(/\s+(by|for)\s*$/, '').trim(); return { Asked: 'Asked for time', Left: 'Left early', Breaks: 'Long breaks' }[k] || k; };
+  const kinds = new Map(); for (const p of all) for (const k of new Set(p.flags.map(key))) kinds.set(k, (kinds.get(k) || 0) + 1);
+  const chips = [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const list = srUI.flag ? all.filter((p) => p.flags.some((f) => key(f) === srUI.flag)) : all;
+  const shown = list.slice(0, srUI.n);
+  // past 8 people: one row a person, worst first, what happened as small tags; 10 show, then the rest
+  const compact = all.length > 8;
+  return html`<section class="panel sr-att${compact ? ' compact' : ''}"><header><h2>Needs attention <span class="sr-cnt">${plural(all.length, 'person', 'people')}</span></h2><span class="sr-key"><span class="lv-red"><i></i>Act on it</span><span class="lv-amber"><i></i>Worth a look</span><span class="lv-blue"><i></i>Unusual but fine</span></span></header>
+    <div class="body">${compact ? html`<div class="sr-chipsf" role="group" aria-label="Show">${[['', `All ${all.length}`], ...chips.map(([k, n]) => [k, `${k} ${n}`])].map(([k, t]) => html`<button type="button" class="chip${srUI.flag === k ? ' on' : ''}" aria-pressed="${srUI.flag === k ? 'true' : 'false'}" data-act="sr-flag" data-k="${k}">${t}</button>`)}</div>` : ''}
+      <ul class="sr-att-l">${shown.map((p) => html`<li class="lv-${p.level}"><span class="sr-who">${avatar(p, true)}<b>${p.name}</b></span>${compact ? html`<span class="sr-ftags">${p.flags.map((f) => html`<span class="lv-${f.level}">${f.label}</span>`)}</span><span class="sr-fn lv-${p.level}">${p.flags.length}</span>` : html`<ul class="sr-flags">${p.flags.map((f) => html`<li class="lv-${f.level}"><i></i>${f.label}</li>`)}</ul>`}</li>`)}</ul>
+      ${list.length > shown.length ? html`<div class="v5-capm"><span>${shown.length} of ${list.length}</span><button type="button" class="btn sm" data-act="sr-attall">Show all ${list.length}</button></div>` : ''}</div></section>`;
 }
+actions['sr-flag'] = (el) => { srUI.flag = el.dataset.k; srUI.n = 10; S.refresh(); };
+actions['sr-attall'] = () => { srUI.n = 1e6; S.refresh(); };
+actions['sr-missall'] = () => { srUI.miss = 1e6; S.refresh(); };
 
+// past 20 people the dots become one bar: on time, late, absent, on leave, still to come
+function attBar(people) {
+  const c = { ok: 0, late: 0, bad: 0, leave: 0, wait: 0 };
+  for (const p of people) c[{ present: 'ok', late: 'late', absent: 'bad', not_started: 'bad', leave: 'leave' }[p.status] || 'wait']++;
+  const n = people.length;
+  return html`<div class="bt-abar" role="img" aria-label="${c.ok} on time, ${c.late} late, ${c.bad} absent, ${c.leave} on leave">${[['ok', 'd-ok'], ['late', 'd-late'], ['bad', 'd-bad'], ['leave', 'd-leave'], ['wait', 'd-wait']].filter(([k]) => c[k]).map(([k, cls]) => html`<i class="${cls}" style="flex:${c[k]}" title="${c[k]} ${{ ok: 'on time', late: 'late', bad: 'absent', leave: 'on leave', wait: 'still to come' }[k]}"></i>`)}</div>
+    <div class="bt-abl num"><span class="d-ok">${c.ok} on time</span><span class="d-late">${c.late} late</span><span class="d-bad">${c.bad} absent</span>${c.leave ? html`<span class="d-leave">${c.leave} on leave</span>` : ''}</div>`;
+}
 function bento(r) {
   // a day still going is measured against the part of the shift that's gone by, and isn't coloured
   const t = r.totals, base = r.final ? t.expected_secs : t.expected_done_secs, pct = base ? Math.min(999, Math.round((100 * t.worked_secs) / base)) : null;
@@ -73,7 +95,7 @@ function bento(r) {
       <div class="sr-hw"><div class="bt-ringw">${ring(pct || 0)}<div class="bt-rv"><b>${pct == null ? '–' : `${pct}%`}</b><small>${r.final ? 'of planned' : 'of due so far'}</small></div></div>
       <div><div class="v num">${dur(t.worked_secs)}</div><div class="f">${t.expected_secs ? `${dur(t.expected_secs)} planned` : 'Nothing planned'}${t.still_running ? `, ${t.still_running} still working` : ''}</div></div></div></div>
     <div class="kpi bt-at ${t.absent ? 'bad' : t.late ? 'warn' : ''}"><div class="l">${icon('users')}Attendance</div><div class="v num">${t.present}<small>/${t.people}</small></div>
-      <div class="bt-dots" aria-hidden="true">${r.people.map((p) => html`<i class="${{ present: 'd-ok', late: 'd-late', absent: 'd-bad', not_started: 'd-bad', leave: 'd-leave' }[p.status] || 'd-wait'}" title="${p.name}"></i>`)}</div>
+      ${r.people.length > 20 ? attBar(r.people) : html`<div class="bt-dots" aria-hidden="true">${r.people.map((p) => html`<i class="${{ present: 'd-ok', late: 'd-late', absent: 'd-bad', not_started: 'd-bad', leave: 'd-leave' }[p.status] || 'd-wait'}" title="${p.name}"></i>`)}</div>`}
       <div class="f">${[t.late ? `${t.late} late` : null, t.absent ? `${t.absent} absent` : null, t.on_leave ? `${t.on_leave} on leave` : null].filter(Boolean).join(', ') || 'Everyone in on time'}</div></div>
     ${k('bt-ac', 'pulse', 'Activity', pctText(t.activity_pct), 'Average while working')}
     ${k('bt-br', 'pause', 'Breaks', dur(t.break_secs), `Idle ${dur(t.idle_secs)}`)}

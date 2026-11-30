@@ -111,6 +111,21 @@ actions['ex-cancel'] = async (el) => {
   if (!(await confirmBox({ title: 'Cancel this request?', message: 'It is withdrawn and no time is added.', confirm: 'Cancel request', danger: true, cancel: 'Keep it' }))) return;
   try { await del(`/api/time-requests/${el.dataset.id}`); toast('Request cancelled'); S.refresh(); } catch (e) { toast(errMsg(e), true); }
 };
+// 8 requests at a time, and one button to approve every one you may decide
+const exUI = { n: 8 };
+actions['ex-more'] = () => { exUI.n = 1e6; S.refresh(); };
+actions['ex-all'] = async (el) => {
+  const n = Number(el.dataset.n);
+  if (!(await confirmBox({ title: `Approve all ${n} requests?`, message: 'The time is added to each person’s day and they are told.', confirm: `Approve all ${n}` }))) return;
+  el.disabled = true;
+  try {
+    const list = await get('/api/time-requests');
+    const todo = (list.requests || list).filter((r) => r.status === 'pending' && (r.user_id !== S.me.id || S.me.role === 'owner'));
+    for (const r of todo) await post(`/api/time-requests/${r.id}/decide`, { approve: true, note: null });
+    toast(`Approved ${todo.length}. The time was added`);
+  } catch (e) { toast(errMsg(e), true); }
+  S.refresh();
+};
 actions['ex-decide'] = (el) => {
   const approve = el.dataset.ok === '1';
   openModal({
@@ -321,8 +336,8 @@ export const requestsPage = {
         <a class="btn sm" href="#/timeline?user=${r.user_id}&day=${r.day}">Their day</a></div></li>`;
     return html`<div class="page-h"><div><h1>Missing time</h1><p class="sub">Time people asked to have added because the timer was not running. Approving adds it to their day; they are told either way.</p></div></div>
       ${askBento(list, pending)}
-      <section class="panel flush"><header><h2>Waiting for a decision</h2><span class="muted small">${plural(pending.length, 'request')}</span></header>
-        <div class="body">${pending.length ? html`<ul class="rq">${pending.map(row)}</ul>` : empty('All caught up', 'When someone asks for missing time, it shows here and you get a notification.')}</div></section>
+      <section class="panel flush"><header><h2>Waiting for a decision</h2><span class="muted small">${plural(pending.length, 'request')}</span>${pending.length > 3 ? html`<button type="button" class="btn sm primary ex-all" data-act="ex-all" data-n="${pending.filter((r) => r.user_id !== S.me.id || S.me.role === 'owner').length}">Approve all ${pending.filter((r) => r.user_id !== S.me.id || S.me.role === 'owner').length}</button>` : ''}</header>
+        <div class="body">${pending.length ? html`<ul class="rq">${pending.slice(0, exUI.n).map(row)}</ul>${pending.length > exUI.n ? html`<div class="lst-more"><span class="muted small">${exUI.n} of ${pending.length}</span><button type="button" class="btn sm" data-act="ex-more">Show ${pending.length - exUI.n} more</button></div>` : ''}` : empty('All caught up', 'When someone asks for missing time, it shows here and you get a notification.')}</div></section>
       ${list.some((r) => r.status !== 'pending') ? html`<section class="panel flush"><header><h2>Decided</h2><span class="muted small">${plural(allDone.length, 'request')}</span>${findBox(q)}</header><div class="body">${done.items.length ? html`<ul class="rq">${done.items.map(row)}</ul>` : noMatch(q)}${done.more}</div></section>` : ''}`;
   },
 };

@@ -1,6 +1,6 @@
 // The end-of-shift check-in: what I did, what's next, anything in my way. The hours come from the
 // timer, so nobody types them. It posts in #check-ins, and managers see everyone's on one page.
-import { html, raw, esc, dur, plural, dayLong, initials, avColor, hhmmText, dayShort } from '../util.js';
+import { html, raw, esc, dur, plural, dayLong, initials, avColor, hhmmText, dayShort, timeOf } from '../util.js';
 import { get, post, put, qs } from '../api.js';
 import { S, actions, toast, errMsg, openModal, findPeople, findBox, longList, empty } from '../ui.js';
 import { dayNav, companyToday } from '../parts.js';
@@ -9,7 +9,7 @@ import { gameSaved } from '../v4.js';
 const MOODS = [['smooth', 'Smooth'], ['busy', 'Busy'], ['rough', 'Rough']];
 const av = (u, size = 36) => html`<span class="cav" style="width:${size}px;height:${size}px;background:${avColor(u.id)};font-size:${Math.round(size * 0.38)}px" aria-hidden="true">${initials(u.name)}</span>`;
 const hm = (s) => { const m = Math.round((s || 0) / 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
-const t12 = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const t12 = (iso) => timeOf(iso);
 const moodTag = (m) => (m ? html`<span class="ci-mood ${m}">${(MOODS.find((x) => x[0] === m) || [0, m])[1]}</span>` : '');
 
 // ---------- my check-in ----------
@@ -141,7 +141,7 @@ export const checkinsPage = {
     const stats = html`<div class="ibx-stats ci-stats">${st('Checked in', `${c.checked} of ${c.expected}`, c.expected - c.checked > 0 ? `${c.expected - c.checked} still to go` : 'everyone')}${st('Tracked', `${Math.round(c.tracked_secs / 3600)}h`, 'all of you, from timers')}${st('Blocked', String(c.blocked), c.blocked ? 'their leads have been told' : 'nothing in the way', c.blocked ? 'warn' : '')}${c.checked ? st('How it went', `${c.moods.smooth} smooth`, moodsTxt) : ''}</div>`;
     const seg = (label, v, n) => html`<button type="button" data-act="q" data-q="f" data-v="${v}" aria-current="${f === v ? 'page' : 'false'}">${label}${n != null ? html` <span>${n}</span>` : ''}</button>`;
     const card = (x) => html`<article class="cic${x.blockers ? ' blk' : ''}" data-k="c${x.id}">${cardInner(x, false, html`<span class="cic-a">${x.user.id !== S.me.id ? html`<button type="button" class="linkbtn" data-act="ci-reply" data-id="${x.user.id}">Reply</button>` : html`<a class="linkbtn" href="#/checkin">Change it</a>`}<a class="linkbtn" href="#/timeline?user=${x.user.id}&day=${d.day}">See the day</a></span>`)}</article>`;
-    const miss = missAll.length ? html`<section class="panel"><header><h2>Not checked in yet</h2><span class="muted small">${missAll.length}</span></header><div class="body"><ul class="ci-miss">${mpg.items.map((m) => html`<li data-k="m${m.user.id}">${av(m.user, 32)}<span><b>${m.user.name}</b><span>${m.state === 'running' ? `Timer still running · ${hm(m.worked_secs)}` : m.state === 'off' ? 'On time off · skipped' : `Stopped, no check-in · ${hm(m.worked_secs)}`}</span></span>${m.state !== 'off' && S.me.role !== 'employee' ? html`<button type="button" class="btn sm" data-act="ci-nudge" data-id="${m.user.id}">Nudge</button>` : ''}</li>`)}</ul>${mpg.more}</div></section>` : '';
+    const miss = missAll.length ? html`<section class="panel"><header><h2>Not checked in yet</h2><span class="muted small">${missAll.length}</span>${S.me.role !== 'employee' && missAll.filter((m) => m.state !== 'off').length > 2 ? html`<button type="button" class="btn sm ci-all" data-act="ci-nudge-all" data-ids="${missAll.filter((m) => m.state !== 'off').map((m) => m.user.id).join(',')}">Nudge all ${missAll.filter((m) => m.state !== 'off').length}</button>` : ''}</header><div class="body">${missAll.length > 8 && !ciUI.open ? html`<div class="ci-sum"><span class="stack">${missAll.slice(0, 4).map((m) => av(m.user, 28))}</span><span>${missAll.slice(0, 3).map((m) => m.user.name.split(' ')[0]).join(', ')} and ${missAll.length - 3} more</span><button type="button" class="btn sm" data-act="ci-missopen">See all ${missAll.length}</button></div>` : html`<ul class="ci-miss">${mpg.items.map((m) => html`<li data-k="m${m.user.id}">${av(m.user, 32)}<span><b>${m.user.name}</b><span>${m.state === 'running' ? `Timer still running · ${hm(m.worked_secs)}` : m.state === 'off' ? 'On time off · skipped' : `Stopped, no check-in · ${hm(m.worked_secs)}`}</span></span>${m.state !== 'off' && S.me.role !== 'employee' ? html`<button type="button" class="btn sm" data-act="ci-nudge" data-id="${m.user.id}">Nudge</button>` : ''}</li>`)}</ul>${mpg.more}`}</div></section>` : '';
     const blk = d.items.filter((x) => x.blockers);
     const blocks = blk.length ? html`<section class="panel"><header><h2>Blockers</h2></header><div class="body"><ul class="ci-blks">${blk.map((x) => html`<li data-k="b${x.id}">${av(x.user, 30)}<span><b>${x.user.name}</b><span>${x.blockers}</span></span></li>`)}</ul></div></section>` : '';
     const mine = d.items.find((x) => x.user.id === S.me.id);
@@ -185,6 +185,14 @@ function weekPanel(w, q, wide = false) {
   const pg = longList(findPeople(w.people, q, (p) => p.user.name), q, { key: 'nw', size: 20 });
   return html`<section class="panel ci-week${wide ? ' wide' : ''}"><header><h2>Check-ins this week</h2><span class="muted small">${dayShort(w.days[0].day).slice(0, 3)} to ${dayShort(w.days[w.days.length - 1].day).slice(0, 3)}</span></header><div class="body"><ul class="ci-wl">${pg.items.map((p) => html`<li>${av(p.user, 28)}<b title="${p.user.name}">${p.user.name}</b><span class="ci-dots" aria-label="${p.days.filter(Boolean).length} of ${p.days.length} days">${p.days.map((on) => html`<i class="${on ? 'on' : ''}"></i>`)}</span></li>`)}</ul>${pg.items.length ? '' : html`<p class="muted small">Nobody by that name.</p>`}</div>${pg.more}</section>`;
 }
+const ciUI = { open: false };
+actions['ci-missopen'] = () => { ciUI.open = true; S.refresh(); };
+actions['ci-nudge-all'] = async (el) => {
+  const ids = el.dataset.ids.split(',').filter(Boolean).map(Number);
+  el.disabled = true; let n = 0;
+  for (const id of ids) { try { await post('/api/checkins/nudge', { user_id: id }); n++; } catch { /* already nudged today, or gone */ } }
+  el.textContent = `Nudged ${n}`; toast(`Asked ${plural(n, 'person', 'people')} for their check-in`);
+};
 actions['ci-nudge'] = async (el) => { el.disabled = true; try { await post('/api/checkins/nudge', { user_id: Number(el.dataset.id) }); el.textContent = 'Nudged'; toast('Asked for their check-in'); } catch (e) { el.disabled = false; toast(errMsg(e), true); } };
 actions['ci-reply'] = async (el) => { try { const r = await post('/api/team/dm', { user_id: Number(el.dataset.id) }); location.hash = `#/chat?t=${r.id}`; } catch (e) { toast(errMsg(e), true); } };
 void esc; void plural;

@@ -209,6 +209,33 @@ class Tracker {
     this.onEvent({ type: 'started', offline: !r });
   }
 
+  // Another task while the timer runs: one step, and the timer never stops. The server closes the old
+  // session and opens the new one in the same request; anything still waiting in the outbox goes first, so a
+  // switch made offline (or behind queued events) is queued with its real time like everything else.
+  async switchTask(projectId = null, taskId = null) {
+    if (this.mode !== 'running') return false;
+    const t = this.now();
+    if (this.idleSince != null) this.endIdle(t);
+    const last = this.meter.flush();
+    if (last) this.addActivity(last);
+    let r = null;
+    const behind = this.queue.items && this.queue.items.some((x) => this.queue.mine(x));
+    if (!behind) try { r = await this.client.startTimer(projectId, taskId); } catch (e) { if (!(e instanceof NetworkError)) throw e; }
+    if (this.mode !== 'running') return false;            // stopped or paused while the request was out
+    if (!r) {
+      this.pendingStart = `${t}-${Math.floor(this.rng() * 1e9)}`;
+      this.queue.add({ type: 'start', at: iso(t), project_id: projectId, task_id: taskId, local: this.pendingStart, from: { entryId: this.entryId, projectId: this.projectId, taskId: this.taskId } });
+    } else this.pendingStart = null;
+    this.closeCur(t);
+    this.openCur('w', t);
+    Object.assign(this, { entryId: r ? r.entry_id : null, projectId, taskId });
+    this.meter.begin(t);
+    this.persist(true);
+    this.onEvent({ type: 'switched', offline: !r, projectId, taskId });
+    this.kick();
+    return true;
+  }
+
   // The server refused a start that was made offline (for example: away from a work location the company
   // requires, or this app is too old). The work after it never reached the server, so the timer stops here
   // and the time disappears from today's total, matching what the company sees.
@@ -216,6 +243,13 @@ class Tracker {
     if (!item.local || item.local !== this.pendingStart) return;
     const from = Date.parse(item.at);
     this.pendingStart = null;
+    if (item.from && this.mode !== 'stopped') {
+      // a task switch the server refused: the earlier session is still running there, so carry on with it
+      Object.assign(this, { entryId: item.from.entryId, projectId: item.from.projectId, taskId: item.from.taskId });
+      this.persist(true);
+      this.onEvent({ type: 'switch-refused', message: (e && e.message) || 'The server did not accept the change' });
+      return;
+    }
     if (this.mode !== 'stopped') { this.mode = 'stopped'; this.entryId = null; this.shotTimes = []; this.cur = null; this.idleSince = null; }
     this.log.segs = this.log.segs.filter((g) => g.s < from);
     this.queue.items = this.queue.items.filter((x) => !(x.type === 'screenshot' && x.taken_at >= item.at && (this.queue.discard(x), true)));

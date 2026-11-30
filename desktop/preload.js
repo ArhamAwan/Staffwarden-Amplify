@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('tracker', {
   projects: () => ipcRenderer.invoke('projects'),
   myTasks: () => ipcRenderer.invoke('my-tasks'),
   setTaskStatus: (id, status) => ipcRenderer.invoke('task-status', id, status),
+  switchTask: (projectId, taskId) => ipcRenderer.invoke('switch-task', projectId, taskId),
   start: (projectId, taskId) => ipcRenderer.invoke('start', projectId, taskId),
   pause: (reason) => ipcRenderer.invoke('pause', reason),
   resume: () => ipcRenderer.invoke('resume'),

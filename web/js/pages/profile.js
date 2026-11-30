@@ -1,4 +1,4 @@
-import { html, raw, esc, icon, L, hhmmText, hoursText, tzLabel, plural, tzPlace, browserZone, zoneOffset, zoneName, owl } from '../util.js';
+import { html, raw, esc, icon, L, hhmmText, hoursText, tzLabel, plural, tzPlace, browserZone, zoneOffset, zoneName, owl, timeOf } from '../util.js';
 import { get, post, put, del } from '../api.js';
 import { pushState, enablePush, isPhone as onPhone } from '../push.js';
 import { browserPopups, askBrowser } from '../notify.js';
@@ -166,12 +166,12 @@ function notifyTab({ prefs: p, chats, push }) {
     ${push === 'ios-install' ? html`<p class="hint">On an iPhone: open Staffwarden in Safari, tap Share, then Add to Home Screen. Open it from there and turn notifications on.</p>` : push === 'denied' ? html`<p class="hint">Notifications are blocked for this site in this browser. Allow them in the browser settings (the lock icon next to the address), then come back.</p>` : ''}
     <div class="npd-a"><button type="button" class="btn primary" data-act="np-test">${di('bell', 16)} Send me a test</button>${push === 'off' ? html`<button type="button" class="btn" data-act="np-add">${di('plus', 16)} Add this ${onPhone() ? 'phone' : 'browser'}</button>` : ''}</div></div></section>`;
   const muted = (chats.threads || []).filter((t) => t.muted || t.mute === 'mentions');
-  const mlab = (t) => (t.muted_until ? `Muted until ${new Date(t.muted_until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : t.mute === 'mentions' ? 'Mentions only' : 'Muted');
+  const mlab = (t) => (t.muted_until ? `Muted until ${timeOf(t.muted_until)}` : t.mute === 'mentions' ? 'Mentions only' : 'Muted');
   const mutes = html`<section class="panel"><header><h2>Muted chats</h2></header><div class="body">${muted.length ? html`<ul class="npm">${muted.map((t) => html`<li data-k="m${t.id}"><span class="npm-ic">${(t.special === 'company' ? raw(owl('still')) : di( t.kind === 'channel' ? 'hash' : t.kind === 'dm' ? 'user' : 'users', 15))}</span><a href="#/chat?t=${t.id}">${t.name}</a><span class="muted">${mlab(t)}</span><button type="button" class="linkbtn" data-act="np-unmute" data-id="${t.id}">Unmute</button></li>`)}</ul>` : html`<p class="muted">No muted chats. Mute one from its bell in Chat.</p>`}</div></section>`;
   return html`<div class="page-h"><div><h1>Notifications</h1><p class="sub">Every device you use, what reaches each one, and when Staffwarden stays quiet.</p></div>${ptabs('notifications')}</div>
     <div class="cols np">${html`<div>${table}${quiet}</div><div>${devs}${mutes}</div>`}</div>`;
 }
-const relTimeShort = (iso) => { const d = new Date(iso); const same = d.toDateString() === new Date().toDateString(); return same ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+const relTimeShort = (iso) => { const d = new Date(iso); const same = d.toDateString() === new Date().toDateString(); return same ? timeOf(d) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 document.addEventListener('change', async (e) => {
   const el = e.target.closest && e.target.closest('input[data-np]');
   if (!el) return;

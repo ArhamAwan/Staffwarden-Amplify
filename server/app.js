@@ -101,6 +101,9 @@ function createApp(opts = {}) {
     teamVisibility: 'everyone',
     // A desktop app older than the newest installer on this server cannot start the timer.
     requireLatestApp: true,
+    // Country and formats (Settings): unset means the original look, Nov 30, 2026 · 6:00 PM · 120,000 · weeks
+    // from Monday. A company made on the shared service starts from its country's own.
+    country: null, dateFormat: 'mdy', timeFormat: '12', numberFormat: 'comma', weekStart: 'mon',
   };
   const cfg = {
     dbFile: opts.dbFile || ':memory:',
@@ -580,7 +583,7 @@ function createApp(opts = {}) {
   function serveStatic(req, res, pathname) {
     // a broken address (a bot trying "/%E0%A4%A" and the like) is a plain "not found", not a server error
     let rel;
-    try { rel = decodeURIComponent(pathname === '/' ? 'index.html' : pathname === '/welcome' ? 'welcome.html' : pathname.replace(/^\/+/, '')); } catch { res.writeHead(400, { 'Content-Type': 'text/plain', ...SEC_HEADERS }); res.end('Bad address'); return; }
+    try { rel = decodeURIComponent(pathname === '/' ? 'index.html' : pathname === '/welcome' ? 'welcome.html' : pathname === '/download' ? 'download.html' : pathname.replace(/^\/+/, '')); } catch { res.writeHead(400, { 'Content-Type': 'text/plain', ...SEC_HEADERS }); res.end('Bad address'); return; }
     let file = path.normalize(path.join(cfg.webDir, rel));
     const inside = file.startsWith(path.normalize(cfg.webDir) + path.sep);   // the separator: a sibling folder like web-old is not inside
     if (!inside || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -603,6 +606,12 @@ function createApp(opts = {}) {
   ctx.dlDir = dlDir; ctx.BUILD = BUILD;
   // the money the company pays people in unless set per person (a single-company install from before was in rupees)
   ctx.homeCurrency = () => cfg.payCurrency || (opts.tenant ? 'USD' : 'PKR');
+  // how dates, times and numbers are written for this company (lib/formats.js)
+  const FMT = require('./lib/formats');
+  let fmtKey = '', fmtVal = null;
+  ctx.fmt = () => { const k = `${cfg.dateFormat}|${cfg.timeFormat}|${cfg.numberFormat}|${cfg.weekStart}`; if (k !== fmtKey) { fmtKey = k; fmtVal = FMT.make({ date: cfg.dateFormat, time: cfg.timeFormat, num: cfg.numberFormat, week: cfg.weekStart }); } return fmtVal; };
+  ctx.country = () => cfg.country || FMT.CUR_COUNTRY[ctx.homeCurrency()] || 'OTHER';
+  ctx.fmtMoney = (n, cur) => require('./lib/money').fmtMoney(n, cur, ctx.fmt());
   // how many screens are open right now (for the developer's health page)
   ctx.liveCounts = () => { let staff = 0, clients = 0; for (const c of sseClients) { if (c.kind === 'client') clients++; else staff++; } return { staff, clients }; };
   // to every open staff screen and portal (the notice at the top, feature switches)

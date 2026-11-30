@@ -32,7 +32,7 @@ module.exports = (ctx) => {
   // the period's first and last day (in the company's days), and the one before it, for "moved up 2".
   // at: any day in an earlier period (last week, March, last year); without it, the one holding today
   function periodOf(period, today, at) {
-    const ref = at && at < today ? at : today, past = ref !== today && !(period === 'week' ? T.mondayOf(ref) === T.mondayOf(today) : period === 'month' ? ref.slice(0, 7) === today.slice(0, 7) : ref.slice(0, 4) === today.slice(0, 4));
+    const ref = at && at < today ? at : today, past = ref !== today && !(period === 'week' ? ctx.fmt().weekStart(ref) === ctx.fmt().weekStart(today) : period === 'month' ? ref.slice(0, 7) === today.slice(0, 7) : ref.slice(0, 4) === today.slice(0, 4));
     if (period === 'month') {
       const from = ref.slice(0, 8) + '01', end = T.addDays(T.addDays(from, 32).slice(0, 8) + '01', -1);
       const prevTo = T.addDays(from, -1);
@@ -42,7 +42,7 @@ module.exports = (ctx) => {
       const y = ref.slice(0, 4);
       return { from: `${y}-01-01`, to: past ? `${y}-12-31` : today, prev: null, label: past ? 'Year' : 'This year', past, ends: `${y}-12-31` };
     }
-    const from = T.mondayOf(ref);
+    const from = ctx.fmt().weekStart(ref);
     return { from, to: past ? T.addDays(from, 6) : today, prev: { from: T.addDays(from, -7), to: T.addDays(from, -1) }, label: past ? 'Week' : 'This week', past, ends: T.addDays(from, 6) };
   }
 

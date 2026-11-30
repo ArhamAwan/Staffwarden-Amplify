@@ -93,7 +93,7 @@ module.exports = (ctx) => {
     need(note && note.trim().length >= 3, 400, 'Give a reason for the time off');
     const emergency = !!body.emergency && w.needs_emergency;
     if (w.needs_emergency) {
-      need(!!body.emergency, 409, `Time off next to a weekend or a holiday (${w.sandwich_days.map((d) => T.human(d)).join(', ')}) isn’t allowed unless it’s an emergency. If it is, say so and tell us what happened.`);
+      need(!!body.emergency, 409, `Time off next to a weekend or a holiday (${w.sandwich_days.map((d) => ctx.fmt().human(d)).join(', ')}) isn’t allowed unless it’s an emergency. If it is, say so and tell us what happened.`);
       need(note && note.trim().length >= 8, 400, 'Tell us what the emergency is, in a few words');
     }
     // The owner's own time off, and time off the owner (or the person's manager) records for someone, needs no
@@ -102,7 +102,7 @@ module.exports = (ctx) => {
     const id = Number(db.prepare(`INSERT INTO leave_requests (user_id, kind, start_day, end_day, note, status, decided_by, decided_at, created_at, emergency, sandwich)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(target.id, w.kind, body.start_day, body.end_day, note, auto ? 'approved' : 'pending', auto ? user.id : null, auto ? nowIso() : null, nowIso(), emergency ? 1 : 0, w.sandwich_days.length ? w.sandwich_days.join(',') : null).lastInsertRowid);
     audit(user, auto ? 'timeoff.recorded' : 'timeoff.requested', target.id, `${w.kind} ${body.start_day} to ${body.end_day}${emergency ? ' (emergency)' : ''}`);
-    const span = body.start_day === body.end_day ? T.human(body.start_day) : `${T.human(body.start_day)} to ${T.human(body.end_day)}`;
+    const span = body.start_day === body.end_day ? ctx.fmt().human(body.start_day) : `${ctx.fmt().human(body.start_day)} to ${ctx.fmt().human(body.end_day)}`;
     const what = `${w.paid ? 'Paid' : 'Unpaid'}, ${span}${emergency ? '. Emergency' : ''}${note ? `: ${String(note).slice(0, 120)}` : ''}`;
     if (!auto) ctx.notify.notify(deciders(target.id).filter((id2) => id2 !== user.id), { kind: 'timeoff_request', title: target.id === user.id ? `${target.name} asked for time off` : `${user.name} asked for time off for ${target.name}`, body: what, link: '#/timeoff', actor: user });
     else if (target.id !== user.id) ctx.notify.notify(target.id, { kind: 'timeoff_decision', title: `${user.name} recorded time off for you`, body: what, link: '#/timeoff', actor: user });
@@ -127,8 +127,8 @@ module.exports = (ctx) => {
       .run(approve ? 'approved' : 'denied', user.id, nowIso(), optStr(body.note, 'note', 500), r.id);
     audit(user, approve ? 'timeoff.approved' : 'timeoff.denied', r.user_id, `${r.kind} ${r.start_day} to ${r.end_day}`);
     // the other people who could have decided hear who did, so nobody decides it twice
-    ctx.notify.notify(deciders(r.user_id).filter((x) => x !== user.id), { kind: 'timeoff_decision', title: `${user.name} ${approve ? 'approved' : 'declined'} ${db.prepare('SELECT name FROM users WHERE id = ?').get(r.user_id).name}’s time off`, body: `${r.start_day === r.end_day ? T.human(r.start_day) : `${T.human(r.start_day)} to ${T.human(r.end_day)}`}`, link: '#/timeoff', actor: user });
-    ctx.notify.notify(r.user_id, { kind: 'timeoff_decision', title: `${user.name} ${approve ? 'approved' : 'declined'} your time off`, body: `${r.start_day === r.end_day ? T.human(r.start_day) : `${T.human(r.start_day)} to ${T.human(r.end_day)}`}${body.note ? `: ${String(body.note).slice(0, 160)}` : ''}`, link: '#/timeoff', actor: user });
+    ctx.notify.notify(deciders(r.user_id).filter((x) => x !== user.id), { kind: 'timeoff_decision', title: `${user.name} ${approve ? 'approved' : 'declined'} ${db.prepare('SELECT name FROM users WHERE id = ?').get(r.user_id).name}’s time off`, body: `${r.start_day === r.end_day ? ctx.fmt().human(r.start_day) : `${ctx.fmt().human(r.start_day)} to ${ctx.fmt().human(r.end_day)}`}`, link: '#/timeoff', actor: user });
+    ctx.notify.notify(r.user_id, { kind: 'timeoff_decision', title: `${user.name} ${approve ? 'approved' : 'declined'} your time off`, body: `${r.start_day === r.end_day ? ctx.fmt().human(r.start_day) : `${ctx.fmt().human(r.start_day)} to ${ctx.fmt().human(r.end_day)}`}${body.note ? `: ${String(body.note).slice(0, 160)}` : ''}`, link: '#/timeoff', actor: user });
     emit('timeoff', r.user_id);
     return out(db.prepare('SELECT * FROM leave_requests WHERE id = ?').get(r.id));
   });
@@ -147,7 +147,7 @@ module.exports = (ctx) => {
     if (!own) need(reason && reason.trim().length >= 3, 400, 'Give a reason; they see it');
     db.prepare("UPDATE leave_requests SET status = 'cancelled', cancelled_by = ?, cancelled_at = ?, cancel_note = ? WHERE id = ?").run(user.id, nowIso(), reason, r.id);
     audit(user, 'timeoff.cancelled', r.user_id, `${r.kind} ${r.start_day} to ${r.end_day}${reason ? `: ${reason}` : ''}`);
-    const span = r.start_day === r.end_day ? T.human(r.start_day) : `${T.human(r.start_day)} to ${T.human(r.end_day)}`;
+    const span = r.start_day === r.end_day ? ctx.fmt().human(r.start_day) : `${ctx.fmt().human(r.start_day)} to ${ctx.fmt().human(r.end_day)}`;
     if (!own) ctx.notify.notify(r.user_id, { kind: 'timeoff_decision', title: `${user.name} cancelled your time off`, body: `${span}: ${String(reason).slice(0, 160)}`, link: '#/timeoff', actor: user });
     else if (r.status === 'approved') ctx.notify.notify(deciders(r.user_id).filter((x) => x !== user.id), { kind: 'timeoff_request', title: `${user.name} cancelled approved time off`, body: `${span}. They’ll be working those days`, link: '#/timeoff', actor: user });
     emit('timeoff', r.user_id);

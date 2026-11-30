@@ -1,6 +1,6 @@
 // Payroll for HR and the owner: the month (draft → review → approved → paid), one person's pay with
 // every line, what HR adds, the rules HR chooses, and past months.
-import { html, raw, esc, icon, money, curName, homeCurrency, inPK, periodLabel, dayShort, dateY, relTime, plural, addMonths, initials, avColor } from '../util.js';
+import { html, raw, esc, icon, money, curName, homeCurrency, inPK, periodLabel, dayShort, dateY, relTime, plural, addMonths, initials, avColor, dayMD } from '../util.js';
 import { get, post, put, del, qs, download } from '../api.js';
 import { S, actions, tag, empty, openModal, confirmBox, toast, errMsg, qAttr, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { companyToday } from '../parts.js';
@@ -67,8 +67,8 @@ function periodChoices(ov) {
 }
 const payWindowText = (ov, period) => {
   const nx = addMonths(period, 1), R = ov.rules || {}, from = Number(R.pay_day) || 1, by = Math.max(Number(R.pay_by) || 10, from);
-  const m = new Date(`${nx}-01T12:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  return `${m} ${from} to ${by}`;
+  const d = (n) => dayMD(`${nx}-${String(n).padStart(2, '0')}`);
+  return `${d(from)} to ${d(by)}`;
 };
 // the month's files under one button: what each is for, and its format
 function dlMenu(r) {

@@ -3,7 +3,7 @@
 // the conversation; "Done when" checks sit next to the decision when the approver is reviewing.
 // Approval: the project manager approves (their manager when the lead is doing it, or the person's manager
 // with no project); the owner always can. Review feedback is team only and never reaches a client.
-import { html, raw, esc, dur, plural, dayShort, todayIn, addDays, initials, avColor, relTime, callName } from '../util.js';
+import { html, raw, esc, dur, plural, dayShort, todayIn, addDays, initials, avColor, relTime, callName, timeOf } from '../util.js';
 import { get, post, patch, put, del, download, fileUrl, fileBytes, fileBase64, getToken } from '../api.js';
 import { S, actions, toast, errMsg, openModal, confirmBox } from '../ui.js';
 import { morph } from '../morph.js';
@@ -44,7 +44,7 @@ const isImg = (f) => /^image\/(png|jpeg|webp|gif)$/.test(f.mime || '');
 const isPdf = (f) => f.mime === 'application/pdf' || /\.pdf$/i.test(f.name || '');
 const pinnable = (f) => isImg(f) || isPdf(f);
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const hm = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+const hm = (iso) => { try { return timeOf(iso); } catch { return ''; } };
 // every version of one piece of work, oldest first
 function chainsOf(t) {
   const m = new Map();

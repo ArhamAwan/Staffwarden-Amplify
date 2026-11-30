@@ -1,4 +1,4 @@
-import { html, raw, esc, icon, dayShort, dayMD, dayLong, plural, addDays, dow, dur } from '../util.js';
+import { html, raw, esc, icon, dayShort, dayMD, dayLong, plural, addDays, dow, dur, timeOf } from '../util.js';
 import { get, post, put, patch, del, qs } from '../api.js';
 import { S, actions, tag, avatar, empty, openModal, confirmBox, toast, errMsg } from '../ui.js';
 import { myToday } from '../parts.js';
@@ -21,7 +21,7 @@ const daysText = (days) => {
   if (days.every((d, i) => i === 0 || addDays(days[i - 1], 1) === d)) return `${dayMD(days[0])} to ${dayMD(days[days.length - 1])}`;
   return `${days.slice(0, -1).map(dayMD).join(', ')} and ${dayMD(days[days.length - 1])}`;
 };
-const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = (iso) => timeOf(iso);
 const STATUS = { pending: 'Waiting', approved: 'Approved', denied: 'Declined', cancelled: 'Cancelled' };
 
 // ---------- where I stand right now ----------
@@ -47,6 +47,26 @@ function nowCard(st) {
 }
 
 // ---------- requests waiting for me ----------
+// More than three requests: compact rows with the decision on the row, 8 then the rest, and one button for all
+const rwUI = { n: 8, all: 10 };
+actions['remote-allmore'] = () => { rwUI.all += 10; S.refresh(); };
+function askRows(mine) {
+  const shown = mine.slice(0, rwUI.n);
+  return html`<section class="panel flush gf-rows" aria-label="Requests waiting for your answer"><header><h2>Waiting for your answer <span class="gf-n">${mine.length}</span></h2><button type="button" class="btn sm primary" data-act="remote-all">Approve all ${mine.length}</button></header>
+    <ul class="rq-rows">${shown.map((r) => html`<li data-k="a${r.id}">${avatar({ id: r.user_id, name: r.user_name })}<span class="rq-rt"><b>${r.user_name}</b><small>${[r.place, daysText(r.days), r.reason].filter(Boolean).join(' · ')}</small></span>
+      <span class="rq-ra"><button class="btn sm" data-act="remote-decide" data-id="${r.id}" data-who="${r.user_name}" data-days="${daysText(r.days)}">Decline</button><button class="btn sm primary" data-act="remote-decide" data-approve="1" data-id="${r.id}" data-who="${r.user_name}" data-days="${daysText(r.days)}">Approve</button></span></li>`)}</ul>
+    ${mine.length > shown.length ? html`<div class="lst-more"><span class="muted small">${shown.length} of ${mine.length}</span><button type="button" class="btn sm" data-act="remote-more">Show ${mine.length - shown.length} more</button></div>` : ''}</section>`;
+}
+actions['remote-more'] = () => { rwUI.n = 1e6; S.refresh(); };
+actions['remote-all'] = async (el) => {
+  const ids = [...document.querySelectorAll('.gf-rows [data-act="remote-decide"][data-approve]')].map((b) => b.dataset.id);
+  const n = Number((el.textContent.match(/\d+/) || [ids.length])[0]);
+  if (!(await confirmBox({ title: `Approve all ${n} requests?`, message: 'Everyone is told. Their location isn’t checked on the days they asked for.', confirm: `Approve all ${n}` }))) return;
+  el.disabled = true;
+  try { const list = await get('/api/remote'); const all = (list.requests || list).filter((r) => r.can_decide && r.status === 'pending'); for (const r of all) await post(`/api/remote/${r.id}/decision`, { approve: true, note: null }); toast(`Approved ${all.length}. Everyone gets a notification`); }
+  catch (e) { toast(errMsg(e), true); }
+  S.refresh();
+};
 function askCard(r) {
   const m = r.months[0] || {}, used = m.cap ? `${m.others + m.asked} of ${m.cap}` : `${m.others + m.asked}`;
   return html`<article class="gf-ask" data-k="a${r.id}">
@@ -109,10 +129,10 @@ export const remotePage = {
       <div class="page-h"><div><h1>Remote work</h1><p class="sub">${sub}</p></div>
         <div class="tools">${off || st.remote_worker || st.state === 'outside' ? '' : html`<button class="btn primary" data-act="new-remote">${decides() ? 'Record or request remote work' : 'Request remote work'}</button>`}</div></div>
       ${off ? html`<section class="gf-now none"><span class="gf-pin" aria-hidden="true">${icon('pin')}</span><div class="gf-now-t"><span class="gf-kick">Right now</span><h2>Nobody’s location is checked</h2><p>${isOwner() ? 'Timers start anywhere. To have timers run only at the office, add a work location and choose what happens outside it.' : 'Your timer starts anywhere, so there is nothing to ask for.'}</p></div>${isOwner() ? html`<div class="gf-now-a"><a class="btn primary" href="#/locations">Set up work locations</a></div>` : ''}</section>` : nowCard(st)}
-      ${mine.length ? html`<section class="gf-asks" aria-label="Requests waiting for your answer"><h2>Waiting for your answer <span class="gf-n">${mine.length}</span></h2>${mine.map(askCard)}</section>` : ''}
+      ${mine.length ? (mine.length > 3 ? askRows(mine) : html`<section class="gf-asks" aria-label="Requests waiting for your answer"><h2>Waiting for your answer <span class="gf-n">${mine.length}</span></h2>${mine.map(askCard)}</section>`) : ''}
       ${off ? '' : weekGrid(week)}
       ${off ? '' : todayPanel(people)}
-      ${off && !reqs.length ? '' : html`<section class="panel flush"><header><h2>${decides() ? 'All requests' : 'Your requests'}</h2><span class="muted small">Every answer shows who gave it</span></header><div class="body">${reqTable(rest, decides())}</div></section>`}`;
+      ${off && !reqs.length ? '' : html`<section class="panel flush"><header><h2>${decides() ? 'All requests' : 'Your requests'}</h2><span class="muted small">Every answer shows who gave it</span></header><div class="body">${reqTable(rest.slice(0, rwUI.all), decides())}${rest.length > rwUI.all ? html`<div class="lst-more"><span class="muted small">${rwUI.all} of ${rest.length}</span><button class="btn sm" type="button" data-act="remote-allmore">Show ${Math.min(10, rest.length - rwUI.all)} more</button></div>` : ''}</div></section>`}`;
   },
 };
 

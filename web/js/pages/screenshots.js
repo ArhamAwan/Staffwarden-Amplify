@@ -48,7 +48,7 @@ export default {
     if (!list.length) {
       body = all && d.people.length && !d.found.length ? html`<section class="panel">${noMatch(q)}</section>`
         : html`<section class="panel">${filtered ? empty('No screenshots match', 'Try another team, project or activity level, or clear the filters.') : empty('No screenshots for this day', 'They appear here within a minute of being taken.')}</section>`;
-    } else body = all ? html`${shotGroups(list, { byPerson: true, day })}${more}` : html`<section class="panel"><div class="body">${shotGroups(list, { day })}</div></section>`;
+    } else body = all ? html`${shotGroups(list, { byPerson: true, day, rows: true })}${more}` : html`<section class="panel"><div class="body">${shotGroups(list, { day })}</div></section>`;
     return html`
       <div class="page-h"><div><h1>Screenshots</h1><p class="sub">Work day ${dayLong(day)}${S.settings.shift_start ? ` · shift ${shiftText(S.settings.shift_start, S.settings.shift_end)}` : ''} · ${plural(total, 'screenshot')}${all && nPeople > 1 ? `, ${plural(nPeople, 'person', 'people')}` : ''}${filtered ? ' match' : ''}</p></div>
         <div class="tools">${dayNav(day, today)}</div></div>

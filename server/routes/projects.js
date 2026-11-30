@@ -109,7 +109,7 @@ module.exports = (ctx) => {
     const day = today();
     // this week (from Monday) and this month, in the company's work days
     const since = (d) => T.iso(T.dayStartMs(d, ctx.calc.companyDayTz()));
-    const week = trackedByProject(ids, since(T.mondayOf(day))), month = trackedByProject(ids, since(day.slice(0, 8) + '01'));
+    const week = trackedByProject(ids, since(ctx.fmt().weekStart(day))), month = trackedByProject(ids, since(day.slice(0, 8) + '01'));
     const names = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
     return projects.map((p) => {
       const mine = tasks.filter((t) => t.project_id === p.id);

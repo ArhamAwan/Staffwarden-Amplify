@@ -1,4 +1,5 @@
 'use strict';
+const FMT = require('../lib/formats');
 const fs = require('node:fs');
 const path = require('node:path');
 const { need, str, int } = require('../lib/http');
@@ -42,6 +43,12 @@ module.exports = (ctx) => {
     blur_shots: ['blurShots', (v) => B(v, 'blur_shots')],
     team_visibility: ['teamVisibility', (v) => { need(['everyone', 'team', 'off'].includes(v), 400, 'team_visibility must be everyone, team or off'); return v; }],
     require_latest_app: ['requireLatestApp', (v) => B(v, 'require_latest_app')],
+    pay_currency: ['payCurrency', (v) => { need(require('../lib/money').validCurrency(v), 400, 'Choose a currency from the list'); return v; }],
+    country: ['country', (v) => { need(require('../platform/countries').byCode(v), 400, 'Choose a country from the list'); return String(v).toUpperCase(); }],
+    date_format: ['dateFormat', (v) => { need(FMT.DATE.includes(v), 400, 'date_format must be mdy, dmy, iso or dot'); return v; }],
+    time_format: ['timeFormat', (v) => { need(FMT.TIME.includes(String(v)), 400, 'time_format must be 12 or 24'); return String(v); }],
+    number_format: ['numberFormat', (v) => { need(FMT.NUM.includes(v), 400, 'number_format must be comma, lakh, dot or space'); return v; }],
+    week_start: ['weekStart', (v) => { need(FMT.WEEK.includes(v), 400, 'week_start must be mon, sun or sat'); return v; }],
     blackout_apps: ['blackoutApps', (v) => {
       need(Array.isArray(v) && v.length <= 20, 400, 'blackout_apps must be a list of up to 20 names');
       const out = []; // WhatsApp is covered by the Messaging apps switch

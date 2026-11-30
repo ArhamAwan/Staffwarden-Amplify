@@ -395,9 +395,9 @@ module.exports = (ctx) => {
   const usedIn = (uid, month, { pending = false, except = null } = {}) => db.prepare(`SELECT COUNT(*) n FROM remote_days d JOIN remote_requests r ON r.id = d.request_id
     WHERE d.user_id = ? AND d.day LIKE ? AND r.status IN (${pending ? "'approved','pending'" : "'approved'"}) AND r.id != ?`).get(uid, `${month}-%`, except ?? 0).n;
   const span = (days) => {
-    if (days.length === 1) return T.human(days[0]);
+    if (days.length === 1) return ctx.fmt().human(days[0]);
     const run = days.every((d, i) => i === 0 || T.daysBetween(days[i - 1], d) === 1);
-    return run ? `${T.human(days[0])} to ${T.human(days[days.length - 1])}` : days.map((d) => T.human(d)).join(', ');
+    return run ? `${ctx.fmt().human(days[0])} to ${ctx.fmt().human(days[days.length - 1])}` : days.map((d) => ctx.fmt().human(d)).join(', ');
   };
   function out(r, viewer) {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(r.user_id), days = daysOf(r.id), day = u ? today(u) : null;
@@ -426,7 +426,7 @@ module.exports = (ctx) => {
 
   // who is remote on which days, for the team to see: days only, never the reasons
   route('GET', '/api/remote/week', ({ user, query }) => {
-    const from = T.isDay(query.get('from')) ? query.get('from') : T.mondayOf(today(user)), to = T.addDays(from, 6);
+    const from = T.isDay(query.get('from')) ? query.get('from') : ctx.fmt().weekStart(today(user)), to = T.addDays(from, 6);
     let people;
     if (isHR(user) || isManager(user)) people = reach(user).filter((u) => u.active);
     else if (cfg.teamVisibility === 'off') people = [user];

@@ -2,7 +2,7 @@
 // box (marked data-own, so page refreshes leave it alone): messages arrive and update live, people
 // see each other typing, and replies, reactions, emoji, files, voice messages, edits and reads all
 // work like a phone messenger.
-import { esc, initials, avColor, owl, copyText } from './util.js';
+import { esc, initials, avColor, owl, copyText, timeOf } from './util.js';
 import { get, post, patch, put, del, fileUrl, fileBytes, fileBase64, liveFresh } from './api.js';
 import { S, toast, errMsg, confirmBox, openModal } from './ui.js';
 import { morph } from './morph.js';
@@ -75,7 +75,6 @@ const AV = (p) => avColor(p.kind === 'client' ? 1000 + p.id : p.id);
 const avatarHtml = (p, size = 30) => `<span class="cav" style="width:${size}px;height:${size}px;background:${AV(p)};font-size:${Math.round(size * 0.38)}px" aria-hidden="true">${esc(initials(p.name))}</span>`;
 const NAMECOL = ['#127A57', '#B45309', '#6D4AE8', '#0F766E', '#BE185D', '#4F46E5', '#C2410C', '#6B55D6'];
 const nameCol = (p) => NAMECOL[(p.kind === 'client' ? 1000 + p.id : p.id) % NAMECOL.length];
-const timeOf = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(' ', '\u00a0');
 function dayLabel(iso) {
   const d = new Date(iso), t = new Date();
   const k = (x) => x.toDateString();

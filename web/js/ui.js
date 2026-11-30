@@ -284,12 +284,19 @@ function stretchBlock(st, key, day, opts) {
     <div class="shots">${first.map(([s, i]) => shotTile(s, i, opts))}</div>
     ${more.length ? html`<details class="shots-more" data-k="${key}m"><summary>Show ${plural(more.length, 'more screenshot')}</summary><div class="shots">${more.map(([s, i]) => shotTile(s, i, opts))}</div></details>` : ''}</section>`;
 }
-export function shotGroups(list, { byPerson = false, day = null } = {}) {
+export function shotGroups(list, { byPerson = false, day = null, rows = false } = {}) {
   if (!list.length) return '';
   const opts = { showName: false };
   if (!byPerson) return stretchesOf(list.map((s, i) => [s, i])).map((st, n) => stretchBlock(st, `st${st.items[0][0].id}`, day, opts));
   const people = new Map();
   list.forEach((s, i) => { if (!people.has(s.user_id)) people.set(s.user_id, { name: s.user_name, id: s.user_id, items: [] }); people.get(s.user_id).items.push([s, i]); });
+  // everyone at once: one row a person, their 5 newest pictures, and a link to the rest (a page is one screen)
+  if (rows) return html`<section class="panel flush shrows">${Array.from(people.values()).map((p) => {
+    const avg = avgOf(p.items), newest = p.items.slice(-5).reverse();
+    return html`<div class="shrow" data-k="pr${p.id}"><div class="shrow-h"><span class="avatar" style="background:${avColor(p.id)}">${initials(p.name)}</span><span><b>${p.name}</b><small class="muted">${plural(p.items.length, 'screenshot')}${avg != null ? ` · ${avg}% active` : ''}</small></span>
+      <a class="btn sm" href="#/screenshots?user=${p.id}${day ? `&day=${day}` : ''}">All ${p.items.length}</a></div>
+      <div class="shots shrow-s">${newest.map(([s, i]) => shotTile(s, i, opts))}</div></div>`;
+  })}</section>`;
   return Array.from(people.values()).map((p) => {
     const avg = avgOf(p.items);
     return html`<details class="panel personshots" open data-k="ps${p.id}"><summary><span class="avatar" style="background:${avColor(p.id)}">${initials(p.name)}</span><span class="ps-name">${p.name}</span><span class="muted">${plural(p.items.length, 'screenshot')}${avg != null ? ` · ${avg}% active` : ''}</span></summary>

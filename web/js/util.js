@@ -33,7 +33,15 @@ const utc = (day) => { const [y, m, d] = parts(day); return Date.UTC(y, m - 1, d
 const fromUtc = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`; };
 export const addDays = (day, n) => fromUtc(utc(day) + n * 86400000);
 export const dow = (day) => new Date(utc(day)).getUTCDay();
-export const mondayOf = (day) => addDays(day, -((dow(day) + 6) % 7));
+// The company's way of writing dates, times and numbers, and the day its weeks start (Settings, Country and
+// formats; the server has the same rules in lib/formats.js). Unset: Nov 30, 2026 · 6:00 PM · 120,000 · Monday.
+const F = { date: 'mdy', time: '12', num: 'comma', week: 'mon' };
+export const setFormats = (s) => { if (!s) return; for (const [k, v] of [['date', s.date_format], ['time', s.time_format], ['num', s.number_format], ['week', s.week_start]]) if (v) F[k] = String(v); };
+export const formats = () => ({ ...F });
+const WEEK_BACK = { mon: 1, sun: 0, sat: 6 };
+// the first day of the week holding `day` (the name stays from when weeks always began on Monday)
+export const mondayOf = (day) => addDays(day, -((dow(day) - (WEEK_BACK[F.week] ?? 1) + 7) % 7));
+export const weekDays = () => { const b = WEEK_BACK[F.week] ?? 1; return [0, 1, 2, 3, 4, 5, 6].map((i) => (b + i) % 7); };
 export const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / 86400000);
 export const eachDay = (a, b) => { const o = []; for (let d = a; d <= b; d = addDays(d, 1)) o.push(d); return o; };
 export const dayNum = (day) => parts(day)[2];
@@ -42,11 +50,14 @@ export const monthStart = (key) => `${key}-01`;
 export const monthEnd = (key) => { const [y, m] = key.split('-').map(Number); return fromUtc(Date.UTC(y, m, 0)); };
 export const addMonths = (key, n) => { const [y, m] = key.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}`; };
 export const monthLabel = (key) => { const [y, m] = key.split('-').map(Number); return `${MONL[m - 1]} ${y}`; };
-export const dayShort = (day) => { const [, m, d] = parts(day); return `${DOW[dow(day)]}, ${MON[m - 1]} ${d}`; };
-export const dayLong = (day) => { const [, m, d] = parts(day); return `${DOWL[dow(day)]}, ${MONL[m - 1]} ${d}`; };
-// "Jun 3, 2025": a date that may not be this year
-export const dateY = (day) => { if (!day) return ''; const [y, m, d] = parts(day); return `${MON[m - 1]} ${d}, ${y}`; };
-export const dayMD = (day) => { const [, m, d] = parts(day); return `${MON[m - 1]} ${d}`; };
+// "Mon, Nov 30" / "Mon 30 Nov" / "Mon 30.11."
+export const dayShort = (day) => { const [, m, d] = parts(day), w = DOW[dow(day)]; return F.date === 'mdy' ? `${w}, ${MON[m - 1]} ${d}` : F.date === 'dot' ? `${w} ${p2(d)}.${p2(m)}.` : `${w} ${d} ${MON[m - 1]}`; };
+// "Monday, November 30" / "Monday 30 November" / "Monday 30.11."
+export const dayLong = (day) => { const [, m, d] = parts(day), w = DOWL[dow(day)]; return F.date === 'mdy' ? `${w}, ${MONL[m - 1]} ${d}` : F.date === 'dot' ? `${w} ${p2(d)}.${p2(m)}.` : `${w} ${d} ${MONL[m - 1]}`; };
+// a date that may not be this year: "Jun 3, 2025" / "3 Jun 2025" / "2025-06-03" / "03.06.2025"
+export const dateY = (day) => { if (!day) return ''; const [y, m, d] = parts(day); return F.date === 'mdy' ? `${MON[m - 1]} ${d}, ${y}` : F.date === 'iso' ? `${y}-${p2(m)}-${p2(d)}` : F.date === 'dot' ? `${p2(d)}.${p2(m)}.${y}` : `${d} ${MON[m - 1]} ${y}`; };
+// "Nov 30" / "30 Nov" / "30.11."
+export const dayMD = (day) => { const [, m, d] = parts(day); return F.date === 'mdy' ? `${MON[m - 1]} ${d}` : F.date === 'dot' ? `${p2(d)}.${p2(m)}.` : `${d} ${MON[m - 1]}`; };
 export const dowShort = (day) => DOW[dow(day)];
 // The browser's own clock may be wrong; every API reply carries the server's time and we follow that.
 let skew = 0;
@@ -54,7 +65,9 @@ export const setSkew = (ms) => { skew = ms; };
 export const nowMs = () => Date.now() + skew;
 export const todayIn = (tzMin, at = nowMs()) => fromUtc(at + tzMin * 60000);
 export const minOfDayIn = (tzMin, at = nowMs()) => { const t = Math.floor((at + tzMin * 60000) / 60000); return ((t % 1440) + 1440) % 1440; };
-export const fmtMin = (m) => { m = Math.round(m); const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${p2(m % 60)}\u00a0${h < 12 ? 'AM' : 'PM'}`; };
+export const fmtMin = (m) => { m = Math.round(m); const h = Math.floor(m / 60) % 24; return F.time === '24' ? `${p2(h)}:${p2(m % 60)}` : `${h % 12 || 12}:${p2(m % 60)}\u00a0${h < 12 ? 'AM' : 'PM'}`; };
+// a moment, in this browser's own time zone: "6:05 PM" or "18:05"
+export const timeOf = (iso) => { if (!iso) return ''; const d = new Date(iso); return fmtMin(d.getHours() * 60 + d.getMinutes()); };
 export const tod = (iso, tz) => { if (!iso) return '–'; return fmtMin(minOfDayIn(tz, Date.parse(iso))); };
 export const hhmmText = (s) => { if (!s) return ''; const [h, m] = s.split(':').map(Number); return fmtMin(h * 60 + m); };
 // Work days: a shift past midnight (18:00 to 03:30) is one day starting at dayStart (the middle of the
@@ -232,8 +245,16 @@ export const L = {
 export const currencyOptions = (sel) => { const order = [home, 'USD', ...CURRENCIES.map(([c]) => c)].filter((c, i, a) => a.indexOf(c) === i); return order.map((c) => `<option value="${c}"${c === sel ? ' selected' : ''}>${curName(c).replace(/^\w/, (x) => x.toUpperCase())} (${c})</option>`).join(''); };
 // dollars, pounds, euros... keep their cents ("2,500.50"); rupees and the like are whole. Same as server/lib/money.js.
 const CENTS = new Set(['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'SGD', 'MYR', 'AED', 'SAR', 'QAR', 'ZAR', 'TRY']);
-export const moneyNum = (n, cur = home) => { const c = CENTS.has(cur); const v = Math.abs(c ? Math.round((Number(n) || 0) * 100) / 100 : Math.round(Number(n) || 0)); return v.toLocaleString('en-US', Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-export const money = (n, cur = home, { signed = false } = {}) => `${signed ? (n < 0 ? '− ' : n > 0 ? '+ ' : '') : n < 0 ? '− ' : ''}${curSign(cur || home)} ${moneyNum(n, cur || home)}`;
+// a number in the company's style: "1,234,567.50" / "12,34,567.50" / "1.234.567,50" / "1 234 567,50"
+export const numText = (n, decimals = 0) => {
+  const v = Math.abs(Number(n) || 0), s = decimals ? v.toFixed(decimals) : String(Math.round(v));
+  let [i, d] = s.split('.');
+  if (F.num === 'lakh' && i.length > 3) i = i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + i.slice(-3);
+  else i = i.replace(/\B(?=(\d{3})+(?!\d))/g, F.num === 'dot' ? '.' : F.num === 'space' ? '\u202f' : ',');
+  return d ? `${i}${F.num === 'dot' || F.num === 'space' ? ',' : '.'}${d}` : i;
+};
+export const moneyNum = (n, cur = home) => { const c = CENTS.has(cur); const v = Math.abs(c ? Math.round((Number(n) || 0) * 100) / 100 : Math.round(Number(n) || 0)); return numText(v, Number.isInteger(v) ? 0 : 2); };
+export const money = (n, cur = home, { signed = false } = {}) => { const sg = signed ? (n < 0 ? '− ' : n > 0 ? '+ ' : '') : n < 0 ? '− ' : ''; const c = cur || home; return c === 'EUR' && (F.num === 'dot' || F.num === 'space') ? `${sg}${moneyNum(n, c)} €` : `${sg}${curSign(c)} ${moneyNum(n, c)}`; };
 export const periodLabel = (p) => monthLabel(p);
 export const icon = (name) => raw(`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ''}</svg>`);
 

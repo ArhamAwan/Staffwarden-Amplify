@@ -230,7 +230,7 @@ module.exports = (ctx) => {
   // a sample payslip with today's details, to check the look before payroll is run
   route('GET', '/api/company/sample.pdf', ({ user }) => {
     needEdit(user);
-    const co = ctx.companyFor(null), brand = brandOf(co), home = ctx.homeCurrency(), pk = home === 'PKR', m = (n) => require('../lib/money').fmtMoney(n, home);
+    const co = ctx.companyFor(null), brand = brandOf(co), home = ctx.homeCurrency(), pk = home === 'PKR', m = (n) => ctx.fmtMoney(n, home);
     // an example month in the company's own money (Pakistan's has income tax taken off)
     const X = pk ? { who: 'Sara Khan', base: 120000, unpaid: 10909, late: 13636, exp: 6500, tax: 455 } : { who: 'Sarah Cole', base: 4000, unpaid: 182, late: 91, exp: 120, tax: 0 };
     const doc = new Pdf();

@@ -496,7 +496,7 @@ module.exports = (ctx) => {
     if (cols.project_id) for (const uid of people) if (ensureProjectMember(cols.project_id, uid)) { event(id, user.id, 'member', `${nameOf(uid)} added to the project`); tellProject(cols.project_id, uid, user); }
     const t = getTask(id);
     if (t.description) mention(t, user, 'description', null, t.description);
-    if (others.length) tell(others, 'task_assigned', t, user, `${user.name} assigned you ${label(t)}${people.length > 1 ? ` with ${people.length - 1} other${people.length === 2 ? '' : 's'}` : ''}`, t.due_day ? `Due ${T.human(t.due_day)}` : null);
+    if (others.length) tell(others, 'task_assigned', t, user, `${user.name} assigned you ${label(t)}${people.length > 1 ? ` with ${people.length - 1} other${people.length === 2 ? '' : 's'}` : ''}`, t.due_day ? `Due ${ctx.fmt().human(t.due_day)}` : null);
     notify(t);
     return shape([t])[0];
   }
@@ -546,8 +546,8 @@ module.exports = (ctx) => {
         const after = getTask(t.id);
         if (after.project_id) for (const uid of peopleOn(after)) if (ensureProjectMember(after.project_id, uid)) { event(t.id, user.id, 'member', `${nameOf(uid)} added to the project`); tellProject(after.project_id, uid, user); }
         const newcomers = added.filter((x) => x !== user.id);
-        if (newcomers.length) tell(newcomers, 'task_assigned', after, user, `${user.name} assigned you ${label(after)}`, after.due_day ? `Due ${T.human(after.due_day)}` : null);
-        else if ('due_day' in set && set.due_day !== t.due_day) tell(peopleOn(after).filter((x) => x !== user.id), 'task_due_changed', after, user, `${user.name} ${set.due_day ? `moved the deadline of ${label(after)} to ${T.human(set.due_day)}` : `removed the deadline of ${label(after)}`}`);
+        if (newcomers.length) tell(newcomers, 'task_assigned', after, user, `${user.name} assigned you ${label(after)}`, after.due_day ? `Due ${ctx.fmt().human(after.due_day)}` : null);
+        else if ('due_day' in set && set.due_day !== t.due_day) tell(peopleOn(after).filter((x) => x !== user.id), 'task_due_changed', after, user, `${user.name} ${set.due_day ? `moved the deadline of ${label(after)} to ${ctx.fmt().human(set.due_day)}` : `removed the deadline of ${label(after)}`}`);
         if ('description' in set && set.description) mention(after, user, 'description', null, set.description);
         const changed = keys.filter((k) => !['updated_at', 'position', 'assignee_id', 'due_day', 'number'].includes(k));
         if (changed.length) event(t.id, user.id, 'edited', changed.join(', '));

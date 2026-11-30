@@ -206,10 +206,11 @@ export default {
       ${view === 'list' ? select({ q: 'group', value: group, label: 'Group by', options: [['', 'Group by due date'], ['project', 'Group by project'], ...(mgr && !mineView ? [['team', 'Group by team']] : [])] }) : ''}
       <label class="sr" for="tq">Search tasks</label><input id="tq" class="search" type="search" placeholder="Search tasks" value="${q.get('q') || ''}" data-q="q">
       ${anyF ? html`<button type="button" class="p3-clear" data-act="f-clear" data-keys="pri,due">Clear filters</button><span class="p3-count" role="status">Showing ${tasks.length} of ${plural(all.length, 'task')}</span>` : ''}</div>`;
-    const reviewHtml = review.length ? html`<section class="v5-review" aria-labelledby="rv5-h"><h2 id="rv5-h">Waiting for your review</h2>
-      ${review.map((t) => html`<div class="v5-rvrow" data-k="rv${t.id}">${t.assignee ? html`<span class="avatar" style="background:${avColor(t.assignee_id)}">${initials(t.assignee)}</span>` : ''}
+    const reviewHtml = review.length ? html`<section class="v5-review" aria-labelledby="rv5-h"><h2 id="rv5-h">Waiting for your review <span class="v5-cnt">${review.length}</span></h2>
+      ${review.slice(0, tUI.review).map((t) => html`<div class="v5-rvrow" data-k="rv${t.id}">${t.assignee ? html`<span class="avatar" style="background:${avColor(t.assignee_id)}">${initials(t.assignee)}</span>` : ''}
         <span class="v5-tt" data-act="open-task" data-id="${t.id}" tabindex="0" role="button"><b>${t.title}</b><small>${[t.assignee ? `${t.assignee} sent it` : null, t.project].filter(Boolean).join(', ')}</small></span>
-        <span class="v5-rva"><button type="button" class="btn sm" data-act="t5-back" data-id="${t.id}">Send back</button><button type="button" class="btn sm good" data-act="t5-ok" data-id="${t.id}">Approve</button></span></div>`)}</section>` : '';
+        <span class="v5-rva"><button type="button" class="btn sm" data-act="t5-back" data-id="${t.id}">Send back</button><button type="button" class="btn sm good" data-act="t5-ok" data-id="${t.id}">Approve</button></span></div>`)}
+      ${review.length > tUI.review ? html`<div class="v5-capm"><span>${tUI.review} of ${review.length}</span><button type="button" class="btn sm" data-act="t5-rvall">Show all ${review.length}</button></div>` : ''}</section>` : '';
     const quick = html`<form class="v5-quick" data-submit="t5-add" autocomplete="off"><span aria-hidden="true">+</span><label class="sr" for="t5q">Add a task</label><input id="t5q" name="title" maxlength="300" placeholder="${proj ? `Add a task to ${proj.name}` : 'Add a task for yourself, then press Enter'}"><input type="hidden" name="project_id" value="${pid || ''}"></form>`;
     const dayPanel = mineView && !q.get('q') && !pid ? myDay(day, { focus: q.get('view') === 'day' }) : '';
     let body;
@@ -222,10 +223,10 @@ export default {
       const sorted = (list) => list.sort((a, b) => ['over', 'today', 'week', 'later', 'none'].indexOf(whenOf(a, today)) - ['over', 'today', 'week', 'later', 'none'].indexOf(whenOf(b, today)) || (a.due_day || '9999').localeCompare(b.due_day || '9999') || ['urgent', 'high', 'normal', 'low'].indexOf(a.priority) - ['urgent', 'high', 'normal', 'low'].indexOf(b.priority));
       const byKey = group ? sections(open, group, projects) : null;
       if (byKey) {
-        body = html`${byKey.length ? byKey.map((g) => html`<section class="v5-tg" data-k="g-${g.key}" aria-label="${g.label}"><h2 class="v5-gh">${g.color ? raw(`<i class="v5-gdot" style="background:${esc(g.color)}"></i>`) : ''}${g.label} <span>${g.list.length}</span></h2><ul class="v5-tlist">${sorted(g.list).map((t) => taskRow(t, { today, showWho, showProject: group !== 'project' && !pid }))}</ul></section>`)
+        body = html`${byKey.length ? byKey.map((g, gi) => tgroup(`g-${g.key}`, html`${g.color ? raw(`<i class="v5-gdot" style="background:${esc(g.color)}"></i>`) : ''}${g.label}`, '', sorted(g.list), gi, open.length, (t) => taskRow(t, { today, showWho, showProject: group !== 'project' && !pid })))
           : html`<p class="v5-ok">${anyF ? 'No open tasks match these filters. Clear one or more of them to see more.' : q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
           ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
-      } else body = html`${groups.length ? groups.map(([w, label, tone, list]) => html`<section class="v5-tg" data-k="g${w}" aria-label="${label}"><h2 class="v5-gh ${tone}">${label} <span>${list.length}</span></h2><ul class="v5-tlist">${list.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></section>`)
+      } else body = html`${groups.length ? groups.map(([w, label, tone, list], gi) => tgroup(`g${w}`, label, tone, list, gi, open.length, (t) => taskRow(t, { today, showWho, showProject: !pid })))
         : html`<p class="v5-ok">${anyF ? 'No open tasks match these filters. Clear one or more of them to see more.' : q.get('q') ? 'No open tasks match your search.' : 'Nothing open. Nice.'}</p>`}
         ${done.length ? html`<details class="v5-done" data-k="done"><summary>Done in the last 14 days <span>${done.length}</span></summary><ul class="v5-tlist">${done.map((t) => taskRow(t, { today, showWho, showProject: !pid }))}</ul></details>` : ''}`;
     }
@@ -241,6 +242,19 @@ actions['t5-add'] = async (f) => {
   const pid = f.project_id.value ? Number(f.project_id.value) : null;
   try { await post('/api/tasks', { title, ...(pid ? { project_id: pid } : {}) }); f.title.value = ''; toast('Added'); S.refresh(); } catch (e) { toast(errMsg(e), true); }
 };
+// A long list stays a screen or two: each group shows 8, then 12 more at a time, and with more than 20 open
+// tasks the groups after the first start folded, with their count, so you open only what you need.
+const tUI = { open: new Set(), n: new Map(), review: 5 };
+function tgroup(key, label, tone, list, idx, total, row) {
+  const folded = idx > 0 && total > 20 && !tUI.open.has(key);
+  const n = tUI.n.get(key) || 8, shown = list.slice(0, n), left = list.length - shown.length;
+  return html`<section class="v5-tg${folded ? ' folded' : ''}" data-k="${key}" aria-label="${typeof label === 'string' ? label : ''}">
+    <h2 class="v5-gh ${tone}">${label} <span>${list.length}</span>${idx > 0 && total > 20 ? html`<button type="button" class="linkbtn v5-fold" data-act="t5-fold" data-k="${key}" aria-expanded="${folded ? 'false' : 'true'}">${folded ? 'Open' : 'Fold'}</button>` : ''}</h2>
+    ${folded ? '' : html`<ul class="v5-tlist">${shown.map(row)}</ul>${left > 0 ? html`<div class="v5-capm"><span>${shown.length} of ${list.length}</span><button type="button" class="btn sm" data-act="t5-more" data-k="${key}">Show ${Math.min(12, left)} more</button>${left > 12 ? html`<button type="button" class="linkbtn" data-act="t5-more" data-k="${key}" data-all="1">Show all ${list.length}</button>` : ''}</div>` : ''}`}</section>`;
+}
+actions['t5-fold'] = (el) => { const k = el.dataset.k; if (tUI.open.has(k)) tUI.open.delete(k); else tUI.open.add(k); S.refresh(); };
+actions['t5-more'] = (el) => { const k = el.dataset.k; tUI.n.set(k, el.dataset.all ? 1e6 : (tUI.n.get(k) || 8) + 12); S.refresh(); };
+actions['t5-rvall'] = () => { tUI.review = 1e6; S.refresh(); };
 // finish a task with one tick; work that needs approving goes to review instead
 actions['task-tick'] = async (el) => {
   const id = el.dataset.id, row = el.closest('li');

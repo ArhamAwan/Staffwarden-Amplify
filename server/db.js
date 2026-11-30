@@ -1037,6 +1037,10 @@ function migrateV26(db) {
     addColumn(db, 'hr_records', 'upd_note', 'TEXT');
     addColumn(db, 'hr_records', 'upd_by', 'INTEGER');
     addColumn(db, 'hr_records', 'upd_at', 'TEXT');
+    // the bank's country decides the ID and bank fields (lib/bankfields.js): a routing, sort code, IFSC or BIC, and checking or savings
+    addColumn(db, 'hr_records', 'bank_country', 'TEXT');
+    addColumn(db, 'hr_records', 'bank_code', 'TEXT');
+    addColumn(db, 'hr_records', 'account_type', 'TEXT');
     db.exec('PRAGMA user_version = 26');
     db.exec('COMMIT');
   } catch (e) {

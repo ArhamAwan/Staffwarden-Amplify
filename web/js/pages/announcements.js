@@ -1,12 +1,12 @@
 // Announcements: from the owner and managers to everyone, pinned in the company chat, with who has
 // read each one. Everyone sees the list; managers also see who hasn't confirmed and can remind them.
-import { html, raw, plural, initials, avColor, relTime } from '../util.js';
+import { html, raw, plural, initials, avColor, relTime, timeOf } from '../util.js';
 import { get, post } from '../api.js';
 import { S, actions, toast, errMsg } from '../ui.js';
 import { openAnnouncement } from '../v4.js';
 
 const av = (u, size = 32) => html`<span class="cav" style="width:${size}px;height:${size}px;background:${avColor(u.id)};font-size:${Math.round(size * 0.38)}px" title="${u.name}" aria-hidden="true">${initials(u.name)}</span>`;
-const when = (iso) => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : t - d < 6 * 86400000 ? d.toLocaleDateString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+const when = (iso) => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? timeOf(d) : t - d < 6 * 86400000 ? d.toLocaleDateString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 const mgr = () => S.me.role === 'owner' || S.me.role === 'manager';
 
 export const announcementsPage = {

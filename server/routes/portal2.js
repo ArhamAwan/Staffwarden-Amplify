@@ -40,7 +40,7 @@ module.exports = (ctx) => {
       const left = mt.filter((t) => t.status !== 'done').length, done = mt.length - left;
       const days = cur.due_day ? T.daysBetween(today, cur.due_day) : null;
       const ap = waiting.filter((w) => w.kind === 'approval').length;
-      const parts = [`${cur.title} is ${cur.due_day ? `due ${T.human(cur.due_day).replace(/^\w+, /, '')}` : 'next'}`, mt.length ? `${done} of ${mt.length} tasks are done` : null].filter(Boolean);
+      const parts = [`${cur.title} is ${cur.due_day ? `due ${ctx.fmt().dayMD(cur.due_day)}` : 'next'}`, mt.length ? `${done} of ${mt.length} tasks are done` : null].filter(Boolean);
       let state = 'on';
       if (days != null && days < 0) state = 'late';
       else if (days != null && mt.length && left / mt.length > 0.5 && days <= 3) state = 'risk';
@@ -444,7 +444,7 @@ module.exports = (ctx) => {
   function remind(x, a, by = null) {
     const ask = x.kind === 'file' ? `a file: ${x.title}` : x.title;
     const n = P().toProject(a.p, { kind: 'approval_reminder', link: `#/approvals?p=${a.p.id}&a=${x.id}`, actor: by, title: x.kind === 'file' ? `Reminder: the team is waiting on ${ask}` : `Reminder: ${x.title} is waiting for your approval`,
-      body: x.due_day ? `Needed by ${T.human(x.due_day)}.` : null, dedupe: `rem:${x.id}:${T.localDay(clockNow(), 0)}` }, { approvers: x.kind === 'approval' && db.prepare('SELECT 1 FROM client_users WHERE client_id = ? AND can_approve = 1 AND active = 1').get(a.c.id) != null });
+      body: x.due_day ? `Needed by ${ctx.fmt().human(x.due_day)}.` : null, dedupe: `rem:${x.id}:${T.localDay(clockNow(), 0)}` }, { approvers: x.kind === 'approval' && db.prepare('SELECT 1 FROM client_users WHERE client_id = ? AND can_approve = 1 AND active = 1').get(a.c.id) != null });
     db.prepare('UPDATE approvals SET reminded_at = ? WHERE id = ?').run(nowIso(), x.id);
     emitPortal(a.p, 'portal');
     return n;
@@ -639,7 +639,7 @@ module.exports = (ctx) => {
     const doc = new Pdf();
     // the company's branding (Settings, Company): its logo, address and colour on the client's statement
     const co = ctx.companyFor(null), D = ctx.docParts, { L, R } = D;
-    let yy = D.head(doc, co, { title: 'Statement', sub: mName, sub2: s.ready ? `For ${s.client}, final` : `For ${s.client}, so far, as of ${T.human(T.localDay(clockNow(), ctx.calc.companyTz())).replace(/^\w+, /, '')}` }) + 10;
+    let yy = D.head(doc, co, { title: 'Statement', sub: mName, sub2: s.ready ? `For ${s.client}, final` : `For ${s.client}, so far, as of ${ctx.fmt().dayMD(T.localDay(clockNow(), ctx.calc.companyTz()))}` }) + 10;
     doc.text(L, yy, s.project, { size: 13, bold: true }); yy += 30;
     doc.text(L, yy, 'Milestone', { size: 10, bold: true, color: '#5B6B78' });
     doc.text(R, yy, 'Hours', { size: 10, bold: true, color: '#5B6B78', align: 'right' }); yy += 10;
@@ -872,7 +872,7 @@ module.exports = (ctx) => {
       // the week's hours, on Friday afternoon their time, for those who asked
       const tz = clientTz(c), day = T.localDay(now, tz);
       if (s.hours !== 'off' && T.dow(day) === 5 && T.localMinOfDay(now, tz) >= 16 * 60) {
-        const wk = ctx.portalWorked(p.id, T.dayStartMs(T.mondayOf(day), tz), now).reduce((k, x) => k + x.secs, 0) / 3600;
+        const wk = ctx.portalWorked(p.id, T.dayStartMs(ctx.fmt().weekStart(day), tz), now).reduce((k, x) => k + x.secs, 0) / 3600;
         const want = db.prepare('SELECT * FROM client_users WHERE client_id = ? AND active = 1').all(p.cid).filter((cu) => P().prefsOf(cu).hours_week).map((cu) => cu.id);
         n += P().notifyClient(want, { kind: 'hours_week', project_id: p.id, link: `#/hours?p=${p.id}`, title: `This week on ${p.name}: ${Math.round(wk * 10) / 10} hours`, body: `${Math.round(used)} of ${p.retainer_hours} hours used this month.`, dedupe: `hw:${p.id}:${day}` });
       }

@@ -1,7 +1,7 @@
 // The moments around the shift that are not a page of their own: the owner's boost (sending it, and
 // the little show everyone working gets), the "Still there?" question when someone is idle, the
 // announcement that waits for a "I've read it", and god mode's pop-ups (cheat code accepted, level up).
-import { esc, initials, avColor, plural, callName, owl } from './util.js';
+import { esc, initials, avColor, plural, callName, owl, timeOf } from './util.js';
 import { get, post, put } from './api.js';
 import { S, actions, toast, errMsg, openModal } from './ui.js';
 
@@ -216,7 +216,7 @@ export async function showBoost(id) {
   const box = document.createElement('div');
   box.className = 'bo'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'bo-t');
   box.innerHTML = `${confetti()}<div class="bo-in"><span class="bo-ic">${ic(icon, 44)}</span>
-    <span class="bo-from">${av(b.author, 26)}<b>Boost from ${esc(first(b.author.name))}</b> · ${esc(new Date(b.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>
+    <span class="bo-from">${av(b.author, 26)}<b>Boost from ${esc(first(b.author.name))}</b> · ${esc(timeOf(b.created_at))}</span>
     <h2 id="bo-t">${esc(b.line)}</h2><p>${b.boosted ? `${plural(b.boosted, 'person', 'people')} boosted back already.` : 'Be the first to boost back.'}</p>
     <div class="bo-a">${b.my_answer ? `<button type="button" class="bo-go" data-a="close">${b.my_answer === 'chai' ? 'More chai, noted' : 'Boosted'}</button>` : `<button type="button" class="bo-go" data-a="boosted">Boosted</button><button type="button" class="bo-alt" data-a="chai">I need more chai first</button>`}</div></div>`;
   overlay().appendChild(box);
@@ -350,7 +350,7 @@ export function hud(pct, segs = 20) {
 }
 export function godIntro(fun) {
   if (document.querySelector('.gm-on')) return;
-  const until = fun.until ? new Date(fun.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const until = fun.until ? timeOf(fun.until) : null;
   const owner = S.settings.owner_name ? { name: S.settings.owner_name } : null;
   const box = document.createElement('div');
   box.className = `gm-on${fun.calm ? ' calm' : ''}`; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'gm-on-t');

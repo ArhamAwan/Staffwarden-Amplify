@@ -224,7 +224,7 @@ module.exports = (ctx) => {
       if (n >= a.amount) db.prepare("UPDATE advances SET status = 'repaid' WHERE id = ?").run(a.id);
     }
     audit(user, 'payroll.approved', null, r.period);
-    for (const s of db.prepare('SELECT user_id, net, currency FROM payslips WHERE run_id = ?').all(r.id)) ctx.notify.notify(s.user_id, { kind: 'payslip', title: `Your ${P().periodName(r.period)} payslip`, body: `${P().fmtMoney(s.net, s.currency)}, paid between ${T.human(payDay(r.period))} and ${T.human(payBy(r.period))}`, link: '#/pay', actor: user });
+    for (const s of db.prepare('SELECT user_id, net, currency FROM payslips WHERE run_id = ?').all(r.id)) ctx.notify.notify(s.user_id, { kind: 'payslip', title: `Your ${P().periodName(r.period)} payslip`, body: `${P().fmtMoney(s.net, s.currency)}, paid between ${ctx.fmt().human(payDay(r.period))} and ${ctx.fmt().human(payBy(r.period))}`, link: '#/pay', actor: user });
     emit('payroll');
     return runDetail(r.id, user);
   });
@@ -235,7 +235,7 @@ module.exports = (ctx) => {
     need(day <= ctx.calc.companyToday(), 400, 'That day has not come yet');
     for (const s of slips) {
       db.prepare('UPDATE payslips SET paid_on = ?, paid_ref = ?, paid_by = ? WHERE id = ?').run(day, ref || null, user.id, s.id);
-      ctx.notify.notify(s.user_id, { kind: 'payslip', title: `Your ${P().periodName(r.period)} pay was sent`, body: `${P().fmtMoney(s.net, s.currency)}, paid on ${T.human(day)}${ref ? `, reference ${ref}` : ''}`, link: '#/pay', actor: user });
+      ctx.notify.notify(s.user_id, { kind: 'payslip', title: `Your ${P().periodName(r.period)} pay was sent`, body: `${P().fmtMoney(s.net, s.currency)}, paid on ${ctx.fmt().human(day)}${ref ? `, reference ${ref}` : ''}`, link: '#/pay', actor: user });
     }
     const left = db.prepare('SELECT COUNT(*) n FROM payslips WHERE run_id = ? AND paid_on IS NULL').get(r.id).n;
     if (!left) db.prepare("UPDATE pay_runs SET status = 'paid', paid_by = ?, paid_at = ?, paid_ref = ? WHERE id = ?").run(user.id, nowIso(), ref || null, r.id);
@@ -296,11 +296,15 @@ module.exports = (ctx) => {
     needHR(user);
     const r = runOf(params.id);
     need(P().LOCKED(r.status), 409, 'Approve the month first');
-    const rows = [['Name', 'Account title', 'Bank', 'IBAN', 'Amount', 'Currency', 'Reference']];
-    for (const s of db.prepare('SELECT p.*, u.name FROM payslips p JOIN users u ON u.id = p.user_id WHERE p.run_id = ? AND p.by_hand = 0 ORDER BY u.name').all(r.id)) {
-      const h = P().recordOf(s.user_id);
-      if (!h || !h.iban) continue;
-      rows.push([s.name, h.account_title || s.name, h.bank_name || '', h.iban, s.net, s.currency, `Salary ${P().periodName(r.period)}`]);
+    const list = db.prepare('SELECT p.*, u.name FROM payslips p JOIN users u ON u.id = p.user_id WHERE p.run_id = ? AND p.by_hand = 0 ORDER BY u.name').all(r.id)
+      .map((s) => ({ s, h: P().recordOf(s.user_id) })).filter((x) => x.h && x.h.iban);
+    // banks in other countries: their country, routing / sort code / IFSC / BIC and account type, grouped by country
+    const wide = list.some((x) => x.h.bank_country || x.h.bank_code);
+    const rows = [wide ? ['Name', 'Account title', 'Bank', 'Bank country', 'Bank code', 'IBAN or account number', 'Account type', 'Amount', 'Currency', 'Reference'] : ['Name', 'Account title', 'Bank', 'IBAN', 'Amount', 'Currency', 'Reference']];
+    if (wide) list.sort((a, b) => String(a.h.bank_country || '').localeCompare(String(b.h.bank_country || '')) || a.s.name.localeCompare(b.s.name));
+    for (const { s, h } of list) {
+      rows.push(wide ? [s.name, h.account_title || s.name, h.bank_name || '', h.bank_country || ctx.country(), h.bank_code || '', h.iban, h.account_type || '', s.net, s.currency, `Salary ${P().periodName(r.period)}`]
+        : [s.name, h.account_title || s.name, h.bank_name || '', h.iban, s.net, s.currency, `Salary ${P().periodName(r.period)}`]);
     }
     audit(user, 'payroll.bank_sheet', null, r.period);
     return { raw: csv(rows), type: 'text/csv; charset=utf-8', headers: { 'Content-Disposition': `attachment; filename="bank-sheet-${r.period}.csv"`, 'Cache-Control': 'no-store' } };
@@ -320,7 +324,7 @@ module.exports = (ctx) => {
   });
 
   // ---- the same two, as Excel files laid out for people to read (the CSV stays for bank uploads) ----
-  const human = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+  const human = (d) => (d ? ctx.fmt().dateY(String(d).slice(0, 10)) : '');
   const curSign = (c) => require('../lib/money').signOf(c);
   const xlsxOut = (buf, name) => ({ raw: buf, type: X.XLSX_TYPE, headers: { 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' } });
   const approvedBy = (r) => `Approved by ${nameOf(r.approved_by) || 'the CEO'}${r.approved_at ? ` on ${human(r.approved_at)}` : ''}`;
@@ -502,8 +506,8 @@ module.exports = (ctx) => {
   // A month that was approved uses the details it was approved with.
   const pdfOut = (doc, title, filename, co) => ({ raw: doc.toBuffer({ title, author: co.legal || 'Staffwarden' }), type: 'application/pdf', headers: { 'Content-Disposition': `attachment; filename="${filename}"`, 'Cache-Control': 'private, no-store' } });
   const safeName = (n) => String(n || 'payslip').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
-  const longDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const longDay = (d) => ctx.fmt().dateY(d);
+  const shortDay = (d) => ctx.fmt().dayMD(d);
 
   route('GET', '/api/payroll/slips/:id/pdf', ({ user, params }) => {
     const { s, r } = loadSlip(user, params.id);

@@ -330,3 +330,30 @@ test('offline start refused by the server: the timer stops and the time leaves t
   assert.equal(s.queue.size, 0);
   assert.equal((await myDay(s)).worked_secs, 0);
 });
+
+test('switching task while the timer runs: one step, the timer never stops, the server splits the time at the switch', async () => {
+  online = true; clock = T0 + 6.5 * 3600000;
+  const s = await setup('swapper@t.com');
+  const t1 = await raw('POST', '/api/tasks', ownerToken, { title: 'First task', project_id: project.id, assignee_id: (await raw('GET', '/api/me', s.token)).id });
+  const t2 = await raw('POST', '/api/tasks', ownerToken, { title: 'Second task', project_id: project.id, assignee_id: (await raw('GET', '/api/me', s.token)).id });
+  await s.tracker.start(project.id, t1.id);
+  await run(s.tracker, 20 * 60);
+  const at = clock;
+  assert.equal(await s.tracker.switchTask(project.id, t2.id), true);
+  assert.equal(s.tracker.status().mode, 'running');
+  assert.ok(!s.events.some((e) => e.type === 'stopped'), 'no stop on the way');
+  await run(s.tracker, 10 * 60);
+  online = false;                                    // and once more while offline
+  await s.tracker.switchTask(project.id, t1.id);
+  await run(s.tracker, 5 * 60);
+  online = true;
+  await s.tracker.sync();
+  const sum = await s.tracker.stop();
+  const server = await myDay(s);
+  assert.equal(server.worked_secs, 35 * 60); assert.equal(sum.worked_secs, server.worked_secs);
+  const e = server.entries.map((x) => [x.task, x.started_at, x.ended_at]);
+  assert.equal(e.length, 3);
+  assert.deepEqual(e.map((x) => x[0]), ['First task', 'Second task', 'First task']);
+  assert.equal(e[1][1], new Date(at).toISOString(), 'the second task starts the moment of the switch');
+  assert.equal(e[0][2], e[1][1]);
+});

@@ -1,6 +1,6 @@
-import { html, raw, esc, icon, initials, avColor, dayShort, dayMD, dayLong, plural, todayIn, addDays, eachDay, monthEnd, monthLabel, dow, LEAVE_KIND } from '../util.js';
+import { html, raw, esc, icon, initials, avColor, dayShort, dayMD, dayLong, plural, todayIn, addDays, eachDay, monthEnd, monthLabel, dow, LEAVE_KIND, weekDays } from '../util.js';
 import { get, post, del, qs } from '../api.js';
-import { S, actions, ring, kpis, tag, person, empty, openModal, confirmBox, toast, errMsg, meter, qAttr } from '../ui.js';
+import { S, actions, ring, kpis, tag, person, empty, openModal, confirmBox, toast, errMsg, meter, qAttr, longList, findPeople, findBox } from '../ui.js';
 import { isMgr as isMgrOnly, loadPeople, select, companyToday, myToday } from '../parts.js';
 // HR decides everyone's time off, like a manager
 const isMgr = () => isMgrOnly() || !!S.me.hr;
@@ -61,11 +61,11 @@ export default {
       ${rules()}
       ${leaveBento({ reqs, hol, refs, pending, away, upcoming, mine, mgr, today })}
       ${(() => { if (!pending.length || status) return ''; const mineToDo = pending.filter(canDecide), rest = pending.filter((r) => !canDecide(r));
-        return html`${mineToDo.length ? html`<section class="panel flush"><header><h2>Waiting for your decision</h2></header><div class="body">${table(mineToDo, ['', ''])}</div></section>` : ''}${rest.length ? html`<section class="panel flush"><header><h2>Waiting for ${isOwner() || decidesTeam() ? 'someone else' : approver(false)}</h2></header><div class="body">${table(rest, ['', ''])}</div></section>` : ''}`; })()}
+        return html`${mineToDo.length ? html`<section class="panel flush"><header><h2>Waiting for your decision <span class="muted small">${mineToDo.length}</span></h2></header><div class="body">${table(mineToDo.slice(0, lvUI.dec), ['', ''])}${mineToDo.length > lvUI.dec ? html`<div class="lst-more"><span class="muted small">${lvUI.dec} of ${mineToDo.length}</span><button class="btn sm" type="button" data-act="lv-decmore">Show ${mineToDo.length - lvUI.dec} more</button></div>` : ''}</div></section>` : ''}${rest.length ? html`<section class="panel flush"><header><h2>Waiting for ${isOwner() || decidesTeam() ? 'someone else' : approver(false)}</h2></header><div class="body">${table(rest, ['', ''])}</div></section>` : ''}`; })()}
       ${requestsPanel({ reqs, status, mgr, today, q, table })}
       ${holidaysPanel(allHol, refs, today)}
-      ${mgr ? html`<section class="panel flush"><header><h2>This month</h2><span class="muted small">${monthLabel(today.slice(0, 7))} · ${plural(perMonth(), 'paid day')} each</span></header><div class="body"><div class="tbl-wrap"><table class="t lv-bal"><thead><tr><th>Person</th><th class="r">Paid used</th><th class="r">Paid left</th><th class="r">Unpaid</th><th></th></tr></thead><tbody>
-          ${bal.map((b) => html`<tr data-k="b${b.user_id}"><td><b>${b.name}</b></td><td class="r num">${b.taken} / ${b.allowance}</td><td class="r num"><b>${b.left}</b></td><td class="r num">${b.unpaid ? plural(b.unpaid, 'day') : '—'}</td><td class="small muted">${b.asked ? `${b.asked} paid asked for` : ''}${b.pending ? `${b.asked ? ', ' : ''}${b.pending} waiting` : ''}</td></tr>`)}</tbody></table></div></div></section>` : ''}
+      ${mgr ? html`<section class="panel flush"><header><h2>This month</h2><span class="muted small">${monthLabel(today.slice(0, 7))} · ${plural(perMonth(), 'paid day')} each</span>${bal.length > 12 ? findBox(q) : ''}</header><div class="body"><div class="tbl-wrap"><table class="t lv-bal"><thead><tr><th>Person</th><th class="r">Paid used</th><th class="r">Paid left</th><th class="r">Unpaid</th><th></th></tr></thead><tbody>
+          ${balPg(bal, q).items.map((b) => html`<tr data-k="b${b.user_id}"><td><b>${b.name}</b></td><td class="r num">${b.taken} / ${b.allowance}</td><td class="r num"><b>${b.left}</b></td><td class="r num">${b.unpaid ? plural(b.unpaid, 'day') : '—'}</td><td class="small muted">${b.asked ? `${b.asked} paid asked for` : ''}${b.pending ? `${b.asked ? ', ' : ''}${b.pending} waiting` : ''}</td></tr>`)}</tbody></table></div>${balPg(bal, q).more}</div></section>` : ''}
       `;
   },
 };
@@ -154,7 +154,7 @@ function holidaysPanel(allHol, refs, today) {
 }
 
 function leaveBento({ reqs, hol, refs, pending, away, upcoming, mine, mgr, today }) {
-  const m = today.slice(0, 7), days = eachDay(`${m}-01`, monthEnd(m)), lead = (dow(days[0]) + 6) % 7;
+  const m = today.slice(0, 7), days = eachDay(`${m}-01`, monthEnd(m)), lead = weekDays().indexOf(dow(days[0]));
   const live = reqs.filter((r) => (r.status === 'approved' || r.status === 'pending') && r.end_day >= `${m}-01` && r.start_day <= days[days.length - 1]);
   const hols = hol.filter((h) => h.day.startsWith(m)), rfs = (refs || []).filter((r) => r.day.startsWith(m));
   const on = (d) => live.filter((r) => r.start_day <= d && r.end_day >= d);
@@ -169,24 +169,34 @@ function leaveBento({ reqs, hol, refs, pending, away, upcoming, mine, mgr, today
         <span class="muted small">${mine && mine.taken ? `${mine.taken} used` : 'None used yet'}${mine && mine.asked ? `, ${mine.asked} asked for` : ''}${mine && mine.unpaid ? `. ${plural(mine.unpaid, 'unpaid day')} this month` : ''}${pending.length ? `. ${pending.length} waiting for ${approver(false)}` : ''}</span></div></div>`;
   // this month, in date order: holidays (off or for reference), then who is away or asked
   const rows = [
-    ...hols.map((h) => ({ day: h.day, k: `h${h.day}`, html: html`<li class="lv-ev hol"><span class="lv-dt"><small>${wd(h.day)}</small>${Number(h.day.slice(8))}</span><span class="lv-ev-t"><b>${h.name}</b><span>Day off for everyone</span></span><span class="lv-tag hol">Day off</span></li>` })),
-    ...rfs.map((r) => ({ day: r.day, k: `o${r.id}`, html: html`<li class="lv-ev ref"><span class="lv-dt"><small>${wd(r.day)}</small>${Number(r.day.slice(8))}</span><span class="lv-ev-t"><b>${r.name}</b><span>${r.region || 'Holiday elsewhere'} · a normal working day here</span></span><span class="lv-tag ref">${code(r.region)}</span></li>` })),
-    ...live.map((r) => ({ day: r.start_day < `${m}-01` ? `${m}-01` : r.start_day, k: `r${r.id}`, html: html`<li class="lv-ev ${r.status === 'pending' ? 'ask' : 'off'}"><span class="lv-dt"><small>${wd(r.start_day)}</small>${Number(r.start_day.slice(8))}</span><span class="lv-ev-t"><b>${r.user_name}</b><span>${range(r)} · ${r.paid ? 'paid' : 'unpaid'}${r.status === 'approved' && r.decided_by ? ` · approved by ${r.decided_by === S.me.name ? 'you' : first(r.decided_by)}` : ''}</span></span><span class="lv-tag ${r.status === 'pending' ? 'ask' : 'off'}">${r.status === 'pending' ? 'Asked' : 'Away'}</span></li>` })),
+    ...hols.map((h) => ({ day: h.day, end: h.day, k: `h${h.day}`, html: html`<li class="lv-ev hol"><span class="lv-dt"><small>${wd(h.day)}</small>${Number(h.day.slice(8))}</span><span class="lv-ev-t"><b>${h.name}</b><span>Day off for everyone</span></span><span class="lv-tag hol">Day off</span></li>` })),
+    ...rfs.map((r) => ({ day: r.day, end: r.day, k: `o${r.id}`, html: html`<li class="lv-ev ref"><span class="lv-dt"><small>${wd(r.day)}</small>${Number(r.day.slice(8))}</span><span class="lv-ev-t"><b>${r.name}</b><span>${r.region || 'Holiday elsewhere'} · a normal working day here</span></span><span class="lv-tag ref">${code(r.region)}</span></li>` })),
+    ...live.map((r) => ({ day: r.start_day < `${m}-01` ? `${m}-01` : r.start_day, end: r.end_day || r.start_day, k: `r${r.id}`, html: html`<li class="lv-ev ${r.status === 'pending' ? 'ask' : 'off'}"><span class="lv-dt"><small>${wd(r.start_day)}</small>${Number(r.start_day.slice(8))}</span><span class="lv-ev-t"><b>${r.user_name}</b><span>${range(r)} · ${r.paid ? 'paid' : 'unpaid'}${r.status === 'approved' && r.decided_by ? ` · approved by ${r.decided_by === S.me.name ? 'you' : first(r.decided_by)}` : ''}</span></span><span class="lv-tag ${r.status === 'pending' ? 'ask' : 'off'}">${r.status === 'pending' ? 'Asked' : 'Away'}</span></li>` })),
   ].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-  const chips = rows.map((x) => x.html);
+  // past 6, the list shows the day picked on the calendar (today to start), 6 at a time
+  const many = rows.length > 6;
+  const pick = many ? (lvUI.day && lvUI.day.slice(0, 7) === m ? lvUI.day : today.slice(0, 7) === m ? today : `${m}-01`) : null;
+  const onDay = many ? rows.filter((x) => x.day <= pick && x.end >= pick) : rows;
+  const chips = onDay.slice(0, lvUI.n).map((x) => x.html);
   return html`<section class="kpis bento lv-bento" aria-label="Time off at a glance">
     ${lead1}
     <div class="kpi bt-aw"><div class="l">${icon('users')}Away today</div><div class="bt-row"><div class="v">${away.length}</div>${away.length ? html`<span class="stack bt-faces">${away.slice(0, 5).map((a) => face(a.user_id, a.user_name))}</span>` : ''}</div>
       <div class="f">${away.length ? away.map((a) => first(a.user_name)).join(', ') : upcoming.length ? `Nobody. ${plural(upcoming.length, 'request')} coming up` : 'Nobody'}</div></div>
     <div class="kpi bt-ho"><div class="l">${icon('cal')}Holidays this year</div><div class="v">${hol.length}</div><div class="f">${nextHol ? `Next: ${nextHol.name}, ${dayMD(nextHol.day)}` : hol.length ? 'No more this year' : 'None added yet'}</div></div>
     <div class="kpi bt-ca"><div class="l">${icon('cal')}${monthLabel(m)}<span class="bt-r">Who’s away</span></div>
-      <div class="lv-cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => html`<span class="h">${w}</span>`)}${Array.from({ length: lead }, () => html`<span></span>`)}
-        ${days.map((d, di) => { const o = on(d), h = hols.find((x) => x.day === d), rf = rfs.filter((x) => x.day === d); const cls = (h ? 'hol' : o.some((r) => r.status === 'approved') ? 'off' : o.length ? 'ask' : rf.length ? 'ref' : ''); return html`<span class="d ${cls}${d === today ? ' today' : ''}" style="--i:${lead + di}" title="${[dayLong(d), h ? `${h.name}: day off` : '', ...rf.map((x) => `${x.name} (${x.region || 'elsewhere'}): a working day here`), ...o.map((r) => `${r.user_name}${r.status === 'pending' ? ' (asked)' : ' away'}`)].filter(Boolean).join('\n')}"><b>${Number(d.slice(8))}</b>${h ? html`<small>OFF</small>` : rf.length ? html`<small>${code(rf[0].region)}</small>` : o.length ? html`<small>${o.length}</small>` : ''}</span>`; })}</div>
+      <div class="lv-cal">${weekDays().map((i) => 'SMTWTFS'[i]).map((w) => html`<span class="h">${w}</span>`)}${Array.from({ length: lead }, () => html`<span></span>`)}
+        ${days.map((d, di) => { const o = on(d), h = hols.find((x) => x.day === d), rf = rfs.filter((x) => x.day === d); const cls = (h ? 'hol' : o.some((r) => r.status === 'approved') ? 'off' : o.length ? 'ask' : rf.length ? 'ref' : ''); return html`<span class="d ${cls}${d === today ? ' today' : ''}${d === lvUI.day ? ' picked' : ''}" data-act="lv-day" data-d="${d}" role="button" tabindex="0" style="--i:${lead + di}" title="${[dayLong(d), h ? `${h.name}: day off` : '', ...rf.map((x) => `${x.name} (${x.region || 'elsewhere'}): a working day here`), ...o.map((r) => `${r.user_name}${r.status === 'pending' ? ' (asked)' : ' away'}`)].filter(Boolean).join('\n')}"><b>${Number(d.slice(8))}</b>${h ? html`<small>OFF</small>` : rf.length ? html`<small>${code(rf[0].region)}</small>` : o.length ? html`<small>${o.length}</small>` : ''}</span>`; })}</div>
       <div class="lv-key" aria-hidden="true"><span class="hol"><i></i>Day off</span><span class="ref"><i></i>Holiday elsewhere, we work</span><span class="off"><i></i>Someone away</span><span class="ask"><i></i>Asked</span></div>
-      ${chips.length ? html`<ul class="lv-evs" aria-label="This month">${chips}</ul>` : html`<p class="muted small lv-none">No holidays this month and nobody away.</p>`}</div>
+      ${many ? html`<p class="lv-dayh"><b>${dayShort(pick)}</b> <span class="muted">${onDay.length ? plural(onDay.length, 'thing') : 'nobody away'} · pick a day above</span></p>` : ''}
+      ${chips.length ? html`<ul class="lv-evs" aria-label="${many ? dayShort(pick) : 'This month'}">${chips}</ul>${onDay.length > lvUI.n ? html`<button type="button" class="btn sm lv-more" data-act="lv-more">Show ${Math.min(6, onDay.length - lvUI.n)} more</button>` : ''}` : many ? '' : html`<p class="muted small lv-none">No holidays this month and nobody away.</p>`}</div>
   </section>`;
 }
 
+const lvUI = { day: null, n: 6, dec: 6 };
+actions['lv-decmore'] = () => { lvUI.dec = 1e6; S.refresh(); };
+const balPg = (bal, q) => longList(findPeople(bal, q, (b) => b.name), q);
+actions['lv-day'] = (el) => { lvUI.day = el.dataset.d; lvUI.n = 6; S.refresh(); };
+actions['lv-more'] = () => { lvUI.n += 6; S.refresh(); };
 actions['new-leave'] = () => {
   const mgr = isMgr(), own = isOwner(), team = decidesTeam();
   const today = mgr ? companyToday() : myToday();

@@ -2,7 +2,7 @@
 // joining and leaving), and what is waiting on HR (shown on HR's home page).
 import { html, raw, esc, icon, money, curSign, currencyOptions, homeCurrency, L, dayShort, dayMD, dateY, relTime, plural, initials, avColor, periodLabel } from '../util.js';
 import { get, post, put, patch, del, qs, fileBase64, fileUrl } from '../api.js';
-import { S, actions, tag, empty, openModal, confirmBox, toast, errMsg, qAttr } from '../ui.js';
+import { S, actions, tag, empty, openModal, confirmBox, toast, errMsg, qAttr, longList } from '../ui.js';
 import { companyToday } from '../parts.js';
 import { ptabs } from './payroll.js';
 import { STATUS } from './pay.js';
@@ -32,7 +32,8 @@ function listView(people, q, ov) {
   const list = all.filter((p) => p.employed !== false), others = all.filter((p) => p.employed === false);
   const owner = people.find((p) => p.role === 'owner');
   const noPay = list.filter((p) => p.flags.no_pay).length, noBank = list.filter((p) => p.flags.no_bank).length;
-  const rows = list.map((p) => {
+  const pg = longList(list, q);
+  const rows = pg.items.map((p) => {
     const r = p.record, pay = p.pay;
     return html`<tr class="link" data-k="p${p.id}" data-act="go" data-href="#/hr?id=${p.id}" tabindex="0">
       <td class="nm"><span class="person">${av(p)}<span><b>${p.name}</b><span>${p.title || ''}${p.hr ? ' · HR' : ''}</span></span></span></td>
@@ -51,7 +52,7 @@ function listView(people, q, ov) {
       <div class="tools"><a class="btn" href="#/hr-import">${icon('file')} Import from contracts</a><label class="psearch"><span class="sr">Find a person</span>${icon('search')}<input type="search" placeholder="Find by name" value="${q.get('find') || ''}" data-q="find" autocomplete="off"></label></div>
       ${ptabs('people')}</div>
     ${ov && !find ? hrBento(list, ov, { noPay, noBank }) : noPay || noBank ? html`<div class="banner"><span>${noPay ? `${plural(noPay, 'person has', 'people have')} no pay set, so they are left off payroll. ` : ''}${noBank ? `${plural(noBank, 'person has', 'people have')} no bank details.` : ''}</span></div>` : ''}
-    <section class="panel flush"><div class="body">${list.length ? html`<div class="tbl-wrap"><table class="t stack"><thead><tr><th>Person</th><th>Contract</th><th>Joined</th><th>Pay</th><th>Tax</th><th>Bank</th><th>Advances</th><th class="row-a"><span class="sr">Move</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : empty('Nobody here', 'Add people on the People page first.')}</div></section>
+    <section class="panel flush"><div class="body">${list.length ? html`<div class="tbl-wrap"><table class="t stack"><thead><tr><th>Person</th><th>Contract</th><th>Joined</th><th>Pay</th><th>Tax</th><th>Bank</th><th>Advances</th><th class="row-a"><span class="sr">Move</span></th></tr></thead><tbody>${rows}</tbody></table></div>${pg.more}` : empty('Nobody here', 'Add people on the People page first.')}</div></section>
     ${others.length ? html`<section class="panel hr-others" data-k="others"><header><div><h2>Not employees <span class="muted num hr-ocount">${others.length}</span></h2><p class="small muted">Developer and test accounts. They are kept off payroll and out of HR’s reminders, so they need no pay, bank or contract.</p></div></header><div class="body"><ul class="hr-olist">${otherRows}</ul></div></section>` : ''}
     <p class="small muted">${icon('lock')} Pay, bank details and documents are only for HR, the owner${owner ? ` (${owner.name})` : ''} and the person. Opening someone’s record is kept in the audit log.</p>`;
 }
@@ -127,7 +128,7 @@ function hrBento(list, o, { noPay, noBank }) {
   const bankless = list.filter((p) => p.flags.no_bank);
   return html`<section class="kpis bento hr-bento" aria-label="People and pay at a glance">
     <div class="kpi bt-wt"><div class="l">${icon('bell')}Waiting on you${o.items.length ? html`<span class="bt-chip">${o.items.length}</span>` : ''}</div>
-      ${o.items.length ? html`<ul class="hr-wl">${o.items.slice(0, 4).map((i) => { const [ic, tone] = KIND_IC[i.kind] || ['file', 'idle']; return html`<li><a href="${i.link}"><span class="w-ic ${tone}">${icon(ic)}</span><span><b>${i.title}</b><small>${i.sub}</small></span>${icon('right')}</a></li>`; })}</ul>${o.items.length > 4 ? html`<details class="hr-wmore"><summary>Show ${o.items.length - 4} more</summary><ul class="hr-wl">${o.items.slice(4).map((i) => { const [ic, tone] = KIND_IC[i.kind] || ['file', 'idle']; return html`<li><a href="${i.link}"><span class="w-ic ${tone}">${icon(ic)}</span><span><b>${i.title}</b><small>${i.sub}</small></span>${icon('right')}</a></li>`; })}</ul></details>` : ''}`
+      ${o.items.length ? html`<ul class="hr-wl">${o.items.slice(0, 4).map((i) => { const [ic, tone] = KIND_IC[i.kind] || ['file', 'idle']; return html`<li><a href="${i.link}"><span class="w-ic ${tone}">${icon(ic)}</span><span><b>${i.title}</b><small>${i.sub}</small></span>${icon('right')}</a></li>`; })}</ul>${o.items.length > 4 ? html`<details class="hr-wmore"><summary>Show ${o.items.length - 4} more</summary><ul class="hr-wl w-scroll">${o.items.slice(4).map((i) => { const [ic, tone] = KIND_IC[i.kind] || ['file', 'idle']; return html`<li><a href="${i.link}"><span class="w-ic ${tone}">${icon(ic)}</span><span><b>${i.title}</b><small>${i.sub}</small></span>${icon('right')}</a></li>`; })}</ul></details>` : ''}`
         : html`<div class="bt-noshot">${icon('check')}<span>Nothing is waiting. Expense claims, advances, joining and leaving, and payroll show here when they need you.</span></div>`}</div>
     <div class="kpi bt-cu"><div class="l">${icon('cal')}Coming up</div>
       ${o.soon.length ? html`<ul class="hr-soon">${o.soon.slice(0, 5).map((x) => { const an = /^(.*), (\d+ years?)$/.exec(x.title); return html`<li><span class="hr-d"><b>${Number(x.day.slice(8))}</b><small>${MON[Number(x.day.slice(5, 7)) - 1]}</small></span><span><b>${an ? an[1] : x.title}</b><small>${an ? `${an[2]}, ${x.sub.toLowerCase()}` : x.sub}</small></span></li>`; })}</ul>` : html`<div class="f">Nothing in the next 90 days</div>`}</div>
@@ -169,7 +170,7 @@ export function hrPanel(o) {
   const line = (r) => (r.group ? group(r) : item(r));
   return html`<div class="hr-home" data-k="hrhome">
     <div class="hr-col-l"><section class="panel hr-wait"><header><h2>Waiting on you</h2><span class="muted small">${o.items.length ? `${plural(o.items.length, 'thing')}, most urgent first` : 'All caught up'}</span></header><div class="body">
-      ${rows.length ? html`<ul class="waiting">${rows.slice(0, SHOWN).map(line)}</ul>${rows.length > SHOWN ? html`<details class="w-more"><summary>Show ${rows.length - SHOWN} more</summary><ul class="waiting">${rows.slice(SHOWN).map(line)}</ul></details>` : ''}` : empty('Nothing waiting', 'Expense claims, advances, people joining or leaving and payroll show here when they need you.')}</div></section>
+      ${rows.length ? html`<ul class="waiting">${rows.slice(0, SHOWN).map(line)}</ul>${rows.length > SHOWN ? html`<details class="w-more"><summary>Show ${rows.length - SHOWN} more</summary><ul class="waiting w-scroll">${rows.slice(SHOWN).map(line)}</ul></details>` : ''}` : empty('Nothing waiting', 'Expense claims, advances, people joining or leaving and payroll show here when they need you.')}</div></section>
       <section class="panel"><header><h2>People</h2><a href="#/hr">Everyone</a></header><div class="body"><div class="mini-stats">
         <div><span>People</span><b class="num">${o.stats.people}</b><small>${o.stats.monthly} with pay</small></div><div><span>On probation</span><b class="num">${o.stats.probation.length}</b><small>${o.stats.probation.slice(0, 2).map((n) => n.split(' ')[0]).join(', ') || 'Nobody'}</small></div>
         <div><span>Joined this year</span><b class="num">${o.stats.joined_year}</b><small>${o.stats.joined_month} this month</small></div><div><span>Leaving</span><b class="num">${o.stats.leaving.length}</b><small>${o.stats.leaving.slice(0, 2).map((n) => n.split(' ')[0]).join(', ') || 'Nobody'}</small></div></div></div></section>
@@ -197,9 +198,38 @@ actions['hr-askupd'] = (el) => {
   });
 };
 actions['hr-askupd-x'] = async (el) => { try { await del(`/api/hr/people/${el.dataset.id}/update-request`); toast('Request cancelled'); S.refresh(); } catch (e) { toast(errMsg(e), true); } };
+// A person's ID and bank fields follow the country their bank is in (server/lib/bankfields.js checks them).
+let BF = null, bfWho = '';
+const bankFields = async () => (BF = BF || await get('/api/hr/bank-fields'));
+const kindOfBank = (bf, c) => { const k = (bf.countries.find((x) => x.code === c) || {}).kind; return bf.kinds[k || (bf.eu.includes(c) ? 'EU' : 'OTHER')]; };
+const bfField = (id, name, f, value, extra = '') => html`<label class="f" for="${id}">${f.label}${f.optional ? html` <span class="muted">(optional)</span>` : ''}</label><input id="${id}" name="${name}" value="${value || ''}" maxlength="40" placeholder="${f.ph}" autocomplete="off" ${raw(extra)}>${f.hint ? html`<p class="hint">${f.hint}</p>` : ''}`;
+const bfId = (bf, k, r) => (k.id ? bfField('hcn', 'cnic', k.id, r.cnic) : html`<label class="f">ID number</label><p class="hint bf-none">Not asked for a bank in this country. Staffwarden never asks for Social Security numbers.</p>`);
+function bfBank(bf, k, r, p) {
+  return html`<div class="grid2"><div class="field"><label class="f" for="hb">Bank</label><input id="hb" name="bank_name" value="${r.bank_name || ''}" maxlength="80"></div>
+      <div class="field"><label class="f" for="ht">${k.title}</label><input id="ht" name="account_title" value="${r.account_title || ''}" maxlength="100" placeholder="${p.name}"></div>
+      ${k.code ? html`<div class="field">${bfField('hbk', 'bank_code', k.code, r.bank_code)}</div>` : ''}
+      <div class="field">${bfField('hi', 'iban', k.account, r.iban)}<p class="hint">Only HR and the owner see it in full. ${p.name.split(' ')[0]} sees the last 4 digits.</p></div>
+      ${k.type ? html`<div class="field"><label class="f" for="hat">Account type</label><select id="hat" name="account_type"><option value="checking" ${r.account_type !== 'savings' ? raw('selected') : ''}>Checking</option><option value="savings" ${r.account_type === 'savings' ? raw('selected') : ''}>Savings</option></select></div>` : ''}</div>`;
+}
+// another bank country: its own fields, keeping what was typed in the fields both have
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest && e.target.closest('[data-bf-country]');
+  if (!sel || !BF) return;
+  const form = sel.closest('form') || document;
+  const keep = (n) => { const x = form.querySelector(`[name="${n}"]`); return x ? x.value : ''; };
+  const r = { bank_name: keep('bank_name'), account_title: keep('account_title'), cnic: '', iban: '', bank_code: '' };
+  const k = kindOfBank(BF, sel.value);
+  const who = { name: bfWho };
+  const idBox = form.querySelector('[data-bf-id]'), bankBox = form.querySelector('[data-bf-bank]');
+  if (idBox) idBox.innerHTML = String(bfId(BF, k, r));
+  if (bankBox) bankBox.innerHTML = String(bfBank(BF, k, r, who));
+});
 actions['hr-edit'] = async (el) => {
   let p; try { p = await get(`/api/hr/people/${el.dataset.id}`); } catch (e) { toast(errMsg(e), true); return; }
   const r = p.record;
+  let bf; try { bf = await bankFields(); } catch (e) { toast(errMsg(e), true); return; }
+  const bankC = r.bank_country || bf.home || 'OTHER'; bfWho = p.name;
+  const kindNow = kindOfBank(bf, bankC);
   openModal({
     title: `Edit ${p.name}’s record`, submit: 'Save', wide: true,
     body: html`<h3 class="mh">Employment</h3>
@@ -210,18 +240,18 @@ actions['hr-edit'] = async (el) => {
       <h3 class="mh">Personal</h3>
       <div class="field" style="max-width:220px"><label class="f" for="hdob">Date of birth</label><input id="hdob" type="date" name="dob" value="${r.dob || ''}"></div>
       <div class="grid2"><div class="field"><label class="f" for="hph">Phone</label><input id="hph" name="phone" value="${r.phone || ''}" maxlength="40" placeholder="${L.phonePh}"></div>
-        <div class="field"><label class="f" for="hcn">${L.id}</label><input id="hcn" name="cnic" value="${r.cnic || ''}" maxlength="30" placeholder="${L.idPh}" autocomplete="off"></div></div>
+        <div class="field" data-bf-id>${bfId(bf, kindNow, r)}</div></div>
       <div class="field"><label class="f" for="had">Address</label><input id="had" name="address" value="${r.address || ''}" maxlength="300"></div>
-      <h3 class="mh">Bank, for the transfer sheet</h3>
-      <div class="grid2"><div class="field"><label class="f" for="hb">Bank</label><input id="hb" name="bank_name" value="${r.bank_name || ''}" maxlength="80" placeholder="${L.bankPh}"></div>
-        <div class="field"><label class="f" for="ht">Account title</label><input id="ht" name="account_title" value="${r.account_title || ''}" maxlength="100"></div></div>
-      <div class="field"><label class="f" for="hi">${L.account}</label><input id="hi" name="iban" value="${r.iban || ''}" maxlength="40" placeholder="${L.accountPh}" autocomplete="off"><p class="hint">Only HR and the owner see it in full. ${p.name.split(' ')[0]} sees the last 4 digits.</p></div>
+      <div class="bf-h"><h3 class="mh">Bank, for the transfer sheet</h3>
+        <div class="field bf-c"><label class="f" for="hbc">Bank in</label><select id="hbc" name="bank_country" data-bf-country>${bf.countries.map((c) => html`<option value="${c.code}" ${c.code === bankC ? raw('selected') : ''}>${c.name}</option>`)}</select></div></div>
+      <div data-bf-bank>${bfBank(bf, kindNow, r, p)}</div>
       <h3 class="mh">Emergency contact</h3>
       <div class="grid2"><div class="field"><label class="f" for="he">Name</label><input id="he" name="emergency_name" value="${r.emergency_name || ''}" maxlength="100"></div>
         <div class="field"><label class="f" for="hf">Phone</label><input id="hf" name="emergency_phone" value="${r.emergency_phone || ''}" maxlength="40"></div></div>
       <div class="field"><label class="f" for="hnotes">HR notes (${p.name.split(' ')[0]} does not see these)</label><textarea id="hnotes" name="notes" maxlength="2000">${r.notes || ''}</textarea></div>`,
     onSubmit: async (fd) => {
-      const b = {}; for (const k of ['contract', 'joined_on', 'probation_end', 'notice_days', 'dob', 'phone', 'cnic', 'address', 'bank_name', 'account_title', 'iban', 'emergency_name', 'emergency_phone', 'notes']) b[k] = fd.get(k) === '' ? null : fd.get(k);
+      const b = {}; for (const k of ['contract', 'joined_on', 'probation_end', 'notice_days', 'dob', 'phone', 'cnic', 'address', 'bank_name', 'account_title', 'iban', 'bank_code', 'account_type', 'bank_country', 'emergency_name', 'emergency_phone', 'notes']) if (fd.has(k)) b[k] = fd.get(k) === '' ? null : fd.get(k);
+      if (!fd.has('cnic')) b.cnic = null; if (!fd.has('bank_code')) b.bank_code = null; if (!fd.has('account_type')) b.account_type = null;
       if (b.notice_days != null) b.notice_days = Number(b.notice_days);
       await put(`/api/hr/people/${p.id}/record`, b); toast('Saved'); S.refresh();
     },

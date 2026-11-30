@@ -9,7 +9,7 @@
 const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function clock(hhmm) {
+function clockDefault(hhmm) {
   if (!hhmm) return null;
   const [h, m] = String(hhmm).split(':').map(Number);
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
@@ -49,6 +49,8 @@ function moreThan(old, cur) {
 }
 
 function createChanges(ctx) {
+  // times as the company writes them (6:00 PM or 18:00)
+  const clock = (hhmm) => (hhmm ? (ctx.fmt ? ctx.fmt().clock(hhmm) : clockDefault(hhmm)) : null);
   const { db, cfg, nowIso } = ctx;
   const calc = () => ctx.calc;
   const nameOf = (id) => (id ? (db.prepare('SELECT name FROM users WHERE id = ?').get(id) || {}).name || 'Someone' : 'Staffwarden');

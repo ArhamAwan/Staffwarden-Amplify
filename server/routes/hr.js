@@ -62,7 +62,7 @@ module.exports = (ctx) => {
       id: u.id, name: u.name, title: u.title || null, email: u.email, role: u.role, hr: !!u.hr, active: !!u.active, team: u.team_id ? (db.prepare('SELECT name FROM teams WHERE id = ?').get(u.team_id) || {}).name || null : null,
       record: {
         dob: rec.dob || null, contract: rec.contract || 'full_time', joined_on: P().localJoin(u, rec), probation_end: rec.probation_end || null, notice_days: rec.notice_days ?? null,
-        bank_name: rec.bank_name || null, account_title: rec.account_title || null, iban: me ? mask(rec.iban) : rec.iban || null, iban_masked: mask(rec.iban),
+        bank_name: rec.bank_name || null, account_title: rec.account_title || null, bank_country: rec.bank_country || null, bank_code: rec.bank_code || null, account_type: rec.account_type || null, iban: me ? mask(rec.iban) : rec.iban || null, iban_masked: mask(rec.iban),
         emergency_name: rec.emergency_name || null, emergency_phone: rec.emergency_phone || null, phone: rec.phone || null, cnic: me ? (rec.cnic ? (/^\d{5}-\d{7}-\d$/.test(rec.cnic) ? `•••••-•••••••-${String(rec.cnic).slice(-1)}` : `••• ${String(rec.cnic).slice(-3)}`) : null) : rec.cnic || null, address: rec.address || null, leaving_on: rec.leaving_on || null, leaving_reason: rec.leaving_reason || null,
         notes: me ? undefined : rec.notes || null,
       },
@@ -177,6 +177,15 @@ module.exports = (ctx) => {
   // a developer or test account is not an employee: HR says so, or a developer account whose time is not
   // tracked is one (managers' time may not be tracked either, and they are paid)
   const employedOf = (u) => { const r = P().recordOf(u.id); return r && r.employed != null ? !!r.employed : !(u.is_dev && !u.tracks_time); };
+  // the ID and bank fields of each country, for the form (the checks themselves stay here)
+  route('GET', '/api/hr/bank-fields', ({ user }) => {
+    needHR(user);
+    const BF = require('../lib/bankfields');
+    const out = (f) => (f ? { label: f.label, ph: f.ph || '', hint: f.hint || '', optional: !!f.optional } : null);
+    const kinds = Object.fromEntries(Object.entries(BF.KINDS).map(([k, v]) => [k, { id: out(v.id), account: out(v.account), code: out(v.code), type: !!v.type, title: v.title }]));
+    const countries = require('../platform/countries').COUNTRIES.filter((c) => c.code !== 'OTHER').map((c) => ({ code: c.code, name: c.name, kind: BF.kindOf(c.code) }));
+    return { home: ctx.country(), kinds, countries, eu: BF.EU };
+  });
   route('PUT', '/api/hr/people/:id/record', ({ user, params, body }) => { needHR(user); return saveRecord(user, userOf(params.id), body); });
   function saveRecord(user, u, body) {
     const cur = P().recordOf(u.id) || {};
@@ -188,25 +197,47 @@ module.exports = (ctx) => {
     if ('notice_days' in body) next.notice_days = body.notice_days === null || body.notice_days === '' ? null : int(body.notice_days, 'notice_days', 0, 365);
     for (const [k, m] of [['bank_name', 80], ['account_title', 100], ['emergency_name', 100], ['emergency_phone', 40], ['phone', 40], ['address', 300], ['leaving_reason', 200], ['notes', 2000]]) text(k, m);
     if ('employed' in body) next.employed = body.employed === null ? null : body.employed ? 1 : 0;
-    // a national ID: in Pakistan the 13-digit CNIC; anywhere else whatever the country uses
+    // The ID and bank fields follow the country the person's bank is in (lib/bankfields.js). Records saved
+    // before a bank country was chosen keep the earlier rules: a CNIC and IBAN in Pakistan, anything sensible elsewhere.
+    const BF = require('../lib/bankfields');
+    if ('bank_country' in body) { need(body.bank_country === null || require('../platform/countries').byCode(body.bank_country) || BF.EU.includes(String(body.bank_country).toUpperCase()), 400, 'Choose the country the bank is in'); next.bank_country = body.bank_country ? String(body.bank_country).toUpperCase() : null; }
     const pk = ctx.homeCurrency() === 'PKR';
-    if ('cnic' in body && pk) { const v = body.cnic ? String(body.cnic).replace(/\D/g, '') : null; need(v === null || v.length === 13, 400, 'A CNIC has 13 digits, like 61101-1234567-1'); next.cnic = v ? `${v.slice(0, 5)}-${v.slice(5, 12)}-${v.slice(12)}` : null; }
-    else if ('cnic' in body) { const v = body.cnic ? String(body.cnic).trim() : null; need(v === null || (v.length >= 4 && v.length <= 30), 400, 'The ID number looks too short or too long'); next.cnic = v || null; }
-    if ('iban' in body) {
-      const v = body.iban ? String(body.iban).replace(/\s+/g, '').toUpperCase() : null;
-      const iban = v && /^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(v);
-      // Pakistan pays to IBANs; elsewhere an account number (with a routing or sort code in the bank's name) is fine too
-      need(v === null || iban || (!pk && /^[A-Z0-9-]{4,34}$/.test(v)), 400, pk ? 'That IBAN does not look right. It starts with two letters, like PK36MEZN…' : 'Type the account number or IBAN, letters and numbers only');
-      next.iban = v ? (iban ? v.replace(/(.{4})/g, '$1 ').trim() : v) : null;
+    const strict = !!next.bank_country;
+    const K = BF.KINDS[BF.kindOf(next.bank_country || ctx.country())];
+    const field = (key, spec, label) => {
+      if (!(key in body)) return;
+      const raw = body[key] == null ? '' : String(body[key]).trim();
+      if (!raw) { next[key] = null; return; }
+      if (!spec) { next[key] = null; return; }               // a country where it isn't asked (a US ID number)
+      const [ok, clean, why] = spec.check(raw);
+      need(ok, 400, why || `${label} doesn’t look right`);
+      next[key] = clean;
+    };
+    if (strict) {
+      field('cnic', K.id, 'The ID');
+      field('iban', K.account, 'The account');
+      field('bank_code', K.code || null, 'The bank code');
+      if ('account_type' in body) { need(body.account_type == null || ['checking', 'savings'].includes(body.account_type), 400, 'account_type must be checking or savings'); next.account_type = K.type ? body.account_type || null : null; }
+    } else {
+      if ('cnic' in body && pk) { const v = body.cnic ? String(body.cnic).replace(/\D/g, '') : null; need(v === null || v.length === 13, 400, 'A CNIC has 13 digits, like 61101-1234567-1'); next.cnic = v ? `${v.slice(0, 5)}-${v.slice(5, 12)}-${v.slice(12)}` : null; }
+      else if ('cnic' in body) { const v = body.cnic ? String(body.cnic).trim() : null; need(v === null || (v.length >= 4 && v.length <= 30), 400, 'The ID number looks too short or too long'); next.cnic = v || null; }
+      if ('iban' in body) {
+        const v = body.iban ? String(body.iban).replace(/\s+/g, '').toUpperCase() : null;
+        const iban = v && /^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(v);
+        // Pakistan pays to IBANs; elsewhere an account number (with a routing or sort code in the bank's name) is fine too
+        need(v === null || iban || (!pk && /^[A-Z0-9-]{4,34}$/.test(v)), 400, pk ? 'That IBAN does not look right. It starts with two letters, like PK36MEZN…' : 'Type the account number or IBAN, letters and numbers only');
+        next.iban = v ? (iban ? v.replace(/(.{4})/g, '$1 ').trim() : v) : null;
+      }
+      if ('bank_code' in body) next.bank_code = optStr(body.bank_code, 'bank_code', 40);
     }
-    db.prepare(`INSERT INTO hr_records (user_id, dob, contract, joined_on, probation_end, notice_days, bank_name, account_title, iban, emergency_name, emergency_phone, phone, cnic, address, leaving_on, leaving_reason, notes, employed, updated_at)
-      VALUES (@user_id, @dob, @contract, @joined_on, @probation_end, @notice_days, @bank_name, @account_title, @iban, @emergency_name, @emergency_phone, @phone, @cnic, @address, @leaving_on, @leaving_reason, @notes, @employed, @updated_at)
+    db.prepare(`INSERT INTO hr_records (user_id, dob, contract, joined_on, probation_end, notice_days, bank_name, account_title, iban, emergency_name, emergency_phone, phone, cnic, address, leaving_on, leaving_reason, notes, employed, bank_country, bank_code, account_type, updated_at)
+      VALUES (@user_id, @dob, @contract, @joined_on, @probation_end, @notice_days, @bank_name, @account_title, @iban, @emergency_name, @emergency_phone, @phone, @cnic, @address, @leaving_on, @leaving_reason, @notes, @employed, @bank_country, @bank_code, @account_type, @updated_at)
       ON CONFLICT(user_id) DO UPDATE SET dob = excluded.dob, contract = excluded.contract, joined_on = excluded.joined_on, probation_end = excluded.probation_end, notice_days = excluded.notice_days, bank_name = excluded.bank_name,
-        account_title = excluded.account_title, iban = excluded.iban, emergency_name = excluded.emergency_name, emergency_phone = excluded.emergency_phone, phone = excluded.phone, cnic = excluded.cnic, address = excluded.address, leaving_on = excluded.leaving_on, leaving_reason = excluded.leaving_reason, notes = excluded.notes, employed = excluded.employed, updated_at = excluded.updated_at`)
-      .run({ user_id: u.id, dob: next.dob || null, contract: next.contract || 'full_time', joined_on: next.joined_on || null, probation_end: next.probation_end || null, notice_days: next.notice_days ?? null, bank_name: next.bank_name || null, account_title: next.account_title || null, iban: next.iban || null, emergency_name: next.emergency_name || null, emergency_phone: next.emergency_phone || null, phone: next.phone || null, cnic: next.cnic || null, address: next.address || null, leaving_on: next.leaving_on || null, leaving_reason: next.leaving_reason || null, notes: next.notes || null, employed: next.employed ?? null, updated_at: nowIso() });
+        account_title = excluded.account_title, iban = excluded.iban, emergency_name = excluded.emergency_name, emergency_phone = excluded.emergency_phone, phone = excluded.phone, cnic = excluded.cnic, address = excluded.address, leaving_on = excluded.leaving_on, leaving_reason = excluded.leaving_reason, notes = excluded.notes, employed = excluded.employed, bank_country = excluded.bank_country, bank_code = excluded.bank_code, account_type = excluded.account_type, updated_at = excluded.updated_at`)
+      .run({ user_id: u.id, dob: next.dob || null, contract: next.contract || 'full_time', joined_on: next.joined_on || null, probation_end: next.probation_end || null, notice_days: next.notice_days ?? null, bank_name: next.bank_name || null, account_title: next.account_title || null, iban: next.iban || null, emergency_name: next.emergency_name || null, emergency_phone: next.emergency_phone || null, phone: next.phone || null, cnic: next.cnic || null, address: next.address || null, leaving_on: next.leaving_on || null, leaving_reason: next.leaving_reason || null, notes: next.notes || null, employed: next.employed ?? null, bank_country: next.bank_country || null, bank_code: next.bank_code || null, account_type: next.account_type || null, updated_at: nowIso() });
     const changed = Object.keys(body).filter((k) => k !== 'notes');
     audit(user, 'hr.record', u.id, changed.join(', '));
-    if ('leaving_on' in body && body.leaving_on && body.leaving_on !== cur.leaving_on) ctx.changes.log(u.id, user, { area: 'hr', title: 'Your last working day was recorded', lines: [`Last working day: ${T.human(next.leaving_on)}`], link: '#/pay' });
+    if ('leaving_on' in body && body.leaving_on && body.leaving_on !== cur.leaving_on) ctx.changes.log(u.id, user, { area: 'hr', title: 'Your last working day was recorded', lines: [`Last working day: ${ctx.fmt().human(next.leaving_on)}`], link: '#/pay' });
     if ('iban' in body && body.iban !== cur.iban) ctx.changes.log(u.id, user, { area: 'hr', title: 'Your bank details were changed', lines: [`Account ${mask(next.iban) || 'removed'}`], link: '#/pay' });
     emit('hr', u.id);
     return personOut(u, user, { full: true });
@@ -277,7 +308,7 @@ module.exports = (ctx) => {
     if (base === h.base && from === h.effective_from) return personOut(u, user, { full: true });
     db.prepare('UPDATE salary_history SET base = ?, effective_from = ?, note = ? WHERE id = ?').run(base, from, optStr(body.note, 'note', 200) || h.note, h.id);
     audit(user, 'hr.pay_fix', u.id, `${fmt(h.base)} from ${h.effective_from} → ${fmt(base)} from ${from}`);
-    return afterHist(user, u, 'Your salary record was corrected', [`${fmt(h.base)} from ${T.human(h.effective_from)} → ${fmt(base)} from ${T.human(from)}`]);
+    return afterHist(user, u, 'Your salary record was corrected', [`${fmt(h.base)} from ${ctx.fmt().human(h.effective_from)} → ${fmt(base)} from ${ctx.fmt().human(from)}`]);
   });
   route('DELETE', '/api/hr/people/:id/salary-history/:hid', ({ user, params }) => {
     needHR(user);
@@ -286,7 +317,7 @@ module.exports = (ctx) => {
     db.prepare('DELETE FROM salary_history WHERE id = ?').run(h.id);
     const fmt = (n) => P().fmtMoney(n, h.currency);
     audit(user, 'hr.pay_fix', u.id, `removed ${fmt(h.base)} from ${h.effective_from}`);
-    return afterHist(user, u, 'A wrong salary entry was removed', [`${fmt(h.base)} from ${T.human(h.effective_from)} was removed`]);
+    return afterHist(user, u, 'A wrong salary entry was removed', [`${fmt(h.base)} from ${ctx.fmt().human(h.effective_from)} was removed`]);
   });
 
   // ---- adding people from their contracts ----
@@ -490,7 +521,7 @@ module.exports = (ctx) => {
     if (run) {
       const open = db.prepare('SELECT COUNT(*) n FROM pay_questions q JOIN payslips p ON p.id = q.payslip_id WHERE p.run_id = ? AND q.answer IS NULL').get(run.id).n;
       const payDay = ctx.payWindow ? ctx.payWindow(run.period).by : `${P().nextPeriod(run.period)}-10`;
-      items.push({ kind: 'payroll', title: `${P().periodName(run.period)} payroll`, sub: run.status === 'draft' ? 'In draft: check it and send it for approval' : run.status === 'review' ? (open ? `${open === 1 ? '1 question' : open + ' questions'} to answer, then it can be approved` : 'Waiting for approval') : `Approved: pay everyone by ${T.human(payDay)} and mark each one paid`, due: payDay, link: '#/payroll', urgent: T.daysBetween(today, payDay) <= 3 });
+      items.push({ kind: 'payroll', title: `${P().periodName(run.period)} payroll`, sub: run.status === 'draft' ? 'In draft: check it and send it for approval' : run.status === 'review' ? (open ? `${open === 1 ? '1 question' : open + ' questions'} to answer, then it can be approved` : 'Waiting for approval') : `Approved: pay everyone by ${ctx.fmt().human(payDay)} and mark each one paid`, due: payDay, link: '#/payroll', urgent: T.daysBetween(today, payDay) <= 3 });
     } else if (!lastPaid || lastPaid.period < prevMonth || today.slice(8) >= '20') {
       const period = today.slice(8) >= '20' ? today.slice(0, 7) : prevMonth;
       // a month before the company was on Staffwarden has nothing to pay from
@@ -508,7 +539,7 @@ module.exports = (ctx) => {
       const joinOpen = steps(u, 'join').filter((s) => !s.done && !['checkin', 'probation'].includes(s.key));
       const joined = P().localJoin(u, rec);
       if (joined && T.daysBetween(joined, today) <= 60 && joinOpen.length) items.push({ kind: 'joining', title: `${u.name} is still joining`, sub: `${joinOpen.length} step${joinOpen.length === 1 ? '' : 's'} left: ${joinOpen.slice(0, 2).map((s) => s.title.toLowerCase()).join(', ')}`, link: `#/hr/person?id=${u.id}&tab=joining`, user_id: u.id });
-      if (rec.leaving_on && rec.leaving_on >= today) { const left = steps(u, 'leave').filter((s) => !s.done).length; items.push({ kind: 'leaving', title: `${u.name} leaves on ${T.human(rec.leaving_on)}`, sub: `${left} leaving step${left === 1 ? '' : 's'} left`, due: rec.leaving_on, link: `#/hr/person?id=${u.id}&tab=leaving`, user_id: u.id }); }
+      if (rec.leaving_on && rec.leaving_on >= today) { const left = steps(u, 'leave').filter((s) => !s.done).length; items.push({ kind: 'leaving', title: `${u.name} leaves on ${ctx.fmt().human(rec.leaving_on)}`, sub: `${left} leaving step${left === 1 ? '' : 's'} left`, due: rec.leaving_on, link: `#/hr/person?id=${u.id}&tab=leaving`, user_id: u.id }); }
     }
     const lv = db.prepare("SELECT COUNT(*) n FROM leave_requests WHERE status = 'pending'").get().n;
     if (lv) items.push({ kind: 'timeoff', title: `${lv === 1 ? '1 time off request' : lv + ' time off requests'} waiting`, sub: 'You can decide them, or nudge the manager', link: '#/timeoff' });

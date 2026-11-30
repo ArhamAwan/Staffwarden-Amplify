@@ -30,10 +30,12 @@ const monthDays = (period) => { const [y, m] = period.split('-').map(Number); co
 const nextPeriod = (p) => { const [y, m] = p.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
 const periodName = (p) => new Date(p + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const dayList = (days) => days.length <= 4 ? days.map((d) => T.human(d).replace(/^\w+, /, '')).join(', ') : `${T.human(days[0]).replace(/^\w+, /, '')} to ${T.human(days[days.length - 1]).replace(/^\w+, /, '')}`;
-const { fmtMoney, roundFor } = require('../lib/money');
+const M = require('../lib/money'), { roundFor } = M;
 
 function createPayroll(ctx) {
+  // "Oct 7, Oct 8" or "7 Oct, 8 Oct", as the company writes dates
+  const dayList = (days) => { const f = ctx.fmt(); return days.length <= 4 ? days.map(f.dayMD).join(', ') : `${f.dayMD(days[0])} to ${f.dayMD(days[days.length - 1])}`; };
+  const fmtMoney = (n, cur) => M.fmtMoney(n, cur, ctx.fmt ? ctx.fmt() : null);
   const { db, cfg } = ctx;
   const calc = () => ctx.calc;
   const rules = () => merge(ctx.defaults.payroll, cfg.payroll || {});
@@ -94,7 +96,7 @@ function createPayroll(ctx) {
     if (employedAll.length < days.length) {
       const part = R.day_basis === 'working' ? employedWork.length : Math.min(basisDays, employedAll.length);
       base = rd(dayRate * part);
-      const why = joined && joined > from ? `Joined ${T.human(joined).replace(/^\w+, /, '')}` : `Last day ${T.human(leaving).replace(/^\w+, /, '')}`;
+      const why = joined && joined > from ? `Joined ${ctx.fmt().dayMD(joined)}` : `Last day ${ctx.fmt().dayMD(leaving)}`;
       baseNote = R.day_basis === 'working' ? `${why}: ${part} of ${workdays.length} working days` : `${why}: ${part} of ${basisDays} days`;
     }
     add({ key: 'base', label: 'Base salary', amount: base, source: baseNote, kind: 'base' });
@@ -161,7 +163,7 @@ function createPayroll(ctx) {
     }
     // approved expenses
     for (const e of run ? db.prepare("SELECT * FROM expenses WHERE user_id = ? AND currency = ? AND status IN ('approved','paid') AND (run_id = ? OR run_id IS NULL) ORDER BY spent_on").all(u.id, cur, run.id) : []) {
-      add({ key: `exp:${e.id}`, label: `Expense: ${e.note.slice(0, 60)}`, amount: e.amount, source: `${e.category[0].toUpperCase() + e.category.slice(1)}, ${T.human(e.spent_on).replace(/^\w+, /, '')}. Paid back, not taxed`, kind: 'expense', taxable: false, expense: e.id });
+      add({ key: `exp:${e.id}`, label: `Expense: ${e.note.slice(0, 60)}`, amount: e.amount, source: `${e.category[0].toUpperCase() + e.category.slice(1)}, ${ctx.fmt().dayMD(e.spent_on)}. Paid back, not taxed`, kind: 'expense', taxable: false, expense: e.id });
     }
     // advances being paid back
     for (const a of db.prepare("SELECT * FROM advances WHERE user_id = ? AND status = 'approved' ORDER BY id").all(u.id)) {

@@ -111,7 +111,7 @@ module.exports = (ctx) => {
   // tell someone their sent day changed
   function tellChange(uid, p, day, user, text, t) {
     if (!sentOf(p.id, day) || day < companyDay()) return;
-    const when = day === companyDay() ? 'your day' : `your day on ${T.human(day)}`;
+    const when = day === companyDay() ? 'your day' : `your day on ${ctx.fmt().human(day)}`;
     N().notify(uid, { kind: 'task_plan', title: `${user.name} ${text.replace('{day}', when)}`, body: t ? `${keyOf(p, t) || ''} ${t.title}`.trim() : null, link: '#/tasks?view=day', actor: user });
     emit('tasks', uid);
   }
@@ -158,7 +158,7 @@ module.exports = (ctx) => {
       db.prepare('INSERT OR IGNORE INTO task_assignees (task_id, user_id, added_by, added_at) VALUES (?,?,?,?)').run(t.id, uid, user.id, now);
       db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(now, t.id);
       db.prepare('INSERT INTO task_events (task_id, at, user_id, kind, detail) VALUES (?,?,?,?,?)').run(t.id, now, user.id, 'assigned', `Added ${u.name}`);
-      if (!sentOf(p.id, day) && day !== companyDay()) N().notify(uid, { kind: 'task_assigned', title: `${user.name} added you to ${keyOf(p, t) || ''} ${t.title}`.replace(/\s+/g, ' '), body: t.due_day ? `Due ${T.human(t.due_day)}` : null, link: `#/tasks?task=${t.id}`, actor: user });
+      if (!sentOf(p.id, day) && day !== companyDay()) N().notify(uid, { kind: 'task_assigned', title: `${user.name} added you to ${keyOf(p, t) || ''} ${t.title}`.replace(/\s+/g, ' '), body: t.due_day ? `Due ${ctx.fmt().human(t.due_day)}` : null, link: `#/tasks?task=${t.id}`, actor: user });
     } else if (!shared && t.assignee_id !== uid) {
       const old = t.assignee_id;
       db.prepare('UPDATE tasks SET assignee_id = ?, updated_at = ? WHERE id = ?').run(uid, now, t.id);
@@ -171,7 +171,7 @@ module.exports = (ctx) => {
       }
       // the person hears it with their day; once the day is sent, straight away
       if (!sentOf(p.id, day)) {
-        if (day !== companyDay()) N().notify(uid, { kind: 'task_assigned', title: `${user.name} assigned you ${keyOf(p, t) || ''} ${t.title}`.replace(/\s+/g, ' '), body: t.due_day ? `Due ${T.human(t.due_day)}` : null, link: `#/tasks?task=${t.id}`, actor: user });
+        if (day !== companyDay()) N().notify(uid, { kind: 'task_assigned', title: `${user.name} assigned you ${keyOf(p, t) || ''} ${t.title}`.replace(/\s+/g, ' '), body: t.due_day ? `Due ${ctx.fmt().human(t.due_day)}` : null, link: `#/tasks?task=${t.id}`, actor: user });
       }
     }
     if (before && before.user_id !== uid) tellChange(before.user_id, p, day, user, 'moved a task off {day}', t);
@@ -221,7 +221,7 @@ module.exports = (ctx) => {
     db.prepare('INSERT INTO plan_sends (project_id, day, sent_at, sent_by) VALUES (?,?,?,?) ON CONFLICT(project_id, day) DO UPDATE SET sent_at = excluded.sent_at, sent_by = excluded.sent_by').run(p.id, day, nowIso(), user.id);
     const by = new Map();
     for (const r of rows) { if (!by.has(r.user_id)) by.set(r.user_id, []); by.get(r.user_id).push(r); }
-    const when = day === companyDay() ? 'your day' : `your day on ${T.human(day)}`;
+    const when = day === companyDay() ? 'your day' : `your day on ${ctx.fmt().human(day)}`;
     for (const [uid, list] of by) {
       const total = list.reduce((n, t) => n + (t.estimate_min || 0), 0);
       N().notify(uid, {

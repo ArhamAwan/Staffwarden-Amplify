@@ -288,6 +288,7 @@ function build() {
     onEvent: (e) => {
       if (e.type === 'screenshot') notify('Staffwarden', 'Screenshot captured');
       if (e.type === 'started' && e.offline) notify('Timer started offline', 'There is no internet right now. Your time is saved on this computer and sent to Staffwarden as soon as you are back online.', false);
+      if (e.type === 'switch-refused') notify('Task not changed', `Staffwarden kept your timer on the earlier task: ${String(e.message).replace(/\.?$/, '.')}`, false);
       if (e.type === 'start-refused') notify('Timer stopped', `Staffwarden did not accept the timer you started while offline: ${String(e.message).replace(/\.?$/, ".")} That time was not counted.`, false);
       if (e.type === 'idle-start') notify('You seem to be away', `No keyboard or mouse for ${mins(e.idleSecs)} min. Your timer is still running and this time is marked idle. No screenshots are taken until you're back.`, false);
       if (e.type === 'away-stopped') notify('Timer stopped', `Your computer went to sleep at ${ampmAt(e.atMs)}${e.why === 'long' ? ' and stayed asleep for hours' : e.why === 'off-shift' ? ', outside your shift' : ''}, so the timer was stopped then. Start it again when you're working.`, false);
@@ -856,6 +857,12 @@ handle('start', async (projectId, taskId) => {
   return { ok: true };
 });
 
+// Another task while the timer runs: no stop, no reloading settings, the timer keeps going.
+handle('switch-task', async (projectId, taskId) => {
+  const ok = await tracker.switchTask(projectId || null, taskId || null);
+  push();
+  return ok ? { ok: true } : { error: 'The timer isn’t running. Start it on this task instead.' };
+});
 handle('pause', async (reason) => { await tracker.pause({ reason: reason || 'break' }); push(); return { ok: true }; });
 handle('resume', async () => { await tracker.resume(); push(); return { ok: true }; });
 // The renderer asks "are you sure?" before calling this.

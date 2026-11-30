@@ -461,7 +461,7 @@ module.exports = (ctx) => {
 ${flagged.length ? flagged.map((p) => `<div style="margin:0 0 8px;padding:10px 12px;border-left:3px solid ${C[p.level]};background:${p.level === 'red' ? '#fdecec' : '#fef4e6'}"><b>${escH(p.name)}</b><br>${p.flags.filter((f) => f.level !== 'blue').map((f) => `<span style="color:${C[f.level]};font-size:13px">${escH(f.label)}</span>`).join('<br>')}</div>`).join('') : '<p style="color:#15803d;margin:0">Everyone kept to their hours.</p>'}
 <p style="font-size:13px;color:#6b7280;margin:18px 0 0">The full report, person by person, is attached as a PDF.${link ? ` <a href="${escH(link)}" style="color:#5b47d6">Open it in Staffwarden</a>.` : ''}</p>
 </td></tr></table></body></html>`;
-    const subject = `Shift report, ${T.human(r.day)}: ${flagged.length ? `${flagged.length} ${flagged.length === 1 ? 'person needs' : 'people need'} attention` : 'nothing unusual'}`;
+    const subject = `Shift report, ${ctx.fmt().human(r.day)}: ${flagged.length ? `${flagged.length} ${flagged.length === 1 ? 'person needs' : 'people need'} attention` : 'nothing unusual'}`;
     return { subject, text, html };
   }
   async function mailReport(day, { test = false, cfg: c = mailCfg() } = {}) {
@@ -507,7 +507,7 @@ ${flagged.length ? flagged.map((p) => `<div style="margin:0 0 8px;padding:10px 1
         const secs = worked.reduce((s, u) => s + calc().computeDay(u, day).worked_secs, 0);
         if (b.role === 'owner' && !mailTried) { mailTried = true; mailReport(day).catch(() => {}); }
         n += ctx.notify.notify(b.id, {
-          kind: 'shift_report', title: `Shift report for ${T.human(day)} is ready`,
+          kind: 'shift_report', title: `Shift report for ${ctx.fmt().human(day)} is ready`,
           body: `${worked.length} ${worked.length === 1 ? 'person' : 'people'} worked ${dur(secs)} in all. Open it to read or download the PDF.`,
           link: `#/shift-report?day=${day}`, dedupe: `shiftrep:${day}`, tag: `shiftrep${day}`,
         });

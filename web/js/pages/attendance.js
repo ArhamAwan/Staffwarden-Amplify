@@ -1,4 +1,4 @@
-import { html, raw, icon, initials, avColor, dur, pctText, dayNum, dow, addDays, monthKey, monthStart, monthEnd, addMonths, monthLabel, todayIn, tod, hhmmText, plural, LEAVE_KIND, eachDay, dayLong } from '../util.js';
+import { html, raw, icon, initials, avColor, dur, pctText, dayNum, dow, addDays, monthKey, monthStart, monthEnd, addMonths, monthLabel, todayIn, tod, hhmmText, plural, LEAVE_KIND, eachDay, dayLong, weekDays } from '../util.js';
 import { get, post, qs } from '../api.js';
 import { S, actions, openModal, toast, errMsg, ring, kpis, person, empty, qAttr, dateNav, toneFor, tag, meter, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { isMgr, loadPeople, select, teamSelect, dayNav, companyToday, myToday, withZone } from '../parts.js';
@@ -138,7 +138,7 @@ function dayBento(rows, { came, absent, waiting, planned, rate }, isToday) {
 
 // the month so far, for everyone: a calendar of who came in, and the totals beside it
 function monthGlance(mg, day) {
-  const m = monthKey(day), days = eachDay(monthStart(m), monthEnd(m)), lead = (dow(days[0]) + 6) % 7, trail = (7 - ((lead + days.length) % 7)) % 7;
+  const m = monthKey(day), days = eachDay(monthStart(m), monthEnd(m)), lead = weekDays().indexOf(dow(days[0])), trail = (7 - ((lead + days.length) % 7)) % 7;
   const per = (d) => { let came = 0, due = 0; for (const r of mg.rows) { const c = r.cells[d]; if (!c) continue; if (['present', 'late'].includes(c.status)) { came++; due++; } else if (['absent', 'not_started'].includes(c.status)) due++; } return due ? Math.round((100 * came) / due) : null; };
   const sum = (k) => mg.rows.reduce((n, r) => n + (r.totals[k] || 0), 0);
   const present = sum('days_present'), late = sum('days_late'), absent = sum('days_absent'), leave = sum('days_leave');
@@ -147,7 +147,7 @@ function monthGlance(mg, day) {
   const leaveBy = mg.rows.filter((r) => r.totals.days_leave);
   return html`<div class="cols at-month">
     <section class="panel"><header><h2>${monthLabel(m)} at a glance</h2><span class="muted small">Share of people who were in</span></header><div class="body">
-      <div class="at-cal" role="grid" aria-label="${monthLabel(m)}">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => html`<span class="h">${w}</span>`)}
+      <div class="at-cal" role="grid" aria-label="${monthLabel(m)}">${weekDays().map((i) => 'SMTWTFS'[i]).map((w) => html`<span class="h">${w}</span>`)}
         ${Array.from({ length: lead }, () => html`<span class="d blank"></span>`)}
         ${days.map((d) => { const v = d <= day ? per(d) : null; return html`<a class="d${d === day ? ' on' : ''}${v == null ? ' quiet' : v >= 90 ? ' good' : v >= 70 ? ' warn' : ' bad'}" href="#/attendance?day=${d}" aria-label="${dayLong(d)}${v != null ? `, ${v}% in` : ''}"><b>${dayNum(d)}</b>${v != null ? html`<small>${v}%</small>` : ''}</a>`; })}
         ${Array.from({ length: trail }, () => html`<span class="d blank"></span>`)}</div></div></section>
@@ -205,14 +205,14 @@ function monthCalendar({ g, month, today }) {
   const r = g.rows[0];
   if (!r) return html`${monthKpis(g)}<section class="panel">${empty('Nobody to show', 'Pick another person.')}</section>`;
   const days = eachDay(monthStart(month), monthEnd(month));
-  const lead = (dow(days[0]) + 6) % 7; // Monday first
+  const lead = weekDays().indexOf(dow(days[0])); // the company's first day of the week first
   const trail = (7 - ((lead + days.length) % 7)) % 7;
   const href = (day) => `#/timeline?user=${isMgr() ? r.user_id : 'me'}&day=${day}`;
   return html`${monthKpis(g)}
     <section class="panel flush">
       ${isMgr() ? html`<header><h2>${person(r, shiftOf(r.user_id))}</h2><a class="btn sm" href="#/attendance?view=month&month=${month}">Back to everyone</a></header>` : ''}
       <div class="cal" role="grid" aria-label="${monthLabel(month)}">
-        ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => html`<div class="h" role="columnheader">${w}</div>`)}
+        ${weekDays().map((i) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]).map((w) => html`<div class="h" role="columnheader">${w}</div>`)}
         ${Array.from({ length: lead }, (_, i) => html`<div class="d blank" data-k="l${i}"></div>`)}
         ${days.map((day) => {
           const c = r.cells[day] || { status: 'off' };

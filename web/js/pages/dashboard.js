@@ -63,7 +63,7 @@ const segAt = (segs, x) => { for (const [s, e, t] of segs) if (x >= s && x < e) 
 
 // what stays between refreshes: the moment picked on the chart, the filter, the open person, hidden cards
 // the list opens on who's working; a filter someone picks stays until they change it
-const ui = { key: '', at: null, filter: 'working', picked: false, sel: null, hidden: new Set(), evMode: null, evKind: null, evWin: null, evAll: false, evN: 10, evFind: '', evTeams: new Set() };
+const ui = { key: '', at: null, filter: 'working', picked: false, sel: null, hidden: new Set(), needOpen: null, needN: 8, evMode: null, evKind: null, evWin: null, evAll: false, evN: 10, evFind: '', evTeams: new Set() };
 let here = null;   // { root, data, q } of the manager page on screen, so a click can redraw it at once
 function redraw(focus) {
   if (!here || !here.root.isConnected) return;
@@ -277,15 +277,40 @@ function needsOf(M, d) {
   const attn = (Array.isArray(d.attention) ? d.attention : []).filter((a) => !seen.has(a.id));
   // the same reason for three or more people is one card
   const byLabel = new Map();
-  for (const a of attn) { const l = a.label.split(':')[0]; byLabel.set(l, [...(byLabel.get(l) || []), a]); }
+  // the reason without its numbers: "Late by 45m" and "Late by 5h 36m" are both "Late"
+  const reasonOf = (label) => label.split(':')[0].replace(/\s*(by\s+)?\d+h(\s*\d+m)?|\s*(by\s+)?\d+m\b/g, '').replace(/\s+/g, ' ').trim();
+  for (const a of attn) { const l = reasonOf(a.label); byLabel.set(l, [...(byLabel.get(l) || []), a]); }
   for (const [l, list] of byLabel) {
-    if (list.length >= 3) out.push({ key: `atg${l}`, tone: list.some((a) => a.level === 'red') ? 'bad' : 'brk', kind: 'Worth a look', when: '', who: plural(list.length, 'person', 'people'), text: `${l.toLowerCase()}: ${list.slice(0, 4).map((a) => first(a.name)).join(', ')}${list.length > 4 ? ` and ${list.length - 4} more` : ''}.`, href: `#/attendance`, go: 'See attendance' });
-    else for (const a of list) out.push({ key: `at${a.id}`, tone: a.level === 'red' ? 'bad' : 'brk', kind: 'Worth a look', when: '', who: a.name, text: a.label + (a.more ? ` and ${a.more} more` : ''), href: `#/timeline?user=${a.id}&day=${d.day}`, go: 'Open their day', id: a.id });
+    if (list.length >= 3) out.push({ key: `atg${l}`, tone: list.some((a) => a.level === 'red') ? 'bad' : 'brk', kind: l, people: list, when: '', who: plural(list.length, 'person', 'people'), text: `${l.toLowerCase()}: ${list.slice(0, 4).map((a) => first(a.name)).join(', ')}${list.length > 4 ? ` and ${list.length - 4} more` : ''}.`, href: `#/attendance`, go: 'See attendance' });
+    else for (const a of list) out.push({ key: `at${a.id}`, group: l, tone: a.level === 'red' ? 'bad' : 'brk', kind: 'Worth a look', when: '', who: a.name, text: a.label + (a.more ? ` and ${a.more} more` : ''), href: `#/timeline?user=${a.id}&day=${d.day}`, go: 'Open their day', id: a.id });
   }
   if (k.pending_timeoff) out.push({ key: 'timeoff', tone: 'info', kind: 'Time off', when: '', who: plural(k.pending_timeoff, 'request'), text: 'waiting for your decision.', href: '#/timeoff', go: 'Review' });
   if (k.pending_requests) out.push({ key: 'requests', tone: 'info', kind: 'Missing time', when: '', who: plural(k.pending_requests, 'request'), text: 'to add time waiting for your decision.', href: '#/requests', go: 'Review' });
   return out.filter((n) => !ui.hidden.has(`${d.day}:${n.key}`));
 }
+// Past six things, one line per reason: how many, whose faces, the first names with how long, and the people
+// inside when the line is opened (8 at a time). Ten people late is one line, not ten cards.
+function needGroups(needs, day) {
+  // a reason already folded into one card (three or more people) opens to its people here
+  needs = needs.flatMap((n) => (n.people ? n.people.map((a) => ({ key: `at${a.id}`, id: a.id, group: n.kind, tone: a.level === 'red' ? 'bad' : 'brk', kind: 'Worth a look', when: '', who: a.name, text: a.label, href: `#/timeline?user=${a.id}&day=${day}`, go: 'Open their day' })) : [n]));
+  const groups = new Map();
+  for (const n of needs) { const k = n.id ? (n.group || n.kind) : `one:${n.key}`; groups.set(k, [...(groups.get(k) || []), n]); }
+  const ord = ['No signal', 'Hasn’t started', 'Idle', 'Long break', 'Worth a look'];
+  const keys = [...groups.keys()].sort((a, b) => (ord.indexOf(a) + 1 || 99) - (ord.indexOf(b) + 1 || 99));
+  const face = (n) => html`<span class="avatar xs" style="background:${avColor(n.id)}">${initials(n.who)}</span>`;
+  return html`<div class="sh-ng">${keys.map((k) => {
+    const list = groups.get(k), n0 = list[0];
+    if (!n0.id) return html`<div class="sh-ngr one t-${n0.tone}"><span class="sh-ngk"><i></i>${n0.kind}<b>${n0.who}</b></span>${n0.href ? html`<a class="btn sm" href="${n0.href}">${n0.go}</a>` : ''}<span class="sh-ngt wrap">${n0.people ? n0.text.replace(/^[^:]*:\s*/, '') : n0.text}</span></div>`;
+    const open = ui.needOpen === k;
+    const num = (n) => n.when ? n.when.replace(/^due /, '') : ((n.text || '').match(/\d+h(\s*\d+m)?|\d+m\b/) || [''])[0];
+    const names = list.slice(0, 3).map((n) => `${first(n.who)}${num(n) ? ` ${num(n)}` : ''}`).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
+    return html`<div class="sh-ngg${open ? ' open' : ''}" data-k="ng${k}">
+      <button type="button" class="sh-ngr t-${n0.tone}" data-act="sh-needopen" data-k="${k}" aria-expanded="${open ? 'true' : 'false'}"><span class="sh-ngk"><i></i>${k}<b>${plural(list.length, 'person', 'people')}</b></span><span class="sh-ngt">${names}</span><span class="stack">${list.slice(0, 3).map(face)}</span><span class="sh-ngc">${icon('right')}</span></button>
+      ${open ? html`<div class="sh-nlist">${list.slice(0, ui.needN).map((x) => needCard(x, day))}</div>${list.length > ui.needN ? html`<button type="button" class="btn sm sh-ngmore" data-act="sh-needmore">Show ${Math.min(12, list.length - ui.needN)} more</button>` : ''}` : ''}</div>`;
+  })}</div>`;
+}
+actions['sh-needopen'] = (el) => { ui.needOpen = ui.needOpen === el.dataset.k ? null : el.dataset.k; ui.needN = 8; redraw(); };
+actions['sh-needmore'] = () => { ui.needN += 12; redraw(); };
 const needCard = (n, day) => html`<article class="sh-need t-${n.tone}" data-k="n${n.key}">
   <header><span><i></i>${n.kind}</span>${n.when ? html`<small>${n.when}</small>` : ''}<button type="button" class="sh-hide" data-act="sh-hide" data-k="${day}:${n.key}" aria-label="Hide this" title="Hide this">${icon('x')}</button></header>
   <p><b>${n.who}</b> ${n.text}</p>
@@ -416,7 +441,7 @@ export const teamPage = {
       if (r.st === 'absent') return 'Absent';
       return m.first_start ? `Started ${tod(m.first_start, m.tz_offset_min ?? 0)}${m.late_by_min > 0 ? `, ${dur(m.late_by_min * 60)} late` : ''}` : LABEL[r.st];
     };
-    const needs = needsOf(M, d);
+    const needs = needsOf(M, d); const needN = needs.reduce((a, n) => a + (n.people ? n.people.length : 1), 0);   // people, not cards
     const week = d.trend || [], wmax = Math.max(1, ...week.map((t) => t.worked_secs));
     const title = isToday ? (M.lo >= 14 * 60 - (S.settings.day_start_min || 0) && M.hi > 1440 - (S.settings.day_start_min || 0) ? 'Tonight’s shift' : 'Today’s shift') : `The shift on ${dayShort(d.day)}`;
     const SEC = {
@@ -450,8 +475,8 @@ export const teamPage = {
             ${shown.length > cap ? html`<p class="sh-more"><span class="muted small">Showing ${cap} of ${shown.length}</span><button class="btn sm" type="button" data-act="q" ${raw(qAttr('n', String(cap + LIST_PAGE)))}>Show more</button></p>` : ''}`}
             ${rest.length ? html`<p class="sh-rest"><span>${isToday ? 'Not working today' : 'Not working that day'}:</span>${rest.map((r) => html`<button type="button" class="sh-tag" data-act="sh-person" data-id="${r.p.m.user_id}">${r.p.m.name}<small>${LABEL[r.p.g].toLowerCase()}</small></button>`)}</p>` : ''}
           </section>`,
-      needs: html`<section class="panel sh-needs" data-k="needs" aria-labelledby="sh-nh"><header><h2 id="sh-nh">${needs.length ? (needs.length === 1 ? '1 thing needs you' : `${needs.length} things need you`) : 'Needs you'}</h2>${needs.length > 1 ? html`<small>Oldest first</small>` : ''}</header>
-            ${needs.length ? html`<div class="sh-nlist">${needs.map((x) => needCard(x, d.day))}</div>` : html`<p class="sh-calm">${icon('check')}Nothing needs you ${isToday ? 'right now' : 'for that day'}.</p>`}</section>`,
+      needs: html`<section class="panel sh-needs" data-k="needs" aria-labelledby="sh-nh"><header><h2 id="sh-nh">${needN ? (needN === 1 ? '1 thing needs you' : `${needN} things need you`) : 'Needs you'}</h2>${needN > 6 ? html`<small>Grouped by reason</small>` : needs.length > 1 ? html`<small>Oldest first</small>` : ''}</header>
+            ${needs.length ? (needN > 6 ? needGroups(needs, d.day) : html`<div class="sh-nlist">${needs.map((x) => needCard(x, d.day))}</div>`) : html`<p class="sh-calm">${icon('check')}Nothing needs you ${isToday ? 'right now' : 'for that day'}.</p>`}</section>`,
       shots: html`<section class="panel sh-shots" data-k="shots" aria-labelledby="sh-sh"><header><h2 id="sh-sh">Latest screenshots</h2><a href="#/screenshots${isToday ? '' : `?day=${d.day}`}">See all ${k.shots}</a></header>
             ${(d.recent_shots || []).length ? html`<div class="sh-sgrid">${d.recent_shots.map((s) => html`<a href="#/screenshots?user=${s.user_id}${isToday ? '' : `&day=${d.day}`}" title="${s.user_name}, ${relTime(s.taken_at)}">${s.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}</span>` : html`<img data-shot="${s.id}" alt="Screenshot by ${s.user_name}" decoding="async">`}<span>${first(s.user_name)} · ${relTime(s.taken_at)}</span></a>`)}</div>`
               : html`<p class="sh-calm muted">${S.settings.shots_per_10 === 0 ? 'Screenshots are off.' : 'They show here once someone is working.'}</p>`}</section>`,

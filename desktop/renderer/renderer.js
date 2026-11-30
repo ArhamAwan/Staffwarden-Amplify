@@ -447,11 +447,13 @@ function buildMyTasks(st) {
 async function choose(row) {
   const st = lastStatus || {};
   if (st.running && String(st.taskId || '') !== (row ? row.id : '')) {
-    // switching while the timer runs: this session ends and a new one starts on the new task
+    // switching while the timer runs: one step on the same running timer (no stop, no Start button between)
     closeOverlay();
-    const a = await API.stop(); if (a && a.error) { toast(a.error); return; }
-    const b = await API.start(row && row.pid ? Number(row.pid) : null, row ? Number(row.id) : null);
-    if (b && b.error) { if (b.code) startFailed(b, null); else toast(b.error); } else toast(row ? `Now working on ${row.title}.` : 'Now working without a task.');
+    selectedTask = row ? row.id : ''; selectedProject = row ? row.pid : '';
+    lastStatus = { ...st, taskId: row ? Number(row.id) : null, projectId: row && row.pid ? Number(row.pid) : null };
+    bodyKey = null; update(lastStatus);                   // the new task shows at once
+    const b = await API.switchTask(row && row.pid ? Number(row.pid) : null, row ? Number(row.id) : null);
+    if (b && b.error) toast(b.error); else toast(row ? `Now working on ${row.title}.` : 'Now working without a task.');
     loadTasks().then(() => { bodyKey = null; if (lastStatus) update(lastStatus); });
     return;
   }

@@ -2,7 +2,7 @@ import { warmNewTask } from './pages/newtask.js';
 import { get, post, getToken, setToken, setUnauthorizedHandler, setNewBuildHandler, startLive, clearImages, setViewAs } from './api.js';
 import { registerSW } from './push.js';
 import { requireNotifications, resetGate } from './notifygate.js';
-import { html, esc, icon, ago, initials, avColor, HELM, owl, setHomeCurrency } from './util.js';
+import { html, esc, icon, ago, initials, avColor, HELM, owl, setHomeCurrency, setFormats, timeOf } from './util.js';
 import { S, actions, toast, errMsg, tickClocks, hydrateImages, openViewer, dial, timeProblem } from './ui.js';
 import { morph } from './morph.js';
 import { enter, snapshot, pulseChanges, leave } from './motion.js';
@@ -516,7 +516,7 @@ function paintClock() {
   if (!on) return;
   const secs = c.worked_secs + (c.state === 'break' ? 0 : Math.round((Date.now() - c.at) / 1000));
   const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
-  const start = c.first_start ? new Date(c.first_start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '') : '';
+  const start = c.first_start ? timeOf(c.first_start).replace(':00', '') : '';
   el.className = 'rail-clock' + (c.state === 'break' ? ' brk' : '');
   el.querySelector('.rc-t').innerHTML = c.state === 'break' ? `<b>On a break</b>${start ? `<small>since ${esc(start)}</small>` : ''}` : `<b>On the clock</b>${start ? `<small>since ${esc(start)}</small>` : ''}`;
   el.querySelector('.rc-v').textContent = `${h}h ${String(m).padStart(2, '0')}m`;
@@ -595,7 +595,7 @@ async function onEvent(ev) {
   // god mode: my own timer started or paused (from the desktop app): the countdown or the pause card
   if ((ev.type === 'timer' || ev.type === 'pause') && S.me && ev.user_id === S.me.id && S.me.fun_mode) godTimer();
   if (ev.type === 'tasks' && S.me.fun_mode) funWatch();
-  if (ev.type === 'settings') { try { S.settings = await get('/api/settings'); setHomeCurrency(S.settings.pay_currency); S.me = await get('/api/me'); } catch { /* keep old */ } }
+  if (ev.type === 'settings') { try { S.settings = await get('/api/settings'); setHomeCurrency(S.settings.pay_currency); setFormats(S.settings); S.me = await get('/api/me'); } catch { /* keep old */ } }
   if (ev.type === 'users') invalidatePeople();
   if (ev.type === 'users' && ev.user_id === S.me.id) { try { S.me = await get('/api/me'); } catch { /* keep old */ } }
   if (['me', 'settings', 'users', 'fun', 'leaderboard'].includes(ev.type)) syncTheme();
@@ -662,7 +662,7 @@ async function boot() {
     S.me = await get('/api/me');
     if (S.me.must_change_pw) return showLogin('', '', { choose: { user: S.me } });
     S.settings = await get('/api/settings');
-    setHomeCurrency(S.settings.pay_currency);
+    setHomeCurrency(S.settings.pay_currency); setFormats(S.settings);
     godTimer();   // god mode: where the timer is now, so its next start or pause plays a moment
   } catch (e) {
     if (e.status === 401) return showLogin();

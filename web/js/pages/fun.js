@@ -1,6 +1,6 @@
 // God mode on someone's dashboard (only ever a look: the same numbers, no new permissions), the
 // owner's switch for it, and the owner's "Needs a nudge" board for idle or barely active timers.
-import { html, raw, esc, initials, avColor, plural, callName } from '../util.js';
+import { html, raw, esc, initials, avColor, plural, callName, timeOf } from '../util.js';
 import { get, post, put } from '../api.js';
 import { S, actions, toast, errMsg, openModal } from '../ui.js';
 import { openTask } from './tasks.js';
@@ -88,7 +88,7 @@ actions['fun-edit'] = async (el) => {
 };
 
 // ---------- the owner's "Needs a nudge" board ----------
-const t12 = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const t12 = (iso) => timeOf(iso);
 const SAID = { break: 'On a break', meeting: 'In a meeting', reading: 'Reading or thinking', back: 'Back to work' };
 // the owner's rules for nudging idle people, on its own (the dashboard folds it under one line)
 function rulesPanel(b) {

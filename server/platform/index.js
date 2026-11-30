@@ -292,6 +292,8 @@ function createPlatform(opts) {
     ctx.saveSetting('orgName', name);
     if (tz && T.validZone(tz)) ctx.saveSetting('tzName', tz); else if (T.validZone(c.tz)) ctx.saveSetting('tzName', c.tz);
     ctx.saveSetting('payCurrency', require('../lib/money').validCurrency(c.currency) ? c.currency : 'USD');
+    // the country's way of writing dates, times and numbers, and where its weeks start
+    { const f = require('../lib/formats').forCountry(c.code); ctx.saveSetting('country', c.code); ctx.saveSetting('dateFormat', f.date); ctx.saveSetting('timeFormat', f.time); ctx.saveSetting('numberFormat', f.num); ctx.saveSetting('weekStart', f.week); }
     if (c.code !== 'PK') ctx.saveSetting('payroll', { ...(ctx.cfg.payroll || {}), tax: { ...(ctx.defaults.payroll.tax), on: false }, eobi: { ...(ctx.defaults.payroll.eobi), on: false } });
     const ownerId = Number(app.db.prepare('INSERT INTO users (email, name, role, pw_salt, pw_hash, tracks_time, created_at, joined_at) VALUES (?,?,?,?,?,0,?,?)')
       .run(owner.email, owner.name, 'owner', owner.salt, owner.hash, iso(t), iso(t)).lastInsertRowid);
@@ -1203,7 +1205,7 @@ function createPlatform(opts) {
     res.end(open ? `User-agent: *\nAllow: /\nDisallow: /setup\nSitemap: ${apexUrl}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
   }
   function sitemap(res) {
-    const pages = ['/', '/signup', '/terms', '/privacy'];
+    const pages = ['/', '/download', '/signup', '/terms', '/privacy'];
     res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', ...SEC });
     res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `  <url><loc>${apexUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n')}\n</urlset>\n`);
   }
@@ -1237,7 +1239,7 @@ function createPlatform(opts) {
     }
   }
 
-  const APEX_PAGES = { '/': 'welcome.html', '/welcome': 'welcome.html', '/terms': 'terms.html', '/privacy': 'privacy.html', '/signup': 'start.html', '/signin': 'start.html', '/forgot': 'start.html', '/setup': 'start.html' };
+  const APEX_PAGES = { '/': 'welcome.html', '/welcome': 'welcome.html', '/download': 'download.html', '/terms': 'terms.html', '/privacy': 'privacy.html', '/signup': 'start.html', '/signin': 'start.html', '/forgot': 'start.html', '/setup': 'start.html' };
   const CONSOLE_PAGES = { '/': 'console.html' };
   const deflt = () => (defaultSlug ? tenantApp(defaultSlug) : null);
 
