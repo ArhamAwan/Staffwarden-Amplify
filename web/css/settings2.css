@@ -244,3 +244,9 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
   .sx.sx-folded .sx-nav:is(:hover, :has(:focus-visible)) .sx-nvh { margin: 2px 2px 12px 10px; }
   .sx.sx-folded { gap: 26px; }
 }
+
+/* folded, the strip lines up with the app's own sidebar: same top, same height, same corners */
+@media (min-width: 1081px) {
+  .sx.sx-folded .sx-navw { margin-top: calc(-1 * var(--sx-lift, 0px)); }
+  .sx.sx-folded .sx-nav { height: var(--sx-avail, calc(100vh - 28px)); border-radius: 12px; }
+}

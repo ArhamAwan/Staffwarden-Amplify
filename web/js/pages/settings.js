@@ -132,6 +132,14 @@ actions['sx-rfind'] = () => { const i = document.querySelector('.sx-nav [data-sx
 let fitQueued = false;
 function fitNav() {
   const w = document.querySelector('.sx-navw'); if (!w) return;
+  // folded, it starts level with the app's sidebar (which sticks at its own top), not below the page's top row
+  const side = document.querySelector('body > * nav.rail, nav.rail'), view = document.getElementById('view');
+  let lift = 0;
+  if (side && view && window.innerWidth > 1080 && side.getBoundingClientRect().left < view.getBoundingClientRect().left) {
+    const sideTop = parseFloat(getComputedStyle(side).top) || 14;
+    lift = Math.max(0, Math.round(view.getBoundingClientRect().top + window.scrollY - sideTop));
+  }
+  w.style.setProperty('--sx-lift', `${lift}px`);
   const top = Math.max(14, w.getBoundingClientRect().top);
   w.style.setProperty('--sx-avail', `${Math.max(240, window.innerHeight - top - 14)}px`);
 }
