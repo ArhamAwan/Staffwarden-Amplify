@@ -235,3 +235,7 @@
 
 /* a month's grid: weekday names over the columns */
 .ap-wh { font-size: 11px; color: var(--muted); text-align: center; font-weight: 600; padding-bottom: 2px; }
+
+/* Settings: the rows under a switch follow the switch as it is on screen */
+form[data-submit="save-cal"]:has(#cal-on:not(:checked)) .cal-what { display: none; }
+form[data-submit="save-ts"]:has(input[name="ts_approval"][value="off"]:checked) .ts-more { display: none; }

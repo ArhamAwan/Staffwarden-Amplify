@@ -194,7 +194,7 @@ export function tsBlock(s, row) {
   return html`<section class="panel sset" id="set-timesheets" data-k="set-timesheets"><header><div><h2>Timesheet approval</h2><p>Someone checks each person’s hours once a period. After that the hours are locked, so payroll and invoices use time nobody can change later.</p></div></header><div class="body">
     <form data-submit="save-ts" novalidate>
       ${row('Approve hours', 'Off keeps things as they are.', seg('ts_approval', mode, [['off', 'Off'], ['week', 'Weekly'], ['two', 'Every 2 weeks'], ['month', 'Monthly']]), { wide: true })}
-      <div class="ts-more" ${mode === 'off' ? raw('hidden') : ''}>
+      <div class="ts-more">
         ${row('Who approves', 'Never your own hours.', html`<select name="ts_approver" id="s-tsa"><option value="manager" ${s.ts_approver !== 'owner_hr' ? raw('selected') : ''}>The person’s team manager, or the owner</option><option value="owner_hr" ${s.ts_approver === 'owner_hr' ? raw('selected') : ''}>Only the owner and HR</option></select>`, { id: 's-tsa' })}
         ${row('People send their own first', 'They look over their hours and ask for anything missing. Off: approvers can approve any ended period straight away.', html`<label class="switch"><input type="checkbox" id="s-tss" name="ts_submit" ${s.ts_submit !== false ? raw('checked') : ''}><span></span></label>`, { id: 's-tss', tog: true })}
         ${row('Reminders', 'To people who haven’t sent theirs, then to approvers with periods waiting. As a notification.', html`<select name="ts_remind" id="s-tsr">${[['mon10', 'Monday 10:00'], ['mon15', 'Monday 15:00'], ['tue10', 'Tuesday 10:00']].map(([v, t]) => html`<option value="${v}" ${(s.ts_remind || 'mon10') === v ? raw('selected') : ''}>${t}</option>`)}</select>`, { id: 's-tsr' })}
@@ -205,10 +205,7 @@ export function tsBlock(s, row) {
     </form></div></section>`;
 }
 // showing the other rows as soon as approval is turned on
-document.addEventListener('change', (e) => {
-  const f = e.target.closest && e.target.closest('form[data-submit="save-ts"]');
-  if (f && e.target.name === 'ts_approval') f.querySelector('.ts-more').hidden = e.target.value === 'off';
-});
+// the rows under "Approve hours" follow the choice on screen (css :has), so a live refresh can't flip them
 actions['save-ts'] = async (form) => {
   const fd = new FormData(form);
   const body = { ts_approval: fd.get('ts_approval') || 'off' };
@@ -219,6 +216,7 @@ actions['save-ts'] = async (form) => {
   }
   try {
     await put('/api/settings', body);
+    form.querySelectorAll('[data-dirty]').forEach((x) => delete x.dataset.dirty);
     S.settings = await get('/api/settings');
     toast(body.ts_approval === 'off' ? 'Timesheet approval is off' : 'Saved. Approvals are on Timesheets › Approvals.');
     S.refresh();
