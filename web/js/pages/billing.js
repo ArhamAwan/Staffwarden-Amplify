@@ -3,6 +3,7 @@
 // of every page when the trial is ending, a card was declined or tracking is paused, and the screen for a
 // page the plan doesn't include.
 import { html, raw, esc, icon, plural, currencyOptions, homeCurrency, curName, setHomeCurrency } from '../util.js';
+import { scopeLine } from './setscope.js';
 import { get, post, put, download } from '../api.js';
 import { S, actions, toast, errMsg, openModal } from '../ui.js';
 
@@ -83,7 +84,7 @@ function billRows(b) {
 }
 export function billingBlock({ bill: b, acc }) {
   if (!b) return '';
-  if (account() && account().demo) { const a = account(); return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>This is a demo, so nothing is billed.${a.demo_ends_at ? ` It runs until ${esc(longDay(a.demo_ends_at))}, then pauses.` : ''} To keep using Staffwarden after that, <a href="mailto:hello@staffwarden.com">talk to us</a> and we’ll turn it into a real account with everything in it kept.</p></div></header></section>`; }
+  if (account() && account().demo) { const a = account(); return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>This is a demo, so nothing is billed.${a.demo_ends_at ? ` It runs until ${esc(longDay(a.demo_ends_at))}, then pauses.` : ''} To keep using Staffwarden after that, <a href="mailto:hello@staffwarden.com">talk to us</a> and we’ll turn it into a real account with everything in it kept.</p>${scopeLine('billing')}</div></header></section>`; }
   const plan = planOf(b, b.plan), people = Math.max(1, b.seats);
   const status = b.comped ? html`<span class="tag working"><i></i>Free</span>` : b.status === 'trial' ? html`<span class="tag late"><i></i>Trial</span>` : b.status === 'past_due' ? html`<span class="tag absent"><i></i>Payment due</span>` : b.status === 'paused' ? html`<span class="tag absent"><i></i>Paused</span>` : b.closing_at ? html`<span class="tag late"><i></i>Closing</span>` : html`<span class="tag working"><i></i>Active</span>`;
   const priceLine = `${usd(b.each_cents != null ? b.each_cents : each(plan, b.interval))} a person a month${b.custom ? ', your own price' : ''}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.`;
@@ -109,7 +110,7 @@ export function billingBlock({ bill: b, acc }) {
   const pausedBar = b.status === 'paused' ? html`<div class="bl-bad" role="status"><span>${icon('pause')}</span><div><b>Paused since ${brief(b.paused_at)}, read-only.</b> <span>Nothing is lost. Your team can sign in and look at everything, but tracking is off and nothing new can be added until ${b.stripe_ready ? 'you choose a plan' : 'the account is paid'}.${b.delete_after ? ` If nothing changes, the data is deleted on ${shortDay(b.delete_after)}, after two warning emails.` : ''}</span></div>${b.stripe_ready ? html`<button class="btn sm primary" type="button" data-act="bill-checkout">Choose a plan</button>` : html`<a class="btn sm primary" href="mailto:hello@staffwarden.com?subject=${encodeURIComponent(`Restart ${b.name}`)}">Write to us</a>`}</div>` : '';
   const closingBar = b.closing_at ? html`<div class="bl-warn" role="status"><span>${icon('cal')}</span><div><b>The account closes on ${shortDay(b.closing_at)}.</b> <span>No charges after that. The data is kept until ${shortDay(b.delete_after)}, then deleted.</span></div><button class="btn sm" type="button" data-act="bill-reopen">Keep the account</button></div>` : '';
   const free = b.free || {};
-  return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>Paid in US dollars${b.stripe_ready ? ' through Stripe' : ''}. Prices exclude any sales tax or VAT your country adds.</p></div></header><div class="body">
+  return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>Paid in US dollars${b.stripe_ready ? ' through Stripe' : ''}. Prices exclude any sales tax or VAT your country adds.</p>${scopeLine('billing')}</div></header><div class="body">
     ${owedBar}${pausedBar}${closingBar}
     <div class="bl-tops">
       <div class="bl-tile"><p class="lbl">Your plan</p><div class="bl-plan"><b>${plan.name}</b>${status}<span class="sp"></span>${b.comped || !b.legacy || b.pending_plan ? '' : html`<button class="btn sm" type="button" data-act="bill-plan">Move to one price</button>`}</div>
@@ -129,7 +130,7 @@ export function billingBlock({ bill: b, acc }) {
 export function accountBlock({ acc, bill }) {
   if (!acc) return '';
   const canHand = acc.can_handover && acc.mail;
-  return html`<section class="panel sset" id="set-account" data-k="set-account"><header><div><h2>Account</h2><p>Who runs ${esc(acc.name)} on Staffwarden.</p></div></header><div class="body">
+  return html`<section class="panel sset" id="set-account" data-k="set-account"><header><div><h2>Owner and admins</h2><p>Who runs ${esc(acc.name)} on Staffwarden.</p>${scopeLine('account')}</div></header><div class="body">
     ${acc.address ? html`<div class="srow"><div class="srow-t"><span class="srow-l">Address</span><p>Where your team signs in. Changing it would sign everyone out, so write to us if you need to.</p></div><div class="srow-c"><a class="acc-addr" href="${acc.url}" target="_blank" rel="noopener">${acc.address}</a></div></div>` : ''}
     <div class="srow wide"><div class="srow-t"><span class="srow-l">Owner</span><p>The owner can see billing, change the plan and close the account.</p></div>
       <div class="srow-c acc-own"><span><b>${acc.owner ? acc.owner.name : ''}</b><span class="muted small">${acc.owner ? acc.owner.email : ''}</span></span>

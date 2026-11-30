@@ -1,6 +1,7 @@
 // Calendar links (server: routes/calendar.js): the owner's switch in Settings › Integrations, and
 // "Your calendar" on a person's Profile with their private link for Google Calendar (or any calendar app).
 import { html, raw, icon, esc } from '../util.js';
+import { scopeLine } from './setscope.js';
 import { get, post, put, del } from '../api.js';
 import { S, actions, toast, errMsg, confirmBox } from '../ui.js';
 
@@ -11,9 +12,9 @@ const googleLink = (u) => `https://calendar.google.com/calendar/u/0/r?cid=${enco
 export function calBlock(s) {
   const c = s.cal_feed || {};
   const ck = (k, label, sub, on) => html`<label class="cal-ck"><input type="checkbox" name="${k}" ${on ? raw('checked') : ''}><span><b>${label}</b>${sub ? html`<small>${sub}</small>` : ''}</span></label>`;
-  return html`<section class="panel sset" id="set-integrations" data-k="set-integrations"><header><div><h2>Google Calendar</h2><p>Lets each person put their Staffwarden schedule in their own Google Calendar (or Outlook, or Apple Calendar). Only the schedule: no hours worked, activity, screenshots or pay.</p></div></header><div class="body">
+  return html`<section class="panel sset" id="set-integrations" data-k="set-integrations"><header><div><h2>Google Calendar</h2><p>Lets each person put their Staffwarden schedule in their own Google Calendar (or Outlook, or Apple Calendar). Only the schedule: no hours worked, activity, screenshots or pay.</p>${scopeLine('integrations')}</div></header><div class="body">
     <form data-submit="save-cal" novalidate>
-      <div class="srow tog"><div class="srow-t"><label for="cal-on">Calendar links</label><p>Each person makes their own private link on their Profile.</p></div><div class="srow-c"><label class="switch"><input type="checkbox" id="cal-on" name="on" ${c.on ? raw('checked') : ''}><span></span></label></div></div>
+      <div class="srow tog"><div class="srow-t"><label for="cal-on">Calendar links</label><p>Off: every link stops working.</p></div><div class="srow-c"><label class="switch"><input type="checkbox" id="cal-on" name="on" ${c.on ? raw('checked') : ''}><span></span></label></div></div>
       <div class="cal-what">
         ${ck('shifts', 'Their shifts', 'Start and end, with the break in the note. Night shifts run across midnight.', c.shifts !== false)}
         ${ck('leave', 'Approved time off and public holidays', '', c.leave !== false)}
@@ -21,15 +22,15 @@ export function calBlock(s) {
         ${ck('tasks', 'Task due dates', '', !!c.tasks)}
         ${ck('team', 'Managers also get a team calendar', 'Who is off and holidays for the people they manage. No hours, no activity.', c.team !== false)}
       </div>
-      <div class="ts-save"><button class="btn primary" type="submit">Save</button></div>
+      <p class="err sx-ferr" data-err></p><div class="ts-save"><button class="btn primary" type="submit">Save</button></div>
     </form></div></section>`;
 }
 // what shows under the switch follows the switch on screen (css :has), so a live refresh of the page
 // can't flip it back while someone is changing it
 actions['save-cal'] = async (form) => {
   const b = {}; for (const k of ['on', 'shifts', 'leave', 'calls', 'tasks', 'team']) b[k] = !!form.querySelector(`[name=${k}]`).checked;
-  try { await put('/api/settings', { cal_feed: b }); form.querySelectorAll('[data-dirty]').forEach((x) => delete x.dataset.dirty); S.settings = await get('/api/settings'); toast(b.on ? 'Calendar links are on. Each person makes theirs on their Profile.' : 'Calendar links are off, and every link stops working'); S.refresh(); }
-  catch (e) { toast(errMsg(e), true); }
+  try { await put('/api/settings', { cal_feed: b }); form.querySelectorAll('[data-dirty]').forEach((x) => delete x.dataset.dirty); S.settings = await get('/api/settings'); toast(b.on ? 'Calendar links are on. Each person makes theirs on their Profile.' : 'Calendar links are off, and every link stops working'); S.refresh(); return true; }
+  catch (e) { const er = form.querySelector('[data-err]'); if (er) er.textContent = errMsg(e); else toast(errMsg(e), true); }
 };
 
 // ---------- Profile › Your calendar ----------

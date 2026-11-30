@@ -2,6 +2,7 @@
 // start, and what the country changes (a person's details, company numbers, pay). The rules for writing
 // are the same as server/lib/formats.js; the preview here uses the values being chosen, before saving.
 import { html, raw, esc, setFormats, setHomeCurrency, currencyOptions, homeCurrency } from '../util.js';
+import { scopeLine } from './setscope.js';
 import { put } from '../api.js';
 import { S, actions, toast, errMsg } from '../ui.js';
 
@@ -83,7 +84,7 @@ export function formatsBlock(s, row) {
   const c = s.country || 'OTHER', f = { date: s.date_format || 'mdy', time: s.time_format || '12', num: s.number_format || 'comma', week: s.week_start || 'mon' };
   const cur = s.pay_currency || homeCurrency();
   const holidays = s.holidays_this_year;
-  return html`<section class="panel sset" id="set-formats" data-k="set-formats"><header><div><h2>Country and formats</h2><p>How dates, times and money look for everyone in the company, and which details Staffwarden asks for on people, payslips and documents.</p></div></header>
+  return html`<section class="panel sset" id="set-formats" data-k="set-formats"><header><div><h2>Country and formats</h2><p>How dates, times and money look for everyone in the company, and which details Staffwarden asks for on people, payslips and documents.</p>${scopeLine('formats')}</div></header>
     <form class="body fm" data-submit="save-formats" data-fm novalidate>
       <div class="fm-cols"><div>
         ${row('Country', 'Sets everything below. Change any of it after.', html`<select id="fm-c" name="country">${(s.countries || []).map((x) => html`<option value="${x.code}" ${x.code === c ? raw('selected') : ''}>${x.name}</option>`)}</select>`, { id: 'fm-c' })}
@@ -92,7 +93,6 @@ export function formatsBlock(s, row) {
         ${row('Times', '', SEG('time_format', f.time, OPTS.time, 'Times'))}
         ${row('Numbers', 'Thousands, and the decimal mark.', SEG('number_format', f.num, OPTS.num, 'Numbers'))}
         ${row('Week starts on', 'Timesheets, reports, calendars and the leaderboard week.', SEG('week_start', f.week, OPTS.week, 'Week starts on'))}
-        ${row('Public holidays', 'Nobody is marked absent on them.', html`<span class="fm-hol">${holidays ? `${holidays} this year` : 'None added yet'} <a href="#/timeoff">${holidays ? 'See them' : 'Add your holidays'}</a></span>`)}
       </div>
       <aside class="fm-prev" aria-live="polite" data-fm-prev>${preview(f, cur)}</aside></div>
       <h3 class="fm-h">What the country changes</h3>
@@ -125,6 +125,7 @@ actions['save-formats'] = async (form) => {
     setFormats(S.settings); setHomeCurrency(v.cur);
     toast('Saved. Dates, times and money now look like this for everyone.');
     S.refresh();
+    return true;
   } catch (e) { err.textContent = errMsg(e); } finally { btn.disabled = false; }
 };
 export { esc };

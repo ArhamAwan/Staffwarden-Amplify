@@ -3,6 +3,7 @@
 // Pictures are saved as soon as they are picked: any format is drawn onto a canvas here and sent as PNG
 // (a signature or stamp has its white paper taken out); the words are saved with Save changes.
 import { html, raw, esc, icon, money, inPK } from '../util.js';
+import { scopeLine } from './setscope.js';
 import { get, put, del, getToken, download, fileUrl } from '../api.js';
 import { S, actions, toast, errMsg, confirmBox, openModal } from '../ui.js';
 
@@ -75,7 +76,7 @@ export function companyBlock(c) {
   const field = (k, label, opt = '', { hint = '', type = 'text', max = 120, wide = false } = {}) => html`<div class="field ${wide ? 'co-wide' : ''}"><label class="f" for="co-${k}">${label}${opt ? html` <span class="muted">${opt}</span>` : ''}</label>${type === 'area' ? html`<textarea id="co-${k}" name="${k}" rows="3" maxlength="${max}">${c[k] || ''}</textarea>` : html`<input id="co-${k}" name="${k}" type="${type}" value="${c[k] || ''}" maxlength="${max}" autocomplete="off">`}${hint ? html`<span class="hint">${hint}</span>` : ''}</div>`;
   const cur = c.brand || '';
   const isPreset = PRESETS.some(([h]) => h.toLowerCase() === cur.toLowerCase());
-  return html`<section class="panel sset co" id="set-company" data-k="set-company"><header><div><h2>Your company</h2><p>Your logo and details go on payslips, certificates, client statements and the client portal.</p></div></header><div class="body">
+  return html`<section class="panel sset co" id="set-company" data-k="set-company"><header><div><h2>Your company</h2><p>Your logo and details go on payslips, certificates, client statements and the client portal.</p>${scopeLine('company')}</div></header><div class="body">
     <form class="co-form" data-submit="co-save" data-coform novalidate>
       <div class="co-cols"><div class="co-main">
         <div class="co-sec"><h3>Logo</h3><p class="hint">Upload it once. Staffwarden picks the right one for white paper and for dark headers.</p>
@@ -273,7 +274,7 @@ actions['co-save'] = async (form) => {
     coData = await put('/api/company', body);
     if (S.settings) S.settings.org_name = coData.name;
     form.querySelectorAll('[data-dirty]').forEach((x) => delete x.dataset.dirty);
-    markDirty(form); toast('Company details saved'); S.refresh();
+    markDirty(form); toast('Company details saved'); S.refresh(); return true;
   } catch (e) { err.textContent = errMsg(e); } finally { btn.disabled = false; }
 };
 // draw the signature with a finger, trackpad or mouse: smooth strokes, saved large, in dark ink

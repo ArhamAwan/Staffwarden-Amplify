@@ -5,6 +5,7 @@
 //   - Settings › Timesheets: on or off, how often, who approves, reminders
 // Approved periods are locked by the server; the pages only say so.
 import { html, raw, esc, icon, dur, plural, dayMD, dayShort, dowShort, dayNum, dow, weekDays } from '../util.js';
+import { scopeLine } from './setscope.js';
 import { get, post, put, qs } from '../api.js';
 import { S, actions, toast, errMsg, openModal, avatar, findPeople, findBox, longList, noMatch, qAttr, empty } from '../ui.js';
 
@@ -191,7 +192,7 @@ actions['ts-unsend'] = async (el) => { el.disabled = true; try { await post('/ap
 export function tsBlock(s, row) {
   const mode = s.ts_approval || 'off';
   const seg = (name, cur, list) => html`<div class="seg-r" role="radiogroup">${list.map(([v, t]) => html`<label><input type="radio" name="${name}" value="${v}" ${cur === v ? raw('checked') : ''}><span>${t}</span></label>`)}</div>`;
-  return html`<section class="panel sset" id="set-timesheets" data-k="set-timesheets"><header><div><h2>Timesheet approval</h2><p>Someone checks each person’s hours once a period. After that the hours are locked, so payroll and invoices use time nobody can change later.</p></div></header><div class="body">
+  return html`<section class="panel sset" id="set-timesheets" data-k="set-timesheets"><header><div><h2>Timesheet approval</h2><p>Someone checks each person’s hours once a period. After that the hours are locked, so payroll and invoices use time nobody can change later.</p>${scopeLine('timesheets')}</div></header><div class="body">
     <form data-submit="save-ts" novalidate>
       ${row('Approve hours', 'Off keeps things as they are.', seg('ts_approval', mode, [['off', 'Off'], ['week', 'Weekly'], ['two', 'Every 2 weeks'], ['month', 'Monthly']]), { wide: true })}
       <div class="ts-more">
@@ -201,7 +202,7 @@ export function tsBlock(s, row) {
         ${row('Payroll', 'Before a month is paid, warn when a period in it isn’t approved yet.', html`<label class="switch"><input type="checkbox" id="s-tsp" name="ts_payroll_warn" ${s.ts_payroll_warn !== false ? raw('checked') : ''}><span></span></label>`, { id: 's-tsp', tog: true })}
         ${s.ts_from ? row('Started', 'Periods before this were left as they were.', html`<span class="muted">${dayMD(s.ts_from)}</span>`) : ''}
       </div>
-      <div class="ts-save"><button class="btn primary" type="submit">Save</button></div>
+      <p class="err sx-ferr" data-err></p><div class="ts-save"><button class="btn primary" type="submit">Save</button></div>
     </form></div></section>`;
 }
 // showing the other rows as soon as approval is turned on
@@ -220,6 +221,7 @@ actions['save-ts'] = async (form) => {
     S.settings = await get('/api/settings');
     toast(body.ts_approval === 'off' ? 'Timesheet approval is off' : 'Saved. Approvals are on Timesheets › Approvals.');
     S.refresh();
-  } catch (e) { toast(errMsg(e), true); }
+    return true;
+  } catch (e) { const er = form.querySelector('[data-err]'); if (er) er.textContent = errMsg(e); else toast(errMsg(e), true); }
 };
 export { esc };

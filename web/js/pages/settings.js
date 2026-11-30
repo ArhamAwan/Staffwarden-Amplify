@@ -2,7 +2,8 @@ import { html, raw, icon, plural, tod, dayShort, addDays, minOfDayIn, dur, hhmmT
 
 const breakLen = (a, b) => (((hm(b) - hm(a)) % 1440) + 1440) % 1440;
 import { get, post, put } from '../api.js';
-import { S, actions, empty, toast, errMsg, confirmBox, qAttr, timeInput } from '../ui.js';
+import { S, actions, empty, toast, errMsg, confirmBox, qAttr, timeInput, timeProblem } from '../ui.js';
+import { scopeLine } from './setscope.js';
 import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
 import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
@@ -13,10 +14,8 @@ import { calBlock } from './calendar.js';
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 
-// The settings page: a list of sections on the left (each with what it is set to now), the sections on
-// the right as plain rows (what it is, then the control), a picture of the shift that follows the times
-// as they are typed, and a save bar that only appears once something has changed.
-const SECTIONS = [['billing', 'Billing'], ['company', 'Your company'], ['account', 'Account'], ['formats', 'Country and formats'], ['hours', 'Working hours'], ['timesheets', 'Timesheet approval'], ['integrations', 'Google Calendar'], ['shots', 'Screenshots'], ['privacy', 'Private windows'], ['tasks', 'Tasks'], ['open', 'Transparency'], ['live', 'Live status'], ['reports', 'Report email'], ['storage', 'Storage'], ['chat', 'Chat']];
+// The settings page: a menu of sections in four groups with a search box, one section on screen at a time
+// (#/settings?sec=hours), an overview with what needs attention, and one save bar for every section.
 // the kinds of private window; each is hidden unless switched off (password managers always are)
 export const PRIVATE_KINDS = [
   ['messaging', 'Messaging apps', 'WhatsApp, Telegram, Signal and others.'],
@@ -35,26 +34,27 @@ const dayRun = (wd) => {
   return run ? `${on[0]}–${on[on.length - 1]}` : on.join(', ') || 'No days';
 };
 
-const SEC_ICON = { billing: 'wallet', account: 'users', company: 'bank', hours: 'clock', timesheets: 'check', integrations: 'cal', shots: 'camera', privacy: 'lock', tasks: 'tasks', open: 'eye', live: 'pulse', reports: 'file', storage: 'db', chat: 'chats' };
+const SEC_ICON = { billing: 'wallet', account: 'users', company: 'building', formats: 'flag', timeoff: 'sun', hours: 'clock', timesheets: 'check', integrations: 'cal', shots: 'camera', privacy: 'lock', tasks: 'tasks', open: 'eye', live: 'pulse', reports: 'mail', storage: 'db', chat: 'chats' };
 // one short line under each section's name in the strip: what it's set to now
-function summaries(s, { storage, gifs, mail, co, bill } = {}) {
+function summaries(s, { storage, gifs, mail, co, bill, acc } = {}) {
   const wd = new Set(String(s.work_days).split(',').map(Number));
   const extra = (s.blackout_apps || []).filter((a) => a.toLowerCase() !== 'whatsapp').length;
   return {
     billing: bill ? (account() && account().demo ? 'Demo, never billed' : bill.comped ? 'Free' : bill.status === 'trial' ? `Trial, ${plural(bill.trial_days_left || 0, 'day')} left` : bill.status === 'past_due' ? 'Payment due' : bill.status === 'paused' ? 'Paused' : `${(bill.plans.find((p) => p.id === bill.plan) || {}).name || ''}, ${bill.interval}ly`) : '',
-    account: 'Owner, admins, export',
+    account: acc && acc.owner ? `${acc.owner.name}, ${plural(acc.admins.length, 'admin')}` : 'Owner, admins, export',
+    timeoff: `${plural(s.paid_leave_per_month ?? 1, 'paid day')} a month, ${s.holidays_this_year ? plural(s.holidays_this_year, 'holiday') : 'no holidays yet'}`,
     formats: (() => { const c = (s.countries || []).find((x) => x.code === s.country); return `${c ? c.name : 'Formats'}, ${{ mdy: 'Nov 30, 2026', dmy: '30 Nov 2026', iso: '2026-11-30', dot: '30.11.2026' }[s.date_format || 'mdy']}`; })(),
     company: co && co.images && co.images.logo ? 'Logo and details' : co && (co.address || co.ntn) ? 'Details, no logo yet' : 'Add your logo',
     hours: `${short(s.shift_start)}–${short(s.shift_end)}, ${dayRun(wd)}`,
     integrations: s.cal_feed && s.cal_feed.on ? 'Calendar links on' : 'Off',
     timesheets: { week: 'Weekly', two: 'Every 2 weeks', month: 'Monthly' }[s.ts_approval] || 'Off',
-    shots: s.shots_per_10 ? `${s.shots_per_10} per 10 min` : 'Off',
+    shots: `${s.shots_per_10 ? `${s.shots_per_10} per 10 min` : 'No screenshots'}${s.blur_shots ? ', blurred' : ''}, kept ${s.retention_days} days`,
     privacy: (() => { const off = PRIVATE_KINDS.filter(([k]) => s.blackout_categories && s.blackout_categories[k] === false).length; return `${off ? `${PRIVATE_KINDS.length - off + 1} of ${PRIVATE_KINDS.length + 1} hidden` : 'All hidden'}${extra ? `, +${extra}` : ''}`; })(),
-    tasks: s.task_review_required !== false ? 'Review first' : 'Done when ticked',
-    open: { everyone: 'Everyone sees status', team: 'Own team only', off: 'Managers only' }[s.team_visibility || 'everyone'],
-    live: `No signal: ${s.no_signal_min} min`,
-    reports: mail ? (mail.on ? `To ${plural(mail.to.length, 'address', 'addresses')}` : 'Off') : '',
-    storage: storage ? plural(storage.screenshots, 'screenshot') : '',
+    tasks: s.task_review_required !== false ? 'Review before done' : 'Done when ticked',
+    open: { everyone: 'Everyone sees colleagues’ status', team: 'Only their own team', off: 'Only managers see status' }[s.team_visibility || 'everyone'],
+    live: `No signal after ${s.no_signal_min} min`,
+    reports: mail ? (mail.on ? `To ${plural(mail.to.length, 'address', 'addresses')}${mail.last_error && (!mail.last_sent_at || mail.last_error_at > mail.last_sent_at) ? ', last send failed' : ''}` : 'Off') : '',
+    storage: storage ? `${plural(storage.screenshots, 'screenshot')}, ${bytes(storage.bytes)}` : '',
     chat: gifs ? (gifs.has_key ? 'GIFs on' : 'GIFs off') : '',
   };
 }
@@ -87,7 +87,19 @@ function shotRuler(n) {
     <p class="hint">Each shaded part gets one screenshot at a random moment, so they can’t be predicted but are never seconds apart.</p>`;
 }
 
-let secShown = null;
+// the sections, in the groups of the menu on the left; key -> [title, icon]
+const GROUPS = [
+  ['Company', ['company', 'formats', 'billing', 'account', 'storage']],
+  ['Time and attendance', ['hours', 'timeoff', 'timesheets', 'tasks']],
+  ['Tracking and privacy', ['shots', 'privacy', 'open', 'live']],
+  ['Connections', ['integrations', 'reports', 'chat']],
+];
+const TITLE = { company: 'Your company', formats: 'Country and formats', billing: 'Billing', account: 'Owner and admins', storage: 'Storage', hours: 'Working hours', timeoff: 'Time off', timesheets: 'Timesheet approval', tasks: 'Tasks', shots: 'Screenshots and activity', privacy: 'Private windows', open: 'Who sees what', live: 'Live status', integrations: 'Google Calendar', reports: 'Shift report email', chat: 'Chat' };
+const OWNER_ONLY = new Set(['billing', 'account']);
+// words people search for that aren't in a section's own text
+const ALSO = { company: 'logo payslip certificate signature stamp brand colour color address tax', formats: 'date time currency money number week country', timeoff: 'leave holiday holidays vacation sick annual paid days', hours: 'shift break schedule late grace target timezone time zone days', shots: 'screenshot blur idle activity monitor', privacy: 'whatsapp password incognito bank hide private blackout', open: 'transparency visibility status colleagues', live: 'signal offline session', integrations: 'google calendar ics outlook apple feed', reports: 'email smtp mail report gmail', chat: 'gif giphy tenor', storage: 'disk space delete purge', billing: 'plan card invoice price payment stripe', account: 'owner admin export close handover', timesheets: 'approve approval lock payroll', tasks: 'review done' };
+
+let lastSec = null, pendingHl = null;
 export const settingsPage = {
   title: 'Settings',
   async load() {
@@ -95,102 +107,138 @@ export const settingsPage = {
     S.settings = s;
     return { s, storage, gifs, mail, co, acct };
   },
-  render({ s, storage, gifs, mail, co, acct }) {
+  render({ s, storage, gifs, mail, co, acct }, q) {
     const wd = new Set(String(s.work_days).split(',').map(Number));
-    const sum = summaries(s, { storage, gifs, mail, co, bill: acct && acct.bill });
+    const has = { billing: !!(acct && acct.bill), account: !!(acct && acct.acc), reports: !!mail, chat: !!gifs };
+    const shown = (k) => has[k] !== false;
+    const want = (q && q.get && q.get('sec')) || '';
+    const cur = TITLE[want] && shown(want) ? want : '';
+    const sum = summaries(s, { storage, gifs, mail, co, bill: acct && acct.bill, acc: acct && acct.acc });
     const row = (label, hint, control, { id, wide, tog } = {}) => html`<div class="srow ${wide ? 'wide' : ''} ${tog ? 'tog' : ''}"><div class="srow-t">${id ? html`<label for="${id}">${label}</label>` : html`<span class="srow-l">${label}</span>`}${hint ? html`<p>${hint}</p>` : ''}</div><div class="srow-c">${control}</div></div>`;
     const sw = (name, on, id) => html`<label class="switch"><input type="checkbox" id="${id}" name="${name}" ${on ? raw('checked') : ''}><span></span></label>`;
     const num = (id, name, v, min, max, unit, step = 1) => html`<span class="unit-in"><input id="${id}" name="${name}" type="number" inputmode="decimal" min="${min}" max="${max}" step="${step}" value="${v}" required><em>${unit}</em></span>`;
-    const radios = (name, cur, list, label) => html`<div class="seg-r" role="radiogroup" aria-label="${label}">${list.map(([v, t]) => html`<label><input type="radio" name="${name}" value="${v}" ${String(cur) === String(v) ? raw('checked') : ''}><span>${t}</span></label>`)}</div>`;
-    const sec = (key, title, lead, body) => html`<section class="panel sset" id="set-${key}" data-k="set-${key}"><header><div><h2>${title}</h2>${lead ? html`<p>${lead}</p>` : ''}</div></header><div class="body">${body}</div></section>`;
+    const radios = (name, cur2, list, label) => html`<div class="seg-r" role="radiogroup" aria-label="${label}">${list.map(([v, t]) => html`<label><input type="radio" name="${name}" value="${v}" ${String(cur2) === String(v) ? raw('checked') : ''}><span>${t}</span></label>`)}</div>`;
+    // a section: its title, what it's for and who it affects, then its rows in one or more cards
+    const card = (title, body, note) => html`<div class="scard">${title ? html`<h3>${title}</h3>` : ''}${note ? html`<p class="scard-n">${note}</p>` : ''}${body}</div>`;
+    const sec = (key, lead, body) => html`<section class="panel sset" id="set-${key}" data-k="set-${key}"><header><div><h2>${TITLE[key]}</h2>${lead ? html`<p>${lead}</p>` : ''}${scopeLine(key)}</div></header><div class="body">${body}</div></section>`;
     const extra = (s.blackout_apps || []).filter((a) => a.toLowerCase() !== 'whatsapp');
+    const holidays = s.holidays_this_year;
+    const navItem = (k) => html`<a class="sx-ni${cur === k ? ' on' : ''}" href="#/settings?sec=${k}" data-sx="${k}" ${cur === k ? raw('aria-current="page"') : ''}>${icon(SEC_ICON[k] || 'gear')}<span>${TITLE[k]}</span><i class="sx-dot" title="Unsaved changes" hidden></i>${OWNER_ONLY.has(k) ? html`<em>Owner</em>` : ''}</a>`;
+    const groups = GROUPS.map(([t, ks]) => [t, ks.filter(shown)]).filter(([, ks]) => ks.length);
     return html`
-      <div class="page-h"><div><h1>Settings</h1><p class="sub">Rules for the whole company. On the People page, a team can have its own screenshots, private windows and activity settings, and a person their own schedule and screenshots.</p></div></div>
-      <div class="set-wrap">
-        <span class="set-sentinel" aria-hidden="true"></span><nav class="set-nav" aria-label="Settings sections">${SECTIONS.filter(([k]) => (k !== 'chat' || gifs) && (k !== 'reports' || mail) && (k !== 'billing' || (acct && acct.bill)) && (k !== 'account' || (acct && acct.acc))).map(([k, t]) => html`<button type="button" data-act="set-jump" data-to="${k}" data-k="nav-${k}" title="${sum[k] ? `${t}: ${sum[k]}` : t}"><i class="sn-ic" aria-hidden="true">${icon(SEC_ICON[k] || 'gear')}</i><span class="sn-t"><b>${t}</b>${sum[k] ? html`<span data-sum="${k}">${sum[k]}</span>` : ''}</span></button>`)}</nav>
-        <div class="set-main">
-        ${acct ? billingBlock(acct) : ''}
-        ${companyBlock(co)}
-        ${acct ? accountBlock(acct) : ''}
-        ${formatsBlock(s, row)}
-        ${tsBlock(s, row)}
-        ${calBlock(s)}
-        <form data-submit="save-settings" data-setform novalidate>
-          <div class="set-cols"><div class="set-col">
+      <div class="sx${cur ? ' in-sec' : ''}" data-sec="${cur || 'home'}">
+        <nav class="sx-nav" aria-label="Settings">
+          <h1>Settings</h1>
+          <label class="sx-find">${icon('search')}<input type="search" data-sx-find placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></label>
+          <div class="sx-groups">
+            <a class="sx-ni${cur ? '' : ' on'}" href="#/settings" ${cur ? '' : raw('aria-current="page"')}>${icon('home')}<span>Overview</span></a>
+            ${groups.map(([t, ks]) => html`<div class="sx-ng">${t}</div>${ks.map(navItem)}`)}
+          </div>
+        </nav>
+        <div class="sx-main">
+          <a class="sx-back" href="#/settings">${icon('left')}Settings</a>
+          <div class="sx-res" data-own="sx-res" hidden aria-live="polite"></div>
 
-          ${sec('hours', 'Working hours', 'Attendance, lateness and weekly targets are worked out from these.', html`
-            <div data-strip>${shiftStrip(s)}</div>
-            <div class="set-times">
-              <div class="field"><label class="f" for="s-ss">Shift starts</label>${timeInput({ id: 's-ss', name: 'shift_start', value: s.shift_start, required: true, placeholder: '9:00 AM' })}</div>
-              <div class="field"><label class="f" for="s-se">Shift ends</label>${timeInput({ id: 's-se', name: 'shift_end', value: s.shift_end, required: true, placeholder: '6:00 PM' })}</div>
-              <div class="field"><label class="f" for="s-bs">Break starts</label>${timeInput({ id: 's-bs', name: 'break_start', value: s.break_start || '', placeholder: 'No break' })}</div>
-              <div class="field"><label class="f" for="s-be">Break ends</label>${timeInput({ id: 's-be', name: 'break_end', value: s.break_end || '', placeholder: 'No break' })}</div>
-            </div>
-            <p class="hint set-brk">The desktop app reminds people when the break starts and ends. <button type="button" class="linkbtn" data-act="set-nobreak">No fixed break</button></p>
-            ${row('Working days', '', html`<div class="days" role="group" aria-label="Working days">${DAYS.map(([v, n]) => html`<label><input type="checkbox" name="wd" value="${v}" ${wd.has(v) ? raw('checked') : ''}><span>${n}</span></label>`)}</div>`, { wide: true })}
-            ${row('Grace period', 'Starting this late still counts as on time.', num('s-gr', 'grace_min', s.grace_min, 0, 120, 'min'), { id: 's-gr' })}
-            ${row('Weekly target', 'Hours each person aims for in a week.', num('s-wt', 'weekly_h', s.weekly_target_min / 60, 0, 100, 'hours', 0.5), { id: 's-wt' })}
-            ${row('Paid time off', 'Paid days each person gets every month. Unused days don’t carry over; unpaid days are always allowed.', num('s-lv', 'paid_leave_per_month', s.paid_leave_per_month ?? 1, 0, 31, 'a month'), { id: 's-lv' })}
-            ${row('Managers approve time off', 'Managers can approve, decline and record time off for the people they manage. Off: only you do. Nobody approves their own.', sw('managers_approve_leave', s.managers_approve_leave !== false, 's-ma'), { id: 's-ma', tog: true })}
-            ${row('Not next to weekends', 'Time off on a day next to a weekend or a holiday (a Friday or a Monday) is only allowed in an emergency.', sw('no_sandwich_leave', s.no_sandwich_leave !== false, 's-sw'), { id: 's-sw', tog: true })}
-            ${row('Time zone', 'The default for everyone. Set each remote person’s own zone on the People page.', html`<select id="s-tz" name="tz">${zoneOptions(s.tz_name || null, { fixed: s.tz_name ? null : s.tz_offset_min })}</select>`, { id: 's-tz' })}`)}
-          ${sec('tasks', 'Tasks', '', row('Review before done', 'Assigned tasks go to a manager or the project manager before they count as done. Task accuracy on Performance is the share approved first time.', sw('task_review_required', s.task_review_required !== false, 's-rv'), { id: 's-rv', tog: true }))}
-          </div><div class="set-col">
-
-          ${sec('shots', 'Screenshots and activity', 'Everyone sees this same policy in the desktop app.', html`
-            ${row('Screenshots per 10 minutes', 'The company default. Teams and people can have their own.', radios('shots_per_10', s.shots_per_10, SHOTS, 'Screenshots per 10 minutes'), { wide: true })}
-            <div data-ruler>${shotRuler(s.shots_per_10)}</div>
-            ${row('Screens to capture', 'People work on their own computers, so other monitors are left out by default.', radios('capture_screens', s.capture_screens === 'all' ? 'all' : 'active', [['active', 'The one in use'], ['all', 'All screens']], 'Screens to capture'))}
-            ${row('Counts as active', 'A second counts as active when the keyboard or mouse was used within this long before it. 30 seconds lets reading, thinking and scrolling count as work. 2 seconds is strict: only typing and moving the mouse count.', radios('active_window_secs', String([2, 30, 60].includes(s.active_window_secs) ? s.active_window_secs : 30), [['2', '2 seconds'], ['30', '30 seconds'], ['60', '1 minute']], 'Counts as active'), { wide: true })}
-            ${row('Idle after', 'With no keyboard or mouse for this long, the time shows as idle and no screenshots are taken.', num('s-il', 'idle_limit_min', s.idle_limit_min, 1, 120, 'min'), { id: 's-il' })}
-            ${row('Keep screenshots for', 'Older ones are deleted on their own.', num('s-rd', 'retention_days', s.retention_days, 1, 3650, 'days'), { id: 's-rd' })}
-            ${row('Blur screenshots', 'Blurred on the employee’s computer before sending: you see that work is happening, not what is on screen.', sw('blur_shots', s.blur_shots, 's-blur'), { id: 's-blur', tog: true })}
-            ${row('People can delete their own screenshots', 'They can always see their screenshots and who opened each one.', sw('employees_can_delete_shots', s.employees_can_delete_shots, 's-del'), { id: 's-del', tog: true })}`)}
-
-          ${sec('privacy', 'Private windows', 'Painted black on the employee’s computer before a screenshot leaves it, so nobody ever sees them.', html`
-            <div class="srow tog"><div class="srow-t"><span class="srow-l">Password managers</span><p>Always hidden: passwords would be readable in screenshots.</p></div><div class="srow-c"><span class="lockd">${icon('lock')}Always hidden</span></div></div>
-            ${PRIVATE_KINDS.map(([k, label, hint]) => row(label, hint, sw(`bo_${k}`, !s.blackout_categories || s.blackout_categories[k] !== false, `s-bo-${k}`), { id: `s-bo-${k}`, tog: true }))}
-            <p class="hint set-note">Switching one off means it shows in screenshots. Everyone is asked to agree again before their timer starts.</p>
-            <div class="srow wide"><div class="srow-t"><label for="s-bo-add">Also hide</label><p>Matches the app name or window title, so a site open in any browser is covered too.</p></div>
-              <div class="srow-c"><input type="hidden" name="blackout_apps" value="${extra.join(', ')}" data-initial="${extra.join(', ')}" data-tags-value>
-                <div class="tags" data-tags>${extra.map((t) => html`<span class="tag-x">${t}<button type="button" data-act="set-tag-rm" data-tag="${t}" aria-label="Stop hiding ${t}">${icon('x')}</button></span>`)}
-                  <input id="s-bo-add" data-tag-add placeholder="${extra.length ? 'Add another' : 'Add an app or site, like Gmail'}" maxlength="40" autocomplete="off"></div>
-                <p class="hint">Press Enter to add.</p></div></div>`)}
-          </div></div>
-          <div class="set-tiles two">
-
-
-          ${sec('open', 'Transparency', 'Changes here are shown to everyone they affect.', html`
-            ${row('Who sees colleagues’ status', 'Working, on a break, idle or not started, and hours today. Never screenshots or activity. Widening it asks everyone to agree again.', html`<select id="s-tv" name="team_visibility">${[['everyone', 'Everyone in the company'], ['team', 'Only their own team'], ['off', 'Nobody, only managers']].map(([v, t]) => html`<option value="${v}" ${(s.team_visibility || 'everyone') === v ? raw('selected') : ''}>${t}</option>`)}</select>`, { id: 's-tv' })}
-            ${row('Only the newest desktop app starts the timer', 'Older apps show “Update to start your timer”. A timer already running keeps going.', sw('require_latest_app', s.require_latest_app !== false, 's-rl'), { id: 's-rl', tog: true })}`)}
-
-          ${sec('live', 'Live status', '', html`
-            ${row('“No signal” after', 'A running timer that has gone quiet.', num('s-ns', 'no_signal_min', s.no_signal_min, 1, 60, 'min'), { id: 's-ns' })}
-            ${row('Close a silent session after', 'It ends at the last time the app was heard from.', num('s-st', 'stale_min', s.stale_min, 5, 240, 'min'), { id: 's-st' })}`)}
+          <div class="sx-ov">
+            <header class="sx-ovh"><h2>Overview</h2><p>The rules for the whole company. Teams and people can have their own screenshots, schedule and privacy on the People page.</p></header>
+            ${needsYou({ s, mail, co, acct })}
+            <div class="sx-glance">${groups.map(([t, ks]) => html`<div class="sx-gc"><h3>${t}</h3>${ks.map((k) => html`<a class="sx-gi" href="#/settings?sec=${k}">${icon(SEC_ICON[k] || 'gear')}<span class="t"><b>${TITLE[k]}</b>${sum[k] ? html`<span>${sum[k]}</span>` : ''}</span>${icon('right')}</a>`)}</div>`)}</div>
           </div>
 
-          <div class="set-bar" data-setbar hidden><span><b data-setcount>Unsaved changes</b><span class="err" data-err></span></span><span class="set-bar-a"><button type="button" class="btn" data-act="set-discard">Discard</button><button type="submit" class="btn primary">Save changes</button></span></div>
-        </form>
+          ${acct ? billingBlock(acct) : ''}
+          ${companyBlock(co)}
+          ${acct ? accountBlock(acct) : ''}
+          ${formatsBlock(s, row)}
+          ${sec('storage', 'Screenshots take most of the space. Anything older than you keep them for is removed on its own.', card('', row(`${plural(storage.screenshots, 'screenshot')} stored`, html`Using <b>${bytes(storage.bytes)}</b>. Anything older than ${s.retention_days} days is removed on its own. Change that in <a href="#/settings?sec=shots">Screenshots and activity</a>.`, html`<button type="button" class="btn danger" data-act="purge">Delete expired now</button>`)))}
+          ${tsBlock(s, row)}
+          ${calBlock(s)}
+          <form class="sx-form" data-submit="save-settings" data-setform novalidate>
+          ${sec('hours', 'Attendance, lateness and weekly targets are worked out from these.', html`
+            ${card('The shift', html`
+              <div data-strip>${shiftStrip(s)}</div>
+              <div class="set-times">
+                <div class="field"><label class="f" for="s-ss">Shift starts</label>${timeInput({ id: 's-ss', name: 'shift_start', value: s.shift_start, required: true, placeholder: '9:00 AM' })}</div>
+                <div class="field"><label class="f" for="s-se">Shift ends</label>${timeInput({ id: 's-se', name: 'shift_end', value: s.shift_end, required: true, placeholder: '6:00 PM' })}</div>
+                <div class="field"><label class="f" for="s-bs">Break starts</label>${timeInput({ id: 's-bs', name: 'break_start', value: s.break_start || '', placeholder: 'No break' })}</div>
+                <div class="field"><label class="f" for="s-be">Break ends</label>${timeInput({ id: 's-be', name: 'break_end', value: s.break_end || '', placeholder: 'No break' })}</div>
+              </div>
+              <p class="hint set-brk">The desktop app reminds people when the break starts and ends. <button type="button" class="linkbtn" data-act="set-nobreak">No fixed break</button></p>
+              ${row('Working days', '', html`<div class="days" role="group" aria-label="Working days">${DAYS.map(([v, n]) => html`<label><input type="checkbox" name="wd" value="${v}" ${wd.has(v) ? raw('checked') : ''}><span>${n}</span></label>`)}</div>`, { wide: true })}`)}
+            ${card('On time and targets', html`
+              ${row('Grace period', 'Starting this late still counts as on time.', num('s-gr', 'grace_min', s.grace_min, 0, 120, 'min'), { id: 's-gr' })}
+              ${row('Weekly target', 'Hours each person aims for in a week.', num('s-wt', 'weekly_h', s.weekly_target_min / 60, 0, 100, 'hours', 0.5), { id: 's-wt' })}
+              ${row('Time zone', 'The default for everyone. Set each remote person’s own zone on the People page.', html`<select id="s-tz" name="tz">${zoneOptions(s.tz_name || null, { fixed: s.tz_name ? null : s.tz_offset_min })}</select>`, { id: 's-tz' })}`)}`)}
+          ${sec('timeoff', 'Paid days, who approves, and public holidays.', html`
+            ${card('', html`
+              ${row('Paid days off', 'Each person gets these every month. Unused days don’t carry over; unpaid days are always allowed.', num('s-lv', 'paid_leave_per_month', s.paid_leave_per_month ?? 1, 0, 31, 'a month'), { id: 's-lv' })}
+              ${row('Managers approve time off', 'For the people they manage: approve, decline and record time off. Off: only you do. Nobody approves their own.', sw('managers_approve_leave', s.managers_approve_leave !== false, 's-ma'), { id: 's-ma', tog: true })}
+              ${row('Not next to weekends', 'Time off on a day next to a weekend or a holiday (a Friday or a Monday) is only allowed in an emergency.', sw('no_sandwich_leave', s.no_sandwich_leave !== false, 's-sw'), { id: 's-sw', tog: true })}`)}
+            ${card('', row('Public holidays', 'Nobody is marked absent on them.', html`<span class="sx-hol">${holidays ? plural(holidays, 'holiday') : 'None added yet'}<a class="btn sm${holidays ? '' : ' primary'}" href="#/timeoff">${holidays ? 'See them' : 'Add holidays'}</a></span>`))}`)}
+          ${sec('tasks', 'How assigned work is counted as done.', card('', row('Review before done', 'Assigned tasks go to a manager or the project manager before they count as done. Task accuracy on Performance is the share approved first time.', sw('task_review_required', s.task_review_required !== false, 's-rv'), { id: 's-rv', tog: true })))}
+          ${sec('shots', 'What the desktop app captures, and what counts as working.', html`
+            ${card('Screenshots', html`
+              ${row('Per 10 minutes', 'The company default. Teams and people can have their own on People.', radios('shots_per_10', s.shots_per_10, SHOTS, 'Screenshots per 10 minutes'))}
+              <div data-ruler>${shotRuler(s.shots_per_10)}</div>
+              ${row('Screens to capture', 'People work on their own computers, so other monitors are left out by default.', radios('capture_screens', s.capture_screens === 'all' ? 'all' : 'active', [['active', 'The one in use'], ['all', 'All screens']], 'Screens to capture'))}
+              ${row('Blur screenshots', 'Blurred on the person’s computer before sending: you see that work is happening, not what is on screen.', sw('blur_shots', s.blur_shots, 's-blur'), { id: 's-blur', tog: true })}
+              ${row('Keep screenshots for', 'Older ones are deleted on their own.', num('s-rd', 'retention_days', s.retention_days, 1, 3650, 'days'), { id: 's-rd' })}
+              ${row('People can delete their own', 'They can always see their screenshots and who opened each one.', sw('employees_can_delete_shots', s.employees_can_delete_shots, 's-del'), { id: 's-del', tog: true })}`)}
+            ${card('Activity', html`
+              ${row('Counts as active', 'A second counts as active when the keyboard or mouse was used within this long before it. 30 seconds lets reading, thinking and scrolling count. 2 seconds is strict: only typing and moving the mouse count.', radios('active_window_secs', String([2, 30, 60].includes(s.active_window_secs) ? s.active_window_secs : 30), [['2', '2 seconds'], ['30', '30 seconds'], ['60', '1 minute']], 'Counts as active'))}
+              ${row('Idle after', 'With no keyboard or mouse for this long, the time shows as idle and no screenshots are taken.', num('s-il', 'idle_limit_min', s.idle_limit_min, 1, 120, 'min'), { id: 's-il' })}`)}`)}
+          ${sec('privacy', 'Painted black on the person’s computer before a screenshot leaves it, so nobody ever sees them.', html`
+            ${card('', html`
+              <div class="srow tog"><div class="srow-t"><span class="srow-l">Password managers</span><p>Always hidden: passwords would be readable in screenshots.</p></div><div class="srow-c"><span class="lockd">${icon('lock')}Always hidden</span></div></div>
+              ${PRIVATE_KINDS.map(([k, label, hint]) => row(label, hint, sw(`bo_${k}`, !s.blackout_categories || s.blackout_categories[k] !== false, `s-bo-${k}`), { id: `s-bo-${k}`, tog: true }))}`)}
+            ${card('Also hide', html`<div class="srow wide sx-tags"><div class="srow-t"><label for="s-bo-add">Apps and sites</label><p>Matches the app name or window title, so a site open in any browser is covered too. Press Enter to add.</p></div>
+                <div class="srow-c"><input type="hidden" name="blackout_apps" value="${extra.join(', ')}" data-initial="${extra.join(', ')}" data-tags-value>
+                  <div class="tags" data-tags>${extra.map((t) => html`<span class="tag-x">${t}<button type="button" data-act="set-tag-rm" data-tag="${t}" aria-label="Stop hiding ${t}">${icon('x')}</button></span>`)}
+                    <input id="s-bo-add" data-tag-add placeholder="${extra.length ? 'Add another' : 'Add an app or site, like Gmail'}" maxlength="40" autocomplete="off"></div></div></div>`)}`)}
+          ${sec('open', 'What colleagues can see about each other.', card('', html`
+            ${row('Who sees colleagues’ status', 'Working, on a break, idle or not started, and hours today. Never screenshots or activity. Widening it asks everyone to agree again.', html`<select id="s-tv" name="team_visibility">${[['everyone', 'Everyone in the company'], ['team', 'Only their own team'], ['off', 'Nobody, only managers']].map(([v, t]) => html`<option value="${v}" ${(s.team_visibility || 'everyone') === v ? raw('selected') : ''}>${t}</option>`)}</select>`, { id: 's-tv' })}
+            ${row('Only the newest desktop app starts the timer', 'Older apps show “Update to start your timer”. A timer already running keeps going.', sw('require_latest_app', s.require_latest_app !== false, 's-rl'), { id: 's-rl', tog: true })}`))}
+          ${sec('live', 'When a running timer counts as gone quiet.', card('', html`
+            ${row('“No signal” after', 'A running timer that hasn’t been heard from.', num('s-ns', 'no_signal_min', s.no_signal_min, 1, 60, 'min'), { id: 's-ns' })}
+            ${row('Close a silent session after', 'It ends at the last time the app was heard from.', num('s-st', 'stale_min', s.stale_min, 5, 240, 'min'), { id: 's-st' })}`))}
+            <p class="err sx-ferr" data-err></p><button type="submit" hidden>Save</button>
+          </form>
+          ${mail ? sec('reports', 'After the last shift of each work day, the report is emailed with the PDF attached.', card('', mailForm(mail, row, sw))) : ''}
+          ${gifs ? sec('chat', 'GIFs in every chat, for everyone.', card('', html`
+            <form class="gif-set" data-submit="gif-key" novalidate>
+              ${row('GIF search', gifs.has_key ? html`On, from <b>${gifs.provider === 'tenor' ? 'Tenor' : 'GIPHY'}</b>. Paste a new key to change it.` : 'Free from developers.giphy.com, or a Tenor key from Google Cloud.',
+                html`<div class="gif-in"><input id="s-gif" name="key" autocomplete="off" spellcheck="false" aria-label="GIF search key" placeholder="${gifs.has_key ? `Key ending ${gifs.hint}` : 'Paste a GIPHY or Tenor key'}"><button type="submit" class="btn">Save key</button>${gifs.has_key ? html`<button type="button" class="btn" data-act="gif-off">Turn off</button>` : ''}</div><span class="err" data-err></span>`, { wide: true })}
+            </form>`)) : ''}
 
-        ${mail ? sec('reports', 'Shift report email', 'After the last shift of each work day, the report is emailed with the PDF attached. Staffwarden sends it from a mailbox you choose.', mailForm(mail, row, sw)) : ''}
-        <div class="set-tiles${gifs ? ' two' : ' one'}">
-        ${sec('storage', 'Storage', '', row(`${plural(storage.screenshots, 'screenshot')} stored`, html`Using <b>${bytes(storage.bytes)}</b>. Anything older than ${s.retention_days} days is removed on its own.`, html`<button class="btn danger" data-act="purge">Delete expired now</button>`))}
-        ${gifs ? sec('chat', 'Chat', 'GIFs in every chat, for everyone.', html`
-          <form class="gif-set" data-submit="gif-key" novalidate>
-            ${row('GIF search', gifs.has_key ? html`On, from <b>${gifs.provider === 'tenor' ? 'Tenor' : 'GIPHY'}</b>. Paste a new key to change it.` : 'Free from developers.giphy.com, or a Tenor key from Google Cloud. GIFs come through Staffwarden, so nobody’s browser talks to them directly.',
-              html`<div class="gif-in"><input id="s-gif" name="key" autocomplete="off" spellcheck="false" aria-label="GIF search key" placeholder="${gifs.has_key ? `Key ending ${gifs.hint}` : 'Paste a GIPHY or Tenor key'}"><button type="submit" class="btn">Save key</button>${gifs.has_key ? html`<button type="button" class="btn" data-act="gif-off">Turn off</button>` : ''}</div><span class="err" data-err></span>`, { wide: true })}
-          </form>`) : ''}
-        </div>
+          <div class="sx-bar" data-own="sx-bar" hidden role="region" aria-label="Unsaved changes"></div>
         </div>
       </div>`;
   },
   after(view, d, q) {
-    setupForm(view); spy(view); if (d) companyAfter(view, d.co);
-    // a link to one section (the billing note at the top of the page): straight there, once
-    const sec = q && q.get && q.get('sec');
-    if (sec && secShown !== location.hash) { secShown = location.hash; const t = document.getElementById(`set-${sec}`), nav = view.querySelector('.set-nav'); if (t) setTimeout(() => window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - (nav ? nav.offsetHeight : 0) - 24 }), 60); }
+    const sx = view.querySelector('.sx'); if (!sx) return;
+    if (d) companyAfter(view, d.co);
+    setupForm();
+    const cur = sx.dataset.sec;
+    snapAll(view);
+    updateBar();
+    // a new section starts at the top; a search result goes straight to its row
+    if (cur !== lastSec) { lastSec = cur; if (!pendingHl) window.scrollTo(0, 0); }
+    if (pendingHl && pendingHl.sec === cur) { const p = pendingHl; pendingHl = null; setTimeout(() => flashRow(p), 30); }
   },
 };
+
+// what needs the owner's attention, at the top of the overview
+function needsYou({ s, mail, co, acct }) {
+  const items = [];
+  const b = acct && acct.bill;
+  const when = (iso) => new Date(iso).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  if (b && b.owed) items.push(['bad', 'wallet', 'Your card was declined', 'Update it or tracking pauses for everyone.', 'Open billing', '#/settings?sec=billing']);
+  else if (b && b.status === 'trial' && !b.card && !b.comped && (b.trial_days_left ?? 99) <= 3) items.push(['warn', 'wallet', b.trial_days_left ? `${plural(b.trial_days_left, 'day')} left in your trial` : 'Your trial ends today', 'Add a card so nothing stops.', 'Add a card', '#/settings?sec=billing']);
+  if (mail && mail.on && mail.last_error && (!mail.last_sent_at || mail.last_error_at > mail.last_sent_at)) items.push(['bad', 'mail', 'The shift report email failed', `${when(mail.last_error_at)}: ${mail.last_error}`, 'Fix it', '#/settings?sec=reports']);
+  if (!s.holidays_this_year) items.push(['warn', 'sun', `No public holidays for ${new Date().getFullYear()}`, 'Until you add them, people are marked absent on holidays.', 'Add holidays', '#/timeoff']);
+  if (co && !(co.images && co.images.logo)) items.push(['warn', 'building', 'No logo on payslips yet', 'Your logo goes on payslips, certificates and client statements.', 'Add your logo', '#/settings?sec=company']);
+  return html`<div class="sx-need"><h3>Needs you</h3>${items.length ? items.map(([tone, ic, t, sub, b2, href]) => html`<div class="sx-nd"><span class="sx-ic ${tone}">${icon(ic)}</span><span class="t"><b>${t}</b><span>${sub}</span></span><a class="btn sm" href="${href}">${b2}</a></div>`)
+    : html`<p class="sx-none">${icon('check')}Nothing needs you right now.</p>`}</div>`;
+}
 
 // ---- emailing the shift report ----
 const PROVIDERS = [['Hostinger', 'smtp.hostinger.com', 465], ['Gmail', 'smtp.gmail.com', 465], ['Outlook', 'smtp.office365.com', 587]];
@@ -221,7 +269,7 @@ const rmBody = (f) => ({ on: f.querySelector('[name=on]').checked, to: f.querySe
 actions['report-mail'] = async (form) => {
   const err = form.querySelector('[data-err]'), btn = form.querySelector('button[type=submit]');
   err.textContent = ''; btn.disabled = true;
-  try { const r = await put('/api/shift-reports/email', rmBody(form)); rmClean(form); toast(r.on ? `Shift reports will be emailed to ${r.to.join(', ')}` : 'Saved. The email is off'); S.refresh(); }
+  try { const r = await put('/api/shift-reports/email', rmBody(form)); rmClean(form); toast(r.on ? `Shift reports will be emailed to ${r.to.join(', ')}` : 'Saved. The email is off'); S.refresh(); return true; }
   catch (e) { err.textContent = errMsg(e); } finally { btn.disabled = false; }
 };
 // filled in by a button, so marked as edited: a live refresh of the page must not put the old values back
@@ -244,10 +292,8 @@ actions['rm-test'] = async (el) => {
   } finally { el.disabled = false; el.textContent = label; }
 };
 
-// ---- the live parts: the shift picture, the screenshot ruler, the tags, and the save bar ----
+// ---- the live parts: the shift picture, the screenshot ruler, the tags ----
 const formOf = () => document.querySelector('[data-setform]');
-const snapshot = (f) => JSON.stringify([...new FormData(f).entries()]);
-let initial = null;
 function setupForm() {
   const f = formOf(); if (!f) return;
   if (!f.dataset.ready) {
@@ -255,20 +301,14 @@ function setupForm() {
     f.addEventListener('input', () => refreshForm(f));
     f.addEventListener('change', () => refreshForm(f));
   }
-  // what the page was loaded with (fields being edited keep their value through live refreshes)
-  if (!f.querySelector('[data-dirty]')) initial = snapshot(f);
   refreshForm(f);
 }
 function values(f) { const fd = new FormData(f); return Object.fromEntries(['shift_start', 'shift_end', 'break_start', 'break_end', 'grace_min'].map((k) => [k, fd.get(k)])); }
 function refreshForm(f) {
   const strip = f.querySelector('[data-strip]'); if (strip) strip.innerHTML = shiftStrip(values(f)).toString();
   const ruler = f.querySelector('[data-ruler]'); if (ruler) ruler.innerHTML = shotRuler(Number(new FormData(f).get('shots_per_10')) || 0).toString();
-  const changed = initial != null && snapshot(f) !== initial;
-  const bar = f.querySelector('[data-setbar]');
-  if (bar) { bar.hidden = !changed; document.body.classList.toggle('set-dirty', changed); }
 }
 document.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { const f = formOf(); if (f && !f.querySelector('[data-setbar]').hidden) { e.preventDefault(); f.requestSubmit(); } }
   if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-tag-add]')) { e.preventDefault(); addTag(e.target); }
 });
 document.addEventListener('focusout', (e) => { if (e.target.matches && e.target.matches('[data-tag-add]') && e.target.value.trim()) addTag(e.target); });
@@ -280,46 +320,183 @@ function setTags(f, list) {
   for (const t of list) input.insertAdjacentHTML('beforebegin', html`<span class="tag-x">${t}<button type="button" data-act="set-tag-rm" data-tag="${t}" aria-label="Stop hiding ${t}">${icon('x')}</button></span>`.toString());
   input.placeholder = list.length ? 'Add another' : 'Add an app or site, like Gmail';
   hidden.dataset.dirty = '1';
-  refreshForm(f);
+  refreshForm(f); updateBar();
 }
 function addTag(input) {
   const f = formOf(), v = input.value.replace(/,/g, ' ').trim(); if (!v) return;
   const list = tagValues(f);
   if (!list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v);
-  input.value = '';
+  input.value = ''; delete input.dataset.dirty;
   setTags(f, list);
 }
 actions['set-tag-rm'] = (el) => { const f = formOf(); setTags(f, tagValues(f).filter((x) => x !== el.dataset.tag)); };
-// the strip follows the page: the section in view is the one lit up
-let spyObs = null;
-function spy(view) {
-  if (spyObs) spyObs.disconnect();
-  const nav = view.querySelector('.set-nav'); if (!nav || !('IntersectionObserver' in window)) return;
-  // once the section tiles stick to the top, they shrink to one line of names you can slide through
-  const sent = view.querySelector('.set-sentinel');
-  if (sent) { if (stuckObs) stuckObs.disconnect(); stuckObs = new IntersectionObserver(([e]) => nav.classList.toggle('stuck', !e.isIntersecting && e.boundingClientRect.top < 0)); stuckObs.observe(sent); }
-  const seen = new Map();
-  spyObs = new IntersectionObserver((list) => {
-    for (const e of list) seen.set(e.target.id, e.isIntersecting ? e.intersectionRect.top : null);
-    let best = null, top = Infinity;
-    for (const [id, t] of seen) if (t != null && t < top) { top = t; best = id; }
-    if (!best || nav.dataset.jumping) return;
-    for (const b of nav.querySelectorAll('button')) { const on = `set-${b.dataset.to}` === best; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
-    const cur = nav.querySelector('button.on'); if (cur && nav.scrollWidth > nav.clientWidth) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, { rootMargin: `-${Math.round(nav.offsetHeight + 30)}px 0px -50% 0px` });   // below the strip, which stays at the top
-  for (const sec of view.querySelectorAll('.sset[id^="set-"]')) spyObs.observe(sec);
-}
-let stuckObs = null;
-actions['set-jump'] = (el) => {
-  el.parentElement.dataset.jumping = '1'; setTimeout(() => { delete el.parentElement.dataset.jumping; }, 700); el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); const t = document.getElementById(`set-${el.dataset.to}`); if (t) t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); };
-actions['set-nobreak'] = () => { const f = formOf(); for (const n of ['break_start', 'break_end']) { const i = f.querySelector(`[name=${n}]`); i.value = ''; i.dataset.dirty = '1'; } refreshForm(f); };
-actions['set-discard'] = () => {
-  const f = formOf(); f.reset();
-  f.querySelectorAll('[data-dirty]').forEach((el) => delete el.dataset.dirty);
-  const hidden = f.querySelector('[data-tags-value]'); setTags(f, String(hidden.dataset.initial || '').split(',').map((x) => x.trim()).filter(Boolean)); delete hidden.dataset.dirty;
-  f.querySelector('[data-err]').textContent = '';
-  refreshForm(f);
+actions['set-nobreak'] = () => { const f = formOf(); for (const n of ['break_start', 'break_end']) { const i = f.querySelector(`[name=${n}]`); i.value = ''; i.dataset.dirty = '1'; } refreshForm(f); updateBar(); };
+
+// ---- one save bar for every section ----
+// Every form that saves settings is on the page at once (only the open section shows), so a change
+// made in one section is still there after moving to another. The bar lists what changed, and Save
+// saves each changed form in turn.
+const SAVES = ['save-settings', 'save-formats', 'save-ts', 'save-cal', 'co-save', 'report-mail'];
+const saveForms = () => Array.from(document.querySelectorAll('.sx-main form[data-submit]')).filter((f) => SAVES.includes(f.dataset.submit));
+const init = new WeakMap();                       // form -> Map(field name -> value as loaded)
+const fieldsOf = (f) => {
+  const m = new Map();
+  for (const el of f.elements) {
+    if (!el.name || el.disabled || /^(file|submit|button|search)$/.test(el.type) || el.matches('[data-tag-add]')) continue;
+    const v = el.type === 'checkbox' ? (el.checked ? el.value || 'on' : '') : el.type === 'radio' ? (el.checked ? el.value : null) : el.value;
+    if (!m.has(el.name)) m.set(el.name, []);
+    if (v !== null && v !== '') m.get(el.name).push(v); else if (el.type !== 'radio' && el.type !== 'checkbox') m.get(el.name).push('');
+  }
+  for (const [k, v] of m) m.set(k, JSON.stringify(v));
+  return m;
 };
+const busyField = (f, name) => Array.from(f.elements).some((el) => el.name === name && (el.dataset.dirty || document.activeElement === el));
+// what the page shows from the server is the starting point; a field being edited keeps the one it had
+function snapAll() {
+  for (const f of saveForms()) {
+    const now = fieldsOf(f), old = init.get(f) || new Map();
+    for (const [k, v] of now) if (!old.has(k) || !busyField(f, k)) old.set(k, v);
+    init.set(f, old);
+  }
+}
+const changedIn = (f) => { const now = fieldsOf(f), old = init.get(f); if (!old) return []; return [...now].filter(([k, v]) => old.has(k) && old.get(k) !== v).map(([k]) => k); };
+const fieldEl = (f, name) => Array.from(f.elements).find((el) => el.name === name);
+const secOf = (el) => { const s = el && el.closest('.sset'); return s ? s.id.replace(/^set-/, '') : ''; };
+function labelOf(f, name) {
+  if (name === 'wd') return 'Working days';
+  if (name === 'brand') return 'Brand colour';
+  const el = fieldEl(f, name); if (!el) return name;
+  const rowEl = el.closest('.srow'), field = el.closest('.field');
+  const t = (field && field.querySelector('label')) || (rowEl && rowEl.querySelector('.srow-t label, .srow-t .srow-l'));
+  return ((t && t.textContent) || el.getAttribute('aria-label') || name).replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+let saving = false, barErr = '';
+function updateBar() {
+  const bar = document.querySelector('.sx-bar'); if (!bar) return;
+  const list = [];
+  for (const f of saveForms()) for (const n of changedIn(f)) list.push({ f, n, sec: secOf(fieldEl(f, n)) });
+  const secs = [...new Set(list.map((x) => x.sec).filter(Boolean))];
+  for (const a of document.querySelectorAll('.sx-ni[data-sx]')) { const d = a.querySelector('.sx-dot'); if (d) d.hidden = !secs.includes(a.dataset.sx); }
+  document.body.classList.toggle('set-dirty', !!list.length);
+  if (!list.length && !barErr) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.hidden = false;
+  const names = [...new Set(list.map((x) => labelOf(x.f, x.n)))];
+  const where = secs.map((k) => TITLE[k] || k);
+  bar.innerHTML = html`<div class="sx-bt"><b>${list.length ? plural(names.length, 'unsaved change') : 'Not saved'}</b>${barErr ? html`<span class="err" role="alert">${barErr}</span>` : html`<span>${where.length ? `In ${where.join(', ')}: ` : ''}${names.join(', ')}</span>`}</div>
+    <button type="button" class="btn" data-act="sx-discard" ${saving ? raw('disabled') : ''}>Discard</button><button type="button" class="btn primary" data-act="sx-save" ${saving || !list.length ? raw('disabled') : ''}>${saving ? 'Saving…' : 'Save changes'}</button>`.toString();
+}
+document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('.sx-main form') && !e.target.matches('[data-tag-add]')) { barErr = ''; updateBar(); } });
+document.addEventListener('change', (e) => { if (e.target.closest && e.target.closest('.sx-main form')) { barErr = ''; setTimeout(updateBar); } });
+// Enter in a field, or ⌘S / Ctrl+S, saves everything that changed, like the bar does
+document.addEventListener('submit', (e) => {
+  const f = e.target; if (!f.closest || !f.closest('.sx-main') || !SAVES.includes(f.dataset.submit)) return;
+  e.preventDefault(); e.stopPropagation(); saveAll();
+}, true);
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && document.querySelector('.sx-bar:not([hidden])')) { e.preventDefault(); saveAll(); }
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).nodeName || '') && !document.activeElement?.isContentEditable) {
+    const box = Array.from(document.querySelectorAll('[data-sx-find]')).find((x) => x.offsetParent); if (box) { e.preventDefault(); box.focus(); }
+  }
+});
+async function saveAll() {
+  if (saving) return;
+  const todo = saveForms().filter((f) => changedIn(f).length);
+  if (!todo.length) return;
+  saving = true; barErr = ''; updateBar();
+  let failed = null;
+  for (const f of todo) {
+    const er = f.querySelector('[data-err]'); if (er) er.textContent = '';
+    const bad = timeProblem(f);
+    if (bad) { failed = { f, msg: bad.message, el: bad.el }; break; }
+    let ok = false;
+    try { ok = (await actions[f.dataset.submit](f)) === true; } catch (e) { if (er) er.textContent = errMsg(e); }
+    if (!ok) { failed = { f, msg: (er && er.textContent) || 'Couldn’t save this. Try again.' }; break; }
+    f.querySelectorAll('[data-dirty]').forEach((x) => delete x.dataset.dirty);
+    init.set(f, fieldsOf(f));
+  }
+  saving = false;
+  if (failed) {
+    const el = failed.el || fieldEl(failed.f, changedIn(failed.f)[0]);
+    const k = secOf(el);
+    barErr = `${TITLE[k] ? `${TITLE[k]}: ` : ''}${failed.msg}`;
+    if (k && document.querySelector('.sx').dataset.sec !== k) { pendingHl = null; location.hash = `#/settings?sec=${k}`; }
+    if (el) setTimeout(() => { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); }, 120);
+  } else if (todo.length > 1) toast('Saved. Desktop apps pick it up when they next start a session.');
+  updateBar();
+}
+actions['sx-save'] = () => saveAll();
+actions['sx-discard'] = () => {
+  barErr = '';
+  for (const f of saveForms()) {
+    f.querySelectorAll('[data-dirty]').forEach((x) => delete x.dataset.dirty);
+    const er = f.querySelector('[data-err]'); if (er) er.textContent = '';
+    if (f.dataset.submit === 'report-mail') rmClean(f);
+    f.reset();
+    const tags = f.querySelector('[data-tags-value]'); if (tags) setTags(f, String(tags.dataset.initial || '').split(',').map((x) => x.trim()).filter(Boolean));
+    if (tags) delete tags.dataset.dirty;
+    init.delete(f);
+  }
+  // put back what the server has (a refresh redraws every field that is no longer being edited)
+  const bar = document.querySelector('.sx-bar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+  document.querySelectorAll('.sx-dot').forEach((d) => { d.hidden = true; });
+  S.refreshNow();
+};
+
+// ---- finding a setting ----
+function indexAll() {
+  const out = [];
+  for (const secEl of document.querySelectorAll('.sx-main .sset[id^="set-"]')) {
+    const k = secEl.id.slice(4); if (!TITLE[k]) continue;
+    const lead = (secEl.querySelector(':scope > header p') || {}).textContent || '';
+    out.push({ k, i: -1, t: TITLE[k], h: lead, extra: ALSO[k] || '' });
+    secEl.querySelectorAll('.srow, .co-sec, .field').forEach((r, i) => {
+      if (r.matches('.field') && r.closest('.srow')) return;
+      const t = (r.querySelector(':scope > .srow-t label, :scope > .srow-t .srow-l, :scope > h3, :scope > label') || {}).textContent;
+      if (!t || !t.trim()) return;
+      const h = (r.querySelector(':scope > .srow-t p, :scope > p.hint') || {}).textContent || '';
+      out.push({ k, i, t: t.replace(/\s+/g, ' ').trim(), h: h.replace(/\s+/g, ' ').trim(), extra: '' });
+    });
+  }
+  return out;
+}
+function runFind(q) {
+  const box = document.querySelector('.sx-res'); if (!box) return;
+  const v = q.trim().toLowerCase();
+  document.querySelectorAll('[data-sx-find]').forEach((x) => { if (x.value !== q) x.value = q; });
+  if (!v) { box.hidden = true; box.innerHTML = ''; document.querySelector('.sx')?.classList.remove('finding'); return; }
+  const words = v.split(/\s+/);
+  const hits = indexAll().map((x) => {
+    const hay = `${x.t} ${x.h} ${TITLE[x.k]} ${x.extra}`.toLowerCase();
+    if (!words.every((w) => hay.includes(w))) return null;
+    const score = (x.t.toLowerCase().includes(v) ? 0 : 2) + (x.i < 0 ? 0 : 1);
+    return { ...x, score };
+  }).filter(Boolean).sort((a, b) => a.score - b.score).slice(0, 20);
+  document.querySelector('.sx')?.classList.add('finding');
+  box.hidden = false;
+  box.innerHTML = html`<header class="sx-resh"><h2>${hits.length ? `${plural(hits.length, 'setting')} for “${q.trim()}”` : `Nothing called “${q.trim()}”`}</h2><p>${hits.length ? 'Choose one to go straight to it.' : 'Try a word like screenshots, break, holidays or email.'}</p></header>
+    ${hits.length ? html`<div class="sx-hits">${hits.map((x) => html`<button type="button" class="sx-hit" data-act="sx-go" data-sec="${x.k}" data-i="${x.i}"><small>${x.i < 0 ? (GROUPS.find(([, ks]) => ks.includes(x.k)) || ['Settings'])[0] : TITLE[x.k]}</small><b>${x.t}</b>${x.h ? html`<span>${x.h}</span>` : ''}</button>`)}</div>` : ''}`.toString();
+}
+document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('[data-sx-find]')) { runFind(e.target.value); } });
+document.addEventListener('keydown', (e) => {
+  if (!e.target.matches || !e.target.matches('[data-sx-find]')) return;
+  if (e.key === 'Escape') { runFind(''); e.target.blur(); }
+  if (e.key === 'Enter') { e.preventDefault(); const first = document.querySelector('.sx-hit'); if (first) first.click(); }
+});
+actions['sx-go'] = (el) => {
+  const p = { sec: el.dataset.sec, i: Number(el.dataset.i) };
+  runFind('');
+  if (document.querySelector('.sx').dataset.sec === p.sec) flashRow(p);
+  else { pendingHl = p; location.hash = `#/settings?sec=${p.sec}`; }
+};
+function flashRow({ sec, i }) {
+  const secEl = document.getElementById(`set-${sec}`); if (!secEl) return;
+  const rows = Array.from(secEl.querySelectorAll('.srow, .co-sec, .field'));
+  const r = i >= 0 ? rows[i] : null;
+  if (!r) { window.scrollTo(0, 0); return; }
+  r.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  r.classList.remove('sx-flash'); void r.offsetWidth; r.classList.add('sx-flash');
+  const input = r.querySelector('input:not([type=hidden]), select, textarea'); if (input) input.focus({ preventScroll: true });
+}
 
 actions['gif-key'] = async (form) => {
   const key = form.querySelector('[name=key]').value.trim(), err = form.querySelector('[data-err]');
@@ -347,9 +524,9 @@ actions['save-settings'] = async (form) => {
   try {
     await put('/api/settings', body);
     form.querySelectorAll('[data-dirty]').forEach((el) => delete el.dataset.dirty);
-    initial = null;
-    toast('Settings saved. Desktop apps pick them up when they next start a session.');
+    toast('Saved. Desktop apps pick it up when they next start a session.');
     S.refresh();
+    return true;
   } catch (e) { err.textContent = errMsg(e); } finally { btn.disabled = false; }
 };
 actions.purge = async () => {
