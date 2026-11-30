@@ -7,6 +7,8 @@ import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
 import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
 import { formatsBlock } from './formats.js';
+import { tsBlock } from './tsapproval.js';
+import { calBlock } from './calendar.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
@@ -14,7 +16,7 @@ const bytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e
 // The settings page: a list of sections on the left (each with what it is set to now), the sections on
 // the right as plain rows (what it is, then the control), a picture of the shift that follows the times
 // as they are typed, and a save bar that only appears once something has changed.
-const SECTIONS = [['billing', 'Billing'], ['company', 'Your company'], ['account', 'Account'], ['formats', 'Country and formats'], ['hours', 'Working hours'], ['shots', 'Screenshots'], ['privacy', 'Private windows'], ['tasks', 'Tasks'], ['open', 'Transparency'], ['live', 'Live status'], ['reports', 'Report email'], ['storage', 'Storage'], ['chat', 'Chat']];
+const SECTIONS = [['billing', 'Billing'], ['company', 'Your company'], ['account', 'Account'], ['formats', 'Country and formats'], ['hours', 'Working hours'], ['timesheets', 'Timesheet approval'], ['integrations', 'Google Calendar'], ['shots', 'Screenshots'], ['privacy', 'Private windows'], ['tasks', 'Tasks'], ['open', 'Transparency'], ['live', 'Live status'], ['reports', 'Report email'], ['storage', 'Storage'], ['chat', 'Chat']];
 // the kinds of private window; each is hidden unless switched off (password managers always are)
 export const PRIVATE_KINDS = [
   ['messaging', 'Messaging apps', 'WhatsApp, Telegram, Signal and others.'],
@@ -33,7 +35,7 @@ const dayRun = (wd) => {
   return run ? `${on[0]}–${on[on.length - 1]}` : on.join(', ') || 'No days';
 };
 
-const SEC_ICON = { billing: 'wallet', account: 'users', company: 'bank', hours: 'clock', shots: 'camera', privacy: 'lock', tasks: 'tasks', open: 'eye', live: 'pulse', reports: 'file', storage: 'db', chat: 'chats' };
+const SEC_ICON = { billing: 'wallet', account: 'users', company: 'bank', hours: 'clock', timesheets: 'check', integrations: 'cal', shots: 'camera', privacy: 'lock', tasks: 'tasks', open: 'eye', live: 'pulse', reports: 'file', storage: 'db', chat: 'chats' };
 // one short line under each section's name in the strip: what it's set to now
 function summaries(s, { storage, gifs, mail, co, bill } = {}) {
   const wd = new Set(String(s.work_days).split(',').map(Number));
@@ -44,6 +46,8 @@ function summaries(s, { storage, gifs, mail, co, bill } = {}) {
     formats: (() => { const c = (s.countries || []).find((x) => x.code === s.country); return `${c ? c.name : 'Formats'}, ${{ mdy: 'Nov 30, 2026', dmy: '30 Nov 2026', iso: '2026-11-30', dot: '30.11.2026' }[s.date_format || 'mdy']}`; })(),
     company: co && co.images && co.images.logo ? 'Logo and details' : co && (co.address || co.ntn) ? 'Details, no logo yet' : 'Add your logo',
     hours: `${short(s.shift_start)}–${short(s.shift_end)}, ${dayRun(wd)}`,
+    integrations: s.cal_feed && s.cal_feed.on ? 'Calendar links on' : 'Off',
+    timesheets: { week: 'Weekly', two: 'Every 2 weeks', month: 'Monthly' }[s.ts_approval] || 'Off',
     shots: s.shots_per_10 ? `${s.shots_per_10} per 10 min` : 'Off',
     privacy: (() => { const off = PRIVATE_KINDS.filter(([k]) => s.blackout_categories && s.blackout_categories[k] === false).length; return `${off ? `${PRIVATE_KINDS.length - off + 1} of ${PRIVATE_KINDS.length + 1} hidden` : 'All hidden'}${extra ? `, +${extra}` : ''}`; })(),
     tasks: s.task_review_required !== false ? 'Review first' : 'Done when ticked',
@@ -109,6 +113,8 @@ export const settingsPage = {
         ${companyBlock(co)}
         ${acct ? accountBlock(acct) : ''}
         ${formatsBlock(s, row)}
+        ${tsBlock(s, row)}
+        ${calBlock(s)}
         <form data-submit="save-settings" data-setform novalidate>
           <div class="set-cols"><div class="set-col">
 

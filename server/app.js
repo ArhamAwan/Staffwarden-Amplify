@@ -104,6 +104,7 @@ function createApp(opts = {}) {
     // Country and formats (Settings): unset means the original look, Nov 30, 2026 · 6:00 PM · 120,000 · weeks
     // from Monday. A company made on the shared service starts from its country's own.
     country: null, dateFormat: 'mdy', timeFormat: '12', numberFormat: 'comma', weekStart: 'mon',
+    tsApproval: 'off', tsApprover: 'manager', tsSubmit: true, tsRemind: 'mon10', tsPayrollWarn: true, tsFrom: null,
   };
   const cfg = {
     dbFile: opts.dbFile || ':memory:',
@@ -500,6 +501,8 @@ function createApp(opts = {}) {
     if (ctx.shiftSweep) { try { n += ctx.shiftSweep(); } catch (e) { console.error('shift sweep', e); } }
     // after the last shift of the day: the shift report is ready
     if (ctx.shiftReportSweep) { try { n += ctx.shiftReportSweep(); } catch (e) { console.error('shift report sweep', e); } }
+    // timesheets to send, and to approve
+    if (ctx.tsSweep) { try { n += ctx.tsSweep(); } catch (e) { console.error('timesheet sweep', e); } }
     return n;
   }
   const sweeper = setInterval(() => {
@@ -552,7 +555,7 @@ function createApp(opts = {}) {
   ctx.pnotify = createPortalNotify(ctx);
   ctx.changes = createChanges(ctx);
   ctx.payroll = createPayroll(ctx);
-  for (const f of ['auth', 'people', 'projects', 'tasks', 'performance', 'timer', 'capture', 'views', 'timeoff', 'admin', 'notifications', 'explain', 'hr', 'payroll', 'clients', 'portal', 'chat', 'portal2', 'team', 'shift', 'gifs', 'dev', 'leaderboard', 'shiftreport', 'assets', 'company', 'plans', 'themes', 'notes', 'account', 'geofence']) require(`./routes/${f}`)(ctx);
+  for (const f of ['auth', 'people', 'projects', 'tasks', 'performance', 'timer', 'capture', 'views', 'timeoff', 'admin', 'notifications', 'explain', 'hr', 'payroll', 'clients', 'portal', 'chat', 'portal2', 'team', 'shift', 'gifs', 'dev', 'leaderboard', 'shiftreport', 'assets', 'company', 'plans', 'themes', 'notes', 'account', 'geofence', 'approvals', 'bulk', 'calendar']) require(`./routes/${f}`)(ctx);
 
   // ---------- server ----------
   // a file sent as it is (not as JSON), for uploads bigger than a JSON body allows

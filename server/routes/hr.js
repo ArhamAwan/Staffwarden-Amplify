@@ -276,6 +276,8 @@ module.exports = (ctx) => {
     emit('hr', u.id);
     return personOut(u, user, { full: true });
   }
+  // used by the spreadsheet import and changes to many people at once (routes/bulk.js)
+  ctx.hrSavePay = savePay; ctx.hrSaveRecord = saveRecord;
   // a payroll that isn't approved yet always shows today's pay: worked out again whenever pay changes
   function redoOpenRuns() {
     const runs = db.prepare("SELECT * FROM pay_runs WHERE status IN ('draft','review')").all();

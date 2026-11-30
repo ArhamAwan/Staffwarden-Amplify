@@ -120,25 +120,18 @@
   }
 })();
 
-// the price calculator: people on the team, monthly or yearly, a total for each plan
+// the price calculator: people on the team, and what they cost a month
 (() => {
-  const range = document.getElementById('ppl'), out = document.getElementById('ppl-n');
-  if (!range) return;
-  let yearly = true;
-  const fmt = (v) => `$${v.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(v) ? 0 : 2 })}`;
+  const range = document.getElementById('ppl'), out = document.getElementById('ppl-n'), card = document.querySelector('.op-card');
+  if (!range || !card) return;
+  const each = Number(card.dataset.each);
   const draw = () => {
     const n = Number(range.value);
     out.textContent = n;
-    for (const p of document.querySelectorAll('.plan[data-year]')) {
-      const y = Number(p.dataset.year), each = yearly ? y : Math.round(y * 1.2 * 100) / 100;
-      p.querySelector('[data-each]').textContent = fmt(each);
-      p.querySelector('[data-ppl]').textContent = `${n} people`;
-      p.querySelector('[data-total]').textContent = fmt(Math.round((yearly ? y * 12 * n : each * n) * 100) / 100);
-      p.querySelector('[data-per]').textContent = yearly ? 'a year' : 'a month';
-    }
+    card.querySelector('[data-ppl]').textContent = `${n} people`;
+    card.querySelector('[data-total]').textContent = `$${(each * n).toLocaleString('en-US')}`;
   };
   range.addEventListener('input', draw);
-  for (const b of document.querySelectorAll('.pl-tog [data-iv]')) b.addEventListener('click', () => { yearly = b.dataset.iv === 'year'; document.querySelectorAll('.pl-tog [data-iv]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); draw(); });
   draw();
 })();
 

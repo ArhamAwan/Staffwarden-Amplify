@@ -32,7 +32,7 @@ const ago = (iso) => {
 const left = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86400000));
 const COLORS = ['#1D4ED8', '#0F766E', '#B45309', '#7C3AED', '#BE185D', '#15803D', '#C2410C', '#4338CA'];
 const colorOf = (s) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
-const PLAN = { starter: 'Starter', business: 'Business', pro: 'Pro' };
+const PLAN = { standard: 'Staffwarden', starter: 'Starter (old)', business: 'Business (old)', pro: 'Pro (old)' };
 function statusPill(c) {
   if (c.demo) return c.status === 'trial' ? `<span class="pill violet"><i></i>Demo, ${c.demo_left === 0 ? 'ends today' : c.demo_left === 1 ? 'ends tomorrow' : `${c.demo_left} days left`}</span>` : '<span class="pill idle"><i></i>Demo ended</span>';
   if (c.comped) return '<span class="pill violet"><i></i>Free</span>';
@@ -185,7 +185,7 @@ async function overview() {
       .sort((a, b) => { const x = SORTS[sort.key](a), y = SORTS[sort.key](b); return (x > y ? 1 : x < y ? -1 : 0) * sort.dir; });
     const th = (k, t, cls = '') => `<th class="${cls}"><button type="button" data-sort="${k}"${sort.key === k ? ` aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${t}${sort.key === k ? `<em>${sort.dir > 0 ? '▲' : '▼'}</em>` : ''}</button></th>`;
     $('#list').innerHTML = list.length ? `<table class="t"><thead><tr>${th('name', 'Company')}<th>Plan</th>${th('status', 'Status')}${th('people', 'People', 'r')}${th('month', 'A month', 'r')}${th('created', 'Signed up')}${th('used', 'Last used')}<th></th></tr></thead><tbody>${list.map((c, i) => {
-      const trialPct = c.status === 'trial' && c.trial_ends_at ? Math.min(100, Math.max(4, 100 - (left(c.trial_ends_at) / (c.trial_days || 14)) * 100)) : null;
+      const trialPct = c.status === 'trial' && c.trial_ends_at ? Math.min(100, Math.max(4, 100 - (left(c.trial_ends_at) / (c.trial_days || 7)) * 100)) : null;
       return `<tr class="go" data-slug="${esc(c.slug)}" tabindex="0" style="--i:${Math.min(i, 14)}">
       <td><div class="co"><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><div><b>${mark(c.name)}</b><span>${mark(c.address)}${c.owner_name ? `, ${mark(c.owner_name)}` : ''}</span></div></div></td>
       <td><span class="plan ${c.plan}">${c.demo ? 'Demo' : c.comped ? 'Free' : PLAN[c.plan] || ''}${c.interval === 'month' && !c.comped && !c.demo ? ', monthly' : ''}</span></td>
@@ -215,7 +215,7 @@ async function overview() {
 const EVENT = {
   created: ['Signed up', 'star', ''], 'checkout.started': ['Opened checkout', 'card', ''], 'card.added': ['Added a card', 'card', 'g'], active: ['Active', 'ok', 'g'], paused: ['Paused', 'pause', 'r'],
   past_due: ['Card declined', 'warn', 'r'], closed: ['Closed', 'out', 'r'], closing: ['Asked to close', 'out', 'a'], reopened: ['Kept the account', 'ok', 'g'], 'plan.chosen': ['Chose a plan', 'star', ''],
-  'plan.scheduled': ['Moving plan at renewal', 'clock', 'a'], 'plan.changed': ['Changed plan', 'star', ''], seats: ['People paid for', 'ppl', ''], extended: ['Given more days', 'gift', 'a'],
+  'plan.scheduled': ['Moving plan at renewal', 'clock', 'a'], price: ['Price changed', 'money', 'g'], 'plan.changed': ['Changed plan', 'star', ''], seats: ['People paid for', 'ppl', ''], extended: ['Given more days', 'gift', 'a'],
   approved: ['Approved', 'ok', 'g'], 'demo.created': ['Demo made', 'demo', ''], 'demo.password': ['New sign-in password', 'key', ''], 'demo.emailed': ['Sign-in emailed', 'mail', ''], 'demo.refreshed': ['Samples refreshed', 'redo', ''], 'demo.made_real': ['Made a real account', 'ok', 'g'], 'demo.ended': ['Demo ended', 'pause', 'r'], flags: ['Billing changed', 'bank', ''], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
 };
 function lifecycle(c) {
@@ -255,7 +255,7 @@ async function company(slug, again = false) {
         ${c.removable ? `<button class="cn-btn danger" type="button" data-a="remove">${ic('trash')}Remove</button>` : ''}</div></section>
     ${c.demo ? `<p class="dm-strip rise" style="--i:1">${ic('demo')}<span>A demo for ${esc(c.owner_name || 'them')}. ${c.owner_waiting ? `They haven’t signed in yet.` : 'They’ve signed in and chosen their own password.'} ${c.demo_samples ? 'It has sample people and hours.' : 'No sample data in it.'} Free while it lasts; it pauses on ${day(c.trial_ends_at)}.</span></p>` : ''}
     <div class="kp">
-      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('star')}</span>Plan</div><b class="w">${c.demo ? `Demo of ${PLAN[c.plan]}` : c.comped ? 'Free' : PLAN[c.plan]}</b><span class="kp-s">${c.demo ? 'Never billed' : c.comped ? 'Every feature, nothing charged' : `Paid ${c.interval}ly`}</span></div>
+      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('star')}</span>Plan</div><b class="w">${c.demo ? 'Demo' : c.comped ? 'Free' : c.custom_cents != null ? 'Custom price' : PLAN[c.plan]}</b><span class="kp-s">${c.demo ? 'Never billed' : c.comped ? 'Every feature, nothing charged' : `${usd(c.each_cents)} a person a month${c.interval === 'year' ? ', paid yearly' : ''}`}</span></div>
       <div class="rise" style="--i:3"><div class="kp-h"><span class="cn-ic b">${ic('ppl')}</span>${c.demo ? 'People in it' : 'People paid for'}</div><b class="num" data-count="${c.seats || 0}">${c.seats || 0}</b><span class="kp-s">${c.demo ? (c.demo_samples ? 'Mostly samples, never billed' : 'Never billed') : c.manual_billing ? `Most this month ${c.seats_peak}${c.seats_peak_last ? `, last month ${c.seats_peak_last}` : ''}. Invoice for the most.` : c.monthly_cents ? `${usd(c.monthly_cents)} a month` : c.after_trial_cents ? `${usd(c.after_trial_cents)} a month after the trial` : 'Nothing charged now'}</span></div>
       <div class="rise" style="--i:4"><div class="kp-h"><span class="cn-ic g">${ic('money')}</span>Paid so far</div><b class="num" data-count="${c.paid_total_cents}" data-fmt="usd">${usd(c.paid_total_cents)}</b><span class="kp-s">${paid} payment${paid === 1 ? '' : 's'}${waiting ? `, ${waiting} declined` : ''}</span></div>
       <div class="rise" style="--i:5"><div class="kp-h"><span class="cn-ic a">${ic('clock')}</span>Last used</div><b class="w">${esc(ago(c.last_used_at).replace(/^./, (x) => x.toUpperCase()))}</b><span class="kp-s">${c.tracked_today ? `${c.tracked_today} tracked time in the last day` : 'Nobody tracked time in the last day'}</span></div>
@@ -263,6 +263,7 @@ async function company(slug, again = false) {
     ${lifecycle(c)}
     <div class="cn-cols">
       <div class="cn-col">
+        ${c.demo || c.comped ? '' : priceBox(c)}
         <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7"><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
@@ -280,6 +281,16 @@ async function company(slug, again = false) {
     try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/${path}`, body); toast(done); lastOverview = null; await company(slug, true); }
     catch (e) { btn.disabled = false; toast(e.message, true); }
   };
+  const pf = $('#pr-f');
+  if (pf) {
+    const seg = pf.querySelectorAll('[data-pm]'), cust = pf.querySelector('.pr-cust');
+    seg.forEach((x) => x.addEventListener('click', () => { seg.forEach((y) => y.setAttribute('aria-pressed', String(y === x))); cust.hidden = x.dataset.pm !== 'custom'; }));
+    pf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const custom = pf.querySelector('[data-pm="custom"]').getAttribute('aria-pressed') === 'true';
+      act(pf.querySelector('[type=submit]'), 'price', custom ? { price: pf.price.value, note: pf.note.value } : { price: null }, custom ? `${c.name}: $${Number(String(pf.price.value).replace(/[$,\s]/g, '')).toFixed(2)} a person a month` : `${c.name} is on the list price`);
+    });
+  }
   root.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', async () => {
     const a = b.dataset.a;
     if (a === 'extend') return act(b, 'extend', { days: 7 }, `${c.name} has 7 more days`);
@@ -293,7 +304,7 @@ async function company(slug, again = false) {
       if (c.demo_samples && !await confirmDlg({ title: 'Refresh the sample data?', text: 'The sample people and their two weeks are made again, up to today. Anything else in the company stays as it is.', action: 'Refresh it' })) return;
       return act(b, 'demo-refresh', {}, c.demo_samples ? 'The sample data is up to date again' : 'Sample data added');
     }
-    if (a === 'real' && await confirmDlg({ title: `Make ${esc(c.name)} a real account?`, text: `The sample people and their hours are taken out. What ${esc(first)} added stays. The demo banner goes, and a normal ${c.trial_days || 14}-day trial starts today.`, action: 'Make it real' })) return act(b, 'make-real', {}, `${c.name} is a real account now`);
+    if (a === 'real' && await confirmDlg({ title: `Make ${esc(c.name)} a real account?`, text: `The sample people and their hours are taken out. What ${esc(first)} added stays. The demo banner goes, and a normal ${c.trial_days || 7}-day trial starts today.`, action: 'Make it real' })) return act(b, 'make-real', {}, `${c.name} is a real account now`);
     if (a === 'comp') return act(b, 'flags', { comped: !c.comped }, c.comped ? `${c.name} pays again from its next bill` : `${c.name} is free now`);
     if (a === 'man') return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
     if (a === 'remove' && await confirmDlg({ title: `Remove ${c.name}?`, text: `${c.never_paid ? `${esc(c.name)} never paid, so it can go now. ` : ''}Its address stops working and everyone there is signed out. The folder moves out of the service, to <b>removed/</b> on the server; it isn’t erased, so it can still be restored by hand.`, word: c.slug, action: 'Remove the company' })) {
@@ -302,6 +313,20 @@ async function company(slug, again = false) {
       catch (e) { b.disabled = false; toast(e.message, true); }
     }
   }));
+}
+
+// a company's price: the list price, or its own (from the next bill when it pays by card)
+function priceBox(c) {
+  const custom = c.custom_cents != null;
+  const next = c.pending_plan ? `<p class="cn-note">Moves to Staffwarden at ${usd(c.list_cents)} a person at its renewal${c.closing_at ? '' : ''}.</p>` : '';
+  return `<section class="panel rise" style="--i:6"><h2>Price</h2>
+    <form id="pr-f" class="rq-act" style="border-top:0;padding-top:12px">
+      <div class="seg" role="group" aria-label="Price" style="align-self:flex-start"><button type="button" data-pm="list" aria-pressed="${!custom}">${c.legacy ? `List price, ${usd(c.list_cents)}` : `Standard, ${usd(c.list_cents)}`}</button><button type="button" data-pm="custom" aria-pressed="${custom}">Custom price</button></div>
+      <div class="pr-cust rq-2"${custom ? '' : ' hidden'}><label>A person a month, in dollars<input name="price" inputmode="decimal" autocomplete="off" value="${custom ? (c.custom_cents / 100).toFixed(2) : ''}" placeholder="3.25"></label>
+        <label>Note, only you see it<input name="note" maxlength="200" autocomplete="off" value="${esc(c.custom_note || '')}" placeholder="Agreed on a call"></label></div>
+      <p class="cn-note" style="margin:0">${c.legacy && !custom ? `On the older ${esc(c.plan_name)} plan at ${usd(c.each_cents)} a person a month. Choosing the list price moves it to the one plan${c.interval === 'year' ? ' at its renewal' : ''}.` : c.seats ? `${c.seats} ${c.seats === 1 ? 'person' : 'people'} × ${usd(c.each_cents)} = ${usd(c.seats * c.each_cents)} a month.` : 'Nobody to pay for yet.'} A new price starts from the next bill.</p>${next}
+      <div class="rq-btns"><button class="cn-btn pri" type="submit">${ic('ok')}Save price</button></div>
+    </form></section>`;
 }
 
 // ---------------- companies asking to get in ----------------
@@ -327,8 +352,8 @@ async function requests() {
       <div class="rq-note"><span>What they want it for</span><p>${r.note ? esc(r.note) : '<i class="faint">Nothing written</i>'}</p></div>
       ${flags.length && r.status === 'waiting' ? `<p class="rq-flag">${ic('warn')}<span>${flags.join('. ')}. Check before approving.</span></p>` : ''}
       ${r.status === 'waiting' && !rqDecline ? `<form class="rq-act" id="appr">
-          <div class="rq-2"><label>Free trial<select name="trial_days">${[7, 14, 30].map((n) => `<option value="${n}"${n === (d.trial_days || 14) ? ' selected' : ''}>${n} days</option>`).join('')}</select></label>
-          <label>Plan during the trial<select name="plan">${d.plans.map((p) => `<option value="${esc(p.id)}"${p.id === 'business' ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+          <div class="rq-2"><label>Free trial<select name="trial_days">${[7, 14, 30].map((n) => `<option value="${n}"${n === (d.trial_days || 7) ? ' selected' : ''}>${n} days</option>`).join('')}</select></label>
+          <input type="hidden" name="plan" value="standard"></div>
           <label><span>A note in their email <span class="faint">Optional</span></span><textarea name="message" rows="2" maxlength="500" placeholder="Welcome aboard. Reply if you want help moving your timesheets over."></textarea></label>
           <div class="rq-btns"><button class="cn-btn pri big" type="submit">${ic('ok')}Approve and send the setup link</button><button class="cn-btn danger big" type="button" id="dec">Decline</button></div>
         </form>`
@@ -336,7 +361,7 @@ async function requests() {
           <label><span>Why, in their email <span class="faint">Optional, they see this</span></span><textarea name="message" rows="3" maxlength="500" placeholder="We only open to registered companies for now."></textarea></label>
           <div class="rq-btns"><button class="cn-btn danger big" type="submit">Decline and tell them</button><button class="cn-btn big" type="button" id="back">Keep it waiting</button></div>
         </form>`
-      : `<div class="rq-act"><p class="rq-done">${r.status === 'approved' ? `Approved ${esc(ago(r.decided_at))}${r.decided_by ? ` by ${esc(r.decided_by)}` : ''}: ${esc(String(r.trial_days || 14))}-day trial on ${esc(PLAN[r.plan] || 'Business')}. The setup link works until ${esc(day(r.setup_expires_at))}; ${esc(r.name.split(' ')[0])} hasn’t used it yet.`
+      : `<div class="rq-act"><p class="rq-done">${r.status === 'approved' ? `Approved ${esc(ago(r.decided_at))}${r.decided_by ? ` by ${esc(r.decided_by)}` : ''}: ${esc(String(r.trial_days || 7))}-day trial on ${esc(PLAN[r.plan] || 'Business')}. The setup link works until ${esc(day(r.setup_expires_at))}; ${esc(r.name.split(' ')[0])} hasn’t used it yet.`
           : r.status === 'done' ? `Set up as <a href="//${esc(r.slug)}.${esc(location.host.replace(/^admin\./, ''))}" target="_blank" rel="noopener">${esc(r.slug)}</a>. It’s under Companies now.`
           : r.status === 'declined' ? `Declined ${esc(ago(r.decided_at))}${r.decided_by ? ` by ${esc(r.decided_by)}` : ''}.${r.message ? ` They were told: “${esc(r.message)}”` : ''} They can ask again after 30 days.`
           : 'They withdrew the request themselves.'}</p>
@@ -388,7 +413,7 @@ const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'lo
 async function demoNew() {
   document.title = 'New demo company · Owner console';
   if (!cfg) { try { cfg = await call('GET', '/api/console/demos/config'); env = env || { mail: cfg.mail }; } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><a class="cn-back" href="#/">${ic('back')}All companies</a><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; } }
-  const plans = cfg.plans.length ? cfg.plans : [{ id: 'starter', name: 'Starter' }, { id: 'business', name: 'Business' }, { id: 'pro', name: 'Pro' }];
+  const plans = cfg.plans.length ? cfg.plans : [{ id: 'standard', name: 'Staffwarden' }];
   root.innerHTML = `${top(envChips() + signOut)}<main class="cn-wrap dm-wrap">
     <a class="cn-back rise" style="--i:0" href="#/">${ic('back')}All companies</a>
     <div class="dm-cols">
@@ -406,7 +431,7 @@ async function demoNew() {
       <fieldset><legend>What’s in it</legend>
         <label class="dm-check"><input type="checkbox" name="sample" checked><span><b>Fill it with sample data</b><span>8 made-up people in two teams, with the last two weeks of hours, breaks, attendance, check-ins, tasks and a few time-off requests. Screenshots are plain placeholders, never anyone’s real screen.</span></span></label>
         <div class="rq-2"><label>How long the demo lasts<select name="days">${[7, 14, 30].map((n) => `<option value="${n}"${n === 14 ? ' selected' : ''}>${n} days</option>`).join('')}</select></label>
-        <label>Plan to show<select name="plan">${plans.map((p) => `<option value="${esc(p.id)}"${p.id === 'pro' ? ' selected' : ''}>${esc(p.name)}${p.id === 'pro' ? ', everything on' : ''}</option>`).join('')}</select></label></div>
+        <input type="hidden" name="plan" value="standard"></div>
       </fieldset>
       <p class="rq-flag" id="dm-err" hidden></p>
       <div class="rq-btns"><button class="cn-btn pri big" type="submit">${ic('demo')}Create demo company</button><span class="dm-free">Free while it’s a demo. Never billed.</span></div>

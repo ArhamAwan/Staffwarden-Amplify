@@ -14,7 +14,7 @@ module.exports = (ctx) => {
       shots_per_10: u.shots_per_10 ?? null, other_device: !!u.other_device, day_hours: calc.dayHours(u),
       fun_mode: viewer && viewer.role === 'owner' && u.fun_mode && (!u.fun_until || Date.parse(u.fun_until) > ctx.now()) ? u.fun_mode : null,
       effective: { tz_offset_min: calc.userTz(u), tz_name: calc.zoneOf(u), shift_start: u.shift_start || cfg.shiftStart, shift_end: u.shift_end || cfg.shiftEnd, break_start: u.break_start || cfg.breakStart || null, break_end: u.break_end || cfg.breakEnd || null, day_start_min: calc.dayStart(u), work_days: u.work_days || cfg.workDays, weekly_target_min: calc.weeklyTargetMin(u), shots_per_10: ctx.shotPolicy(u).per_10, shots_source: ctx.shotPolicy(u).source },
-      invited: !!u.invited_at && !u.joined_at, invited_at: u.invited_at || null,
+      invited: !!u.invited_at && !u.joined_at, invited_at: u.invited_at || null, invite_pending: !!u.invite_pending && !u.joined_at,
       // a login a manager made: a username instead of an email, waiting for its first sign-in
       username: !String(u.email).includes('@'), login_waiting: !!u.must_change_pw, login_expires_at: u.must_change_pw ? u.otp_expires_at || null : null,
       last_seen_at: u.last_seen_at || null, created_at: u.created_at, app_version: u.app_version || null, app_platform: u.app_platform || null,

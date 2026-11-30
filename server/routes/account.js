@@ -50,7 +50,7 @@ module.exports = (ctx) => {
     need(u && u.active, 404, 'Person not found');
     need(!u.joined_at || !u.invited_at, 400, `${u.name} has already joined`);
     const token = makeLink('invite', u.id, by && by.id, 7 * DAY);
-    db.prepare('UPDATE users SET invited_at = ? WHERE id = ?').run(nowIso(), u.id);
+    db.prepare('UPDATE users SET invited_at = ?, invite_pending = 0 WHERE id = ?').run(nowIso(), u.id);
     const link = `${base()}/#join?t=${token}`;
     const r = await ctx.mail('invite', u.email, { name: u.name.split(' ')[0], inviter: (by && by.name) || orgName(), link, screenshots: shotsOn() });
     audit(by, 'user.invited', u.id, r && r.sent ? `emailed to ${u.email}` : `link made for ${u.email} (${r && r.error ? r.error : 'not sent'})`);

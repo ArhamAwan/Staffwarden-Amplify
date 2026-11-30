@@ -60,6 +60,21 @@ function createPlatform(opts) {
     if (!keys.length) return;
     store.prepare(`UPDATE companies SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE slug = ?`).run(...keys.map((k) => fields[k]), slug);
   };
+  // what one person costs a company for a period, in cents: its own price (set in the console) for its plan,
+  // or the plan's list price
+  const eachCents = (r, plan = r.plan, interval = r.interval) => (r.custom_cents != null && plan === r.plan ? r.custom_cents * (interval === 'year' ? 12 : 1) : P.seatCents(plan, interval));
+  // a Stripe price: the configured one for the list price, else made on the spot (a custom price, or no price
+  // configured for the one plan). A subscription's item names the product it already has.
+  const lineFor = (r, plan, interval, quantity) => {
+    const id = !(r.custom_cents != null && plan === r.plan) && priceId(plan, interval);
+    return id ? { price: id, quantity } : { price_data: { currency: 'usd', unit_amount: eachCents(r, plan, interval), recurring: { interval }, product_data: { name: P.PLANS[plan].name === 'Staffwarden' ? 'Staffwarden' : `Staffwarden ${P.PLANS[plan].name}` } }, quantity };
+  };
+  async function itemPrice(r, plan, interval) {
+    const id = !(r.custom_cents != null && plan === r.plan) && priceId(plan, interval);
+    if (id) return { price: id };
+    const it = await stripe.call('GET', `/subscription_items/${r.stripe_item}`);
+    return { price_data: { currency: 'usd', unit_amount: eachCents(r, plan, interval), recurring: { interval }, product: it.price && it.price.product } };
+  }
   const reminders = (r) => { try { return JSON.parse(r.reminders || '{}') || {}; } catch { return {}; } };
   const remind = (slug, key) => { const r = row(slug); const m = reminders(r); m[key] = iso(); setRow(slug, { reminders: JSON.stringify(m) }); };
 
@@ -72,8 +87,8 @@ function createPlatform(opts) {
   const paused = (r) => r.status === 'paused' || r.status === 'closed' || r.status === 'deleted';
   // a paused or closed company keeps what its plan had when it stopped: picking a bigger plan without paying
   // (or starting a checkout and leaving) unlocks nothing until the payment comes through
-  const lower = (a, b) => (P.ORDER.indexOf(a) <= P.ORDER.indexOf(b) ? a : b);
-  const effectivePlan = (r) => (r.status === 'trial' || r.comped ? 'pro' : paused(r) && P.validPlan(r.paused_plan) ? lower(r.plan, r.paused_plan) : r.plan);
+  const lower = (a, b) => (P.RANK.indexOf(a) <= P.RANK.indexOf(b) ? a : b);
+  const effectivePlan = (r) => (r.status === 'trial' || r.comped ? 'standard' : paused(r) && P.validPlan(r.paused_plan) ? lower(r.plan, r.paused_plan) : r.plan);
   const allows = (r, feature) => P.planHas(effectivePlan(r), feature);
   const ALWAYS_GET = [/^\/api\/tasks\/summary$/, /^\/api\/client-inbox$/, /^\/api\/screenshots(\/|$)/];
   const SOFT_EMPTY = [/^\/api\/projects$/, /^\/api\/tasks$/];
@@ -170,7 +185,7 @@ function createPlatform(opts) {
     const d = opts.defaultTenant;
     defaultSlug = d.slug;
     if (!row(d.slug)) {
-      store.prepare(`INSERT INTO companies (slug, name, country, owner_email, owner_name, data_dir, status, plan, interval, comped, created_at) VALUES (?,?,?,?,?,?,'active','pro','year',1,?)`)
+      store.prepare(`INSERT INTO companies (slug, name, country, owner_email, owner_name, data_dir, status, plan, interval, comped, created_at) VALUES (?,?,?,?,?,?,'active','standard','month',1,?)`)
         .run(d.slug, d.name || d.slug, d.country || 'PK', d.ownerEmail || '', d.ownerName || '', d.dataDir, iso());
       event(d.slug, 'created', 'The company that was on this server first');
     }
@@ -281,11 +296,11 @@ function createPlatform(opts) {
     return { code, mailed: r.sent };
   }
 
-  function createCompany({ slug, name, country, size, owner, trialDays = P.TRIAL_DAYS, plan = 'business', tz = null }) {
+  function createCompany({ slug, name, country, size, owner, trialDays = P.TRIAL_DAYS, plan = P.DEFAULT_PLAN, tz = null }) {
     const c = byCode(country) || byCode('OTHER');
     const t = now();
-    store.prepare(`INSERT INTO companies (slug, name, country, size, owner_email, owner_name, status, plan, interval, trial_ends_at, created_at) VALUES (?,?,?,?,?,?,'trial',?,'year',?,?)`)
-      .run(slug, name, c.code, size || null, owner.email, owner.name, P.PLANS[plan] ? plan : 'business', iso(t + trialDays * DAY), iso(t));
+    store.prepare(`INSERT INTO companies (slug, name, country, size, owner_email, owner_name, status, plan, interval, trial_ends_at, created_at) VALUES (?,?,?,?,?,?,'trial',?,?,?,?)`)
+      .run(slug, name, c.code, size || null, owner.email, owner.name, P.PLANS[plan] ? plan : P.DEFAULT_PLAN, P.offers(plan, 'year') && !P.offers(plan, 'month') ? 'year' : 'month', iso(t + trialDays * DAY), iso(t));
     event(slug, 'created', `${owner.name} <${owner.email}>, ${c.name}`);
     const app = loadTenant(row(slug));
     const ctx = app.ctx;
@@ -308,19 +323,19 @@ function createPlatform(opts) {
   }
 
   // ---------------- billing ----------------
-  const yearValue = (plan, interval) => P.seatCents(plan, interval) * (interval === 'month' ? 12 : 1);
+  const yearValue = (r, plan, interval) => eachCents(r, plan, interval) * (interval === 'month' ? 12 : 1);
   function billingInfo(slug) {
     const r = row(slug);
     const t = now();
     const seats = countSeats(slug);
     if (seats !== r.seats) setRow(slug, { seats });
-    const each = P.seatCents(r.plan, r.interval);
+    const each = eachCents(r);
     const pays = store.prepare('SELECT at, amount_cents, currency, status, description, seats, period_start, period_end, receipt_url, pdf_url, next_try_at, failure FROM payments WHERE slug = ? ORDER BY at DESC LIMIT 24').all(slug);
     const failed = pays.find((p) => p.status === 'failed');
     let next = null;
     if (r.comped || r.demo) next = null;
     else if (r.status === 'trial') next = { at: r.trial_ends_at, amount_cents: Math.max(1, seats) * each, seats: Math.max(1, seats) };
-    else if (r.status === 'active' && r.paid_through && !r.closing_at) next = { at: r.paid_through, amount_cents: Math.max(1, seats) * P.seatCents(r.pending_plan || r.plan, r.pending_interval || r.interval), seats: Math.max(1, seats) };
+    else if (r.status === 'active' && r.paid_through && !r.closing_at) next = { at: r.paid_through, amount_cents: Math.max(1, seats) * eachCents(r, r.pending_plan || r.plan, r.pending_interval || r.interval), seats: Math.max(1, seats) };
     return {
       slug, name: r.name, address: hostOf(slug), status: r.status, plan: r.plan, interval: r.interval, pending_plan: r.pending_plan, pending_interval: r.pending_interval,
       comped: !!r.comped, manual_billing: !!r.manual_billing, seats, owner_email: r.owner_email,
@@ -332,8 +347,9 @@ function createPlatform(opts) {
       grace_ends_at: r.grace_ends_at, grace_days: P.GRACE_DAYS, paused_at: r.paused_at, closing_at: r.closing_at, closed_at: r.closed_at, delete_after: r.delete_after, paid_through: r.paid_through,
       card: r.card_last4 ? { brand: r.card_brand, last4: r.card_last4, exp: r.card_exp } : null, has_subscription: !!r.stripe_subscription,
       owed: r.status === 'past_due' && failed ? { amount_cents: failed.amount_cents, currency: failed.currency, at: failed.at, next_try_at: failed.next_try_at, failure: failed.failure } : null,
-      next, payments: pays, stripe_ready: stripe.ready && !!priceId(r.plan, r.interval),
-      plans: P.ORDER.map((k) => ({ id: k, name: P.PLANS[k].name, blurb: P.PLANS[k].blurb, year_cents: P.seatCents(k, 'year'), month_cents: P.seatCents(k, 'month'), features: P.featuresOf(k) })),
+      next, payments: pays, stripe_ready: stripe.ready,
+      each_cents: Math.round(eachCents(r) / (r.interval === 'year' ? 12 : 1)), custom: r.custom_cents != null, legacy: !P.ORDER.includes(r.plan),
+      plans: [...new Set([...P.ORDER, r.plan, ...(r.pending_plan ? [r.pending_plan] : [])])].filter((k) => P.PLANS[k]).map((k) => ({ id: k, name: P.PLANS[k].name, blurb: P.PLANS[k].blurb, year_cents: P.offers(k, 'year') ? eachCents(r, k, 'year') : null, month_cents: P.offers(k, 'month') ? eachCents(r, k, 'month') : null, features: P.featuresOf(k) })),
     };
   }
 
@@ -346,16 +362,18 @@ function createPlatform(opts) {
   async function checkout(slug, plan, interval) {
     need(P.validPlan(plan) && P.validInterval(interval), 400, 'Choose a plan');
     const r = row(slug);
+    need(P.ORDER.includes(plan) || plan === r.plan, 400, 'That plan isn’t offered any more');
+    need(P.offers(plan, interval) || plan === r.plan && interval === r.interval, 400, 'That plan is paid monthly');
     need(!r.comped, 400, 'This company is free: nothing to pay');
     need(!r.stripe_subscription || ['canceled', 'incomplete_expired'].includes(r.stripe_status), 400, 'You already pay with a card. Use Change plan or Update card.');
-    need(stripe.ready && priceId(plan, interval), 503, 'Card payments aren’t switched on yet. Write to us and we’ll set you up by bank transfer.');
+    need(stripe.ready, 503, 'Card payments aren’t switched on yet. Write to us and we’ll set you up by bank transfer.');
     setRow(slug, { plan, interval });
     const customer = await ensureCustomer(row(slug));
     const seats = Math.max(1, countSeats(slug));
     const trialEnd = r.status === 'trial' && r.trial_ends_at ? Math.floor(Date.parse(r.trial_ends_at) / 1000) : 0;
     const s = await stripe.call('POST', '/checkout/sessions', {
       mode: 'subscription', customer, client_reference_id: slug,
-      line_items: [{ price: priceId(plan, interval), quantity: seats }],
+      line_items: [lineFor(row(slug), plan, interval, seats)],
       subscription_data: { metadata: { slug }, ...(trialEnd > now() / 1000 + 2 * 86400 ? { trial_end: trialEnd } : {}) },
       metadata: { slug }, payment_method_collection: 'always', allow_promotion_codes: 'true',
       success_url: `${urlOf(slug)}/#/settings?tab=billing&done=1`, cancel_url: `${urlOf(slug)}/#/settings?tab=billing`,
@@ -373,23 +391,24 @@ function createPlatform(opts) {
   async function changePlan(slug, plan, interval, preview) {
     need(P.validPlan(plan) && P.validInterval(interval), 400, 'Choose a plan');
     const r = row(slug);
+    need(P.ORDER.includes(plan) || plan === r.plan, 400, 'That plan isn’t offered any more');
+    need(P.offers(plan, interval) || plan === r.plan && interval === r.interval, 400, 'That plan is paid monthly');
     need(!r.comped, 400, 'This company is free: there’s no plan to change');
     const seats = Math.max(1, countSeats(slug));
-    const up = yearValue(plan, interval) > yearValue(r.plan, r.interval) || (plan === r.plan && interval === 'year' && r.interval === 'month');
+    const up = yearValue(r, plan, interval) > yearValue(r, r.plan, r.interval) || (plan === r.plan && interval === 'year' && r.interval === 'month');
     const same = plan === r.plan && interval === r.interval;
     if (same) return { same: true };
     // no card yet (trial or paused without a subscription): the choice is simply saved for checkout
     if (!r.stripe_subscription) {
       if (!preview) { setRow(slug, { plan, interval, pending_plan: null, pending_interval: null }); event(slug, 'plan.chosen', `${P.PLANS[plan].name}, ${interval}ly`); }
-      return { when: 'now', charge_cents: 0, new_cents: seats * P.seatCents(plan, interval), seats, no_card: true };
+      return { when: 'now', charge_cents: 0, new_cents: seats * eachCents(r, plan, interval), seats, no_card: true };
     }
     // moving down waits for the renewal, so nothing paid for is lost
     if (!up) {
       if (!preview) { setRow(slug, { pending_plan: plan, pending_interval: interval }); event(slug, 'plan.scheduled', `${P.PLANS[plan].name}, ${interval}ly from ${r.paid_through || 'renewal'}`); }
-      return { when: 'renewal', at: r.paid_through, charge_cents: 0, new_cents: seats * P.seatCents(plan, interval), seats };
+      return { when: 'renewal', at: r.paid_through, charge_cents: 0, new_cents: seats * eachCents(r, plan, interval), seats };
     }
-    need(priceId(plan, interval), 503, 'That plan can’t be bought by card yet.');
-    const items = { 0: { id: r.stripe_item, price: priceId(plan, interval), quantity: seats } };
+    const items = { 0: { id: r.stripe_item, ...(await itemPrice(r, plan, interval)), quantity: seats } };
     if (preview) {
       let charge = null;
       try {
@@ -398,9 +417,9 @@ function createPlatform(opts) {
       } catch (e) {
         // an estimate when Stripe can't preview: the difference for the time left
         const left = r.paid_through ? Math.max(0, (Date.parse(r.paid_through) - now()) / ((r.interval === 'month' ? 30 : 365) * DAY)) : 1;
-        charge = Math.round(seats * Math.max(0, P.seatCents(plan, r.interval) - P.seatCents(r.plan, r.interval)) * Math.min(1, left));
+        charge = Math.round(seats * Math.max(0, eachCents(r, plan, r.interval) - eachCents(r)) * Math.min(1, left));
       }
-      return { when: 'now', charge_cents: charge, new_cents: seats * P.seatCents(plan, interval), seats, renews_at: r.paid_through };
+      return { when: 'now', charge_cents: charge, new_cents: seats * eachCents(r, plan, interval), seats, renews_at: r.paid_through };
     }
     await stripe.call('POST', `/subscriptions/${r.stripe_subscription}`, { items, proration_behavior: 'always_invoice', payment_behavior: 'error_if_incomplete', metadata: { slug } });
     setRow(slug, { plan, interval, pending_plan: null, pending_interval: null, billed_seats: seats });
@@ -639,9 +658,9 @@ function createPlatform(opts) {
             }
           }
         }
-        if (r.pending_plan && r.stripe_subscription && r.paid_through && Date.parse(r.paid_through) - t <= 2 * DAY && priceId(r.pending_plan, r.pending_interval)) {
+        if (r.pending_plan && r.stripe_subscription && r.stripe_item && r.paid_through && Date.parse(r.paid_through) - t <= 2 * DAY) {
           const n = Math.max(1, countSeats(r.slug));
-          await stripe.call('POST', `/subscriptions/${r.stripe_subscription}`, { items: { 0: { id: r.stripe_item, price: priceId(r.pending_plan, r.pending_interval), quantity: n } }, proration_behavior: 'none' });
+          await stripe.call('POST', `/subscriptions/${r.stripe_subscription}`, { items: { 0: { id: r.stripe_item, ...(await itemPrice(r, r.pending_plan, r.pending_interval)), quantity: n } }, proration_behavior: 'none' });
           setRow(r.slug, { plan: r.pending_plan, interval: r.pending_interval, pending_plan: null, pending_interval: null, billed_seats: n });
           event(r.slug, 'plan.changed', `${P.PLANS[r.pending_plan].name} at renewal`);
         }
@@ -694,10 +713,10 @@ function createPlatform(opts) {
   const neverPaid = (r) => !r.stripe_subscription && !r.manual_billing && !store.prepare("SELECT 1 FROM payments WHERE slug = ? AND status IN ('paid','succeeded') LIMIT 1").get(r.slug);
   const removable = (r) => r.status !== 'deleted' && r.slug !== defaultSlug && !r.comped && (neverPaid(r) || (paused(r) && r.delete_after && Date.parse(r.delete_after) <= now()));
   const companyOut = (r) => {
-    const each = P.seatCents(r.plan, r.interval);
+    const each = eachCents(r);
     const monthly = r.comped ? 0 : Math.round((r.seats || 0) * (r.interval === 'year' ? each / 12 : each));
     const late = store.prepare("SELECT at FROM payments WHERE slug = ? AND status = 'failed' ORDER BY at DESC LIMIT 1").get(r.slug);
-    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
+    return { slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
   };
 
   // ---------------- the plain address and the console: their API ----------------
@@ -962,7 +981,7 @@ function createPlatform(opts) {
     need(r.status === 'waiting', 400, 'Only a waiting request can be approved');
     const days = Math.round(Number(body.trial_days || P.TRIAL_DAYS));
     need(days >= 1 && days <= 60, 400, 'Give a trial of 1 to 60 days');
-    const plan = P.PLANS[body.plan] ? body.plan : 'business';
+    const plan = P.PLANS[body.plan] ? body.plan : P.DEFAULT_PLAN;
     const message = String(body.message || '').trim().slice(0, 500) || null;
     const t = newToken();
     store.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?, decided_by = ?, trial_days = ?, plan = ?, message = ?, setup_hash = ?, setup_expires_at = ? WHERE id = ?")
@@ -1057,6 +1076,32 @@ function createPlatform(opts) {
     event(r.slug, 'extended', `${days} days by ${who}`);
     return companyOut(row(r.slug));
   });
+  // A company's own price a person a month, or back to the list price. One on an older plan that goes back
+  // to the list price moves to the one plan: at once without a card, at its renewal with one. A card
+  // subscription gets the new price from its next bill; nothing already paid is charged again.
+  on('POST', '/api/console/companies/:slug/price', async ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = row(params.slug);
+    need(r && r.status !== 'deleted', 404, 'No such company');
+    let cents = null;
+    if (body.price != null && String(body.price).trim() !== '') {
+      const d = Number(String(body.price).replace(/[$,\s]/g, ''));
+      need(Number.isFinite(d) && d >= 0.5 && d <= 100, 400, 'A price is $0.50 to $100 a person a month');
+      cents = Math.round(d * 100);
+    }
+    const note = cents == null ? null : String(body.note || '').trim().slice(0, 200) || null;
+    const f = { custom_cents: cents, custom_note: note };
+    const toList = cents == null && !P.ORDER.includes(r.plan);
+    if (toList && !r.stripe_subscription) Object.assign(f, { plan: P.DEFAULT_PLAN, interval: P.DEFAULT_INTERVAL, pending_plan: null, pending_interval: null });
+    if (toList && r.stripe_subscription) Object.assign(f, { pending_plan: P.DEFAULT_PLAN, pending_interval: P.DEFAULT_INTERVAL });
+    setRow(r.slug, f);
+    const fresh = row(r.slug);
+    if (stripe.ready && fresh.stripe_subscription && fresh.stripe_item && !toList) {
+      await stripe.call('POST', `/subscription_items/${fresh.stripe_item}`, { ...(await itemPrice(fresh, fresh.plan, fresh.interval)), proration_behavior: 'none' });
+    }
+    event(r.slug, 'price', `${cents == null ? 'List price' : `$${(cents / 100).toFixed(2)} a person a month`}${note ? `: ${note}` : ''} by ${who}`);
+    return companyOut(row(r.slug));
+  });
   on('POST', '/api/console/companies/:slug/flags', ({ req, params, body }) => {
     const who = consoleUser(req);
     const r = row(params.slug);
@@ -1107,7 +1152,7 @@ function createPlatform(opts) {
     const slug = String(body.slug || suggestSlug(company)).trim().toLowerCase();
     const bad = validSlug(slug); need(!bad, 400, bad);
     const days = [7, 14, 30].includes(Number(body.days)) ? Number(body.days) : 14;
-    const plan = P.PLANS[body.plan] ? body.plan : 'pro';
+    const plan = P.PLANS[body.plan] ? body.plan : P.DEFAULT_PLAN;
     const country = byCode(body.country) ? body.country : 'US';
     const password = oneTime();
     const { salt, hash } = hashPassword(password);

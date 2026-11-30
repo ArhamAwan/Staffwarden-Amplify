@@ -14,26 +14,27 @@ const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'sh
 const brief = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const daysTo = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / DAY));
 const FEAT = { payroll: 'payroll', hr: 'HR records, contracts and expenses', projects: 'projects and tasks', reports: 'reports', portal: 'the client portal', screenshots: 'screenshots', shift_reports: 'shift reports by email' };
-const PLAN_ADDS = { starter: 'Hours, attendance and time off.', business: 'Adds payroll, HR, expenses, projects and reports.', pro: 'Adds the client portal, screenshots and shift reports.' };
+const PLAN_ADDS = { standard: 'Everything included.', starter: 'Hours, attendance and time off.', business: 'Adds payroll, HR, expenses, projects and reports.', pro: 'Adds the client portal, screenshots and shift reports.' };
 const planOf = (b, id) => b.plans.find((p) => p.id === id);
-const each = (p, interval) => (interval === 'month' ? p.month_cents : p.year_cents / 12);
+const each = (p, interval) => (interval === 'month' || p.year_cents == null ? p.month_cents : p.year_cents / 12);
 const priceWord = (cents) => usd(cents);
 export const account = () => (S.me && S.me.account) || null;
 export const hasFeature = (f) => { const a = account(); return !a || !a.features || a.features.includes(f); };
 
 // ---------------- what a page needs from the plan ----------------
 export const PAGE_FEATURE = { payroll: 'payroll', pay: 'payroll', hr: 'hr', 'hr-import': 'hr', expenses: 'hr', projects: 'projects', project: 'projects', tasks: 'projects', task: 'projects', review: 'projects', reports: 'reports', clients: 'portal', inbox: 'portal', screenshots: 'screenshots', 'shift-report': 'shift_reports' };
-const PLAN_NEEDED = { payroll: 'Business', hr: 'Business', projects: 'Business', reports: 'Business', portal: 'Pro', screenshots: 'Pro', shift_reports: 'Pro' };
+// companies on an older plan (Starter, Business) don't have everything; the one plan does
+const PLAN_NEEDED = { payroll: 'Staffwarden', hr: 'Staffwarden', projects: 'Staffwarden', reports: 'Staffwarden', portal: 'Staffwarden', screenshots: 'Staffwarden', shift_reports: 'Staffwarden' };
 export function planGatePage(feature) {
   return {
     title: 'Not on your plan',
     async load() { return {}; },
     render() {
-      const a = account() || {}, owner = !!a.billing, need = PLAN_NEEDED[feature] || 'Business';
+      const a = account() || {}, owner = !!a.billing, need = PLAN_NEEDED[feature] || 'Staffwarden';
       return html`<div class="pg-gate"><span class="pg-ic" aria-hidden="true">${icon('lock')}</span>
         <h1>${FEAT[feature] ? FEAT[feature].replace(/^\w/, (c) => c.toUpperCase()) : 'This page'} ${FEAT[feature] && /s$/.test(FEAT[feature]) && !/HR/.test(FEAT[feature]) ? 'are' : 'is'} on the ${need} plan</h1>
-        <p>${esc(S.settings.org_name || 'Your company')} is on ${esc((a.plan || 'starter').replace(/^\w/, (c) => c.toUpperCase()))}. ${owner ? `Move to ${need} and it opens for everyone straight away. Nothing is lost by waiting.` : 'Ask the owner if you need it.'}</p>
-        ${owner ? html`<a class="btn primary" href="#/settings?sec=billing">See plans</a>` : ''}</div>`;
+        <p>${esc(S.settings.org_name || 'Your company')} is on the older ${esc((a.plan || 'starter').replace(/^\w/, (c) => c.toUpperCase()))} plan. ${owner ? `Move to the one ${need} plan, with everything included, and it opens for everyone straight away. Nothing is lost by waiting.` : 'Ask the owner if you need it.'}</p>
+        ${owner ? html`<a class="btn primary" href="#/settings?sec=billing">See the price</a>` : ''}</div>`;
     },
   };
 }
@@ -85,16 +86,16 @@ export function billingBlock({ bill: b, acc }) {
   if (account() && account().demo) { const a = account(); return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>This is a demo, so nothing is billed.${a.demo_ends_at ? ` It runs until ${esc(longDay(a.demo_ends_at))}, then pauses.` : ''} To keep using Staffwarden after that, <a href="mailto:hello@staffwarden.com">talk to us</a> and we’ll turn it into a real account with everything in it kept.</p></div></header></section>`; }
   const plan = planOf(b, b.plan), people = Math.max(1, b.seats);
   const status = b.comped ? html`<span class="tag working"><i></i>Free</span>` : b.status === 'trial' ? html`<span class="tag late"><i></i>Trial</span>` : b.status === 'past_due' ? html`<span class="tag absent"><i></i>Payment due</span>` : b.status === 'paused' ? html`<span class="tag absent"><i></i>Paused</span>` : b.closing_at ? html`<span class="tag late"><i></i>Closing</span>` : html`<span class="tag working"><i></i>Active</span>`;
-  const priceLine = `${usd(each(plan, b.interval))} a person a month, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.`;
+  const priceLine = `${usd(b.each_cents != null ? b.each_cents : each(plan, b.interval))} a person a month${b.custom ? ', your own price' : ''}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.`;
   // the three tiles: the plan, the next bill (or what's owed), the card
   let mid;
   if (b.comped) mid = html`<p class="lbl">Bills</p><div class="bl-big num">$0</div><p class="muted">${esc(S.settings.org_name)} uses Staffwarden free. Nothing is ever charged.</p>`;
   else if (b.owed) mid = html`<p class="lbl">Owed</p><div class="bl-big num">${usd2(b.owed.amount_cents)}</div><p class="muted">${b.owed.failure ? `${esc(b.owed.failure)}. ` : ''}${b.owed.next_try_at ? `We try the card again on ${brief(b.owed.next_try_at)}.` : 'Update the card and try again.'}</p>`;
   else if (b.status === 'paused' || b.status === 'closed') mid = html`<p class="lbl">Bills</p><div class="bl-big num">$0</div><p class="muted">Nothing is charged while the account is paused. Choose a plan to start again.</p>`;
   else if (b.next) {
-    const other = b.interval === 'year' ? `Pay monthly instead: ${usd(people * plan.month_cents, { round: true })} a month.` : `Pay yearly instead: ${usd(people * plan.year_cents, { round: true })} a year, two months free.`;
+    const other = plan.year_cents == null || plan.month_cents == null || b.custom ? '' : b.interval === 'year' ? `Pay monthly instead: ${usd(people * plan.month_cents, { round: true })} a month.` : `Pay yearly instead: ${usd(people * plan.year_cents, { round: true })} a year, two months free.`;
     mid = html`<p class="lbl">${b.status === 'trial' ? 'First bill' : 'Next bill'}</p><div class="bl-big num">${usd(b.next.amount_cents, { round: b.next.amount_cents >= 100000 })}</div>
-      <p class="muted">${brief(b.next.at)}, for a ${b.interval}: ${plural(b.next.seats, 'person', 'people')} at ${usd(each(planOf(b, b.pending_plan || b.plan), b.pending_interval || b.interval))} a month.${b.pending_plan ? ` Moves to ${planOf(b, b.pending_plan).name} then.` : ` ${other}`}</p>`;
+      <p class="muted">${brief(b.next.at)}, for a ${b.interval}: ${plural(b.next.seats, 'person', 'people')} at ${usd(b.pending_plan || b.each_cents == null ? each(planOf(b, b.pending_plan || b.plan), b.pending_interval || b.interval) : b.each_cents)} a month.${b.pending_plan ? ` Moves to ${planOf(b, b.pending_plan).name} then.` : ` ${other}`}</p>`;
   } else mid = html`<p class="lbl">Next bill</p><div class="bl-big num">–</div><p class="muted">Shown once a card is added.</p>`;
   const graceLeft = b.owed && b.grace_ends_at ? daysTo(b.grace_ends_at) : null;
   const third = b.comped ? html`<p class="lbl">Paying with</p><p class="bl-strong">Nothing to pay</p>`
@@ -111,8 +112,8 @@ export function billingBlock({ bill: b, acc }) {
   return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>Paid in US dollars${b.stripe_ready ? ' through Stripe' : ''}. Prices exclude any sales tax or VAT your country adds.</p></div></header><div class="body">
     ${owedBar}${pausedBar}${closingBar}
     <div class="bl-tops">
-      <div class="bl-tile"><p class="lbl">Your plan</p><div class="bl-plan"><b>${plan.name}</b>${status}<span class="sp"></span>${b.comped ? '' : html`<button class="btn sm" type="button" data-act="bill-plan">Change plan</button>`}</div>
-        <p class="muted">${b.comped ? 'Every feature, free.' : html`${priceLine} ${PLAN_ADDS[b.plan]}${b.status === 'trial' ? ' During the trial every feature is on, Pro’s too.' : ''}`}</p>${days}</div>
+      <div class="bl-tile"><p class="lbl">Your plan</p><div class="bl-plan"><b>${plan.name}</b>${status}<span class="sp"></span>${b.comped || !b.legacy || b.pending_plan ? '' : html`<button class="btn sm" type="button" data-act="bill-plan">Move to one price</button>`}</div>
+        <p class="muted">${b.comped ? 'Every feature, free.' : html`${priceLine} ${PLAN_ADDS[b.plan] || ''}${b.status === 'trial' && b.legacy ? ' During the trial every feature is on.' : ''}`}</p>${days}</div>
       <div class="bl-tile">${mid}</div>
       <div class="bl-tile${b.owed ? ' bad' : ''}">${third}</div>
     </div>
@@ -161,7 +162,7 @@ actions['bill-plan'] = async () => {
   let plan = b.plan, interval = b.interval, seq = 0;
   const m = openModal({
     title: 'Change plan', wide: true, submit: 'Choose', sub: `For ${plural(people, 'person', 'people')}. ${b.has_subscription && b.paid_through ? `You’re on ${planOf(b, b.plan).name}, billed ${b.interval}ly, renewing ${shortDay(b.paid_through)}.` : `You’re on ${planOf(b, b.plan).name}${b.status === 'trial' ? ' after the trial' : ''}.`}`,
-    body: html`<div class="pl-tog" role="group" aria-label="Billing period"><button type="button" data-iv="month">Monthly</button><button type="button" data-iv="year">Yearly, 2 months free</button></div>
+    body: html`<div class="pl-tog" role="group" aria-label="Billing period" ${b.plans.some((p) => p.year_cents == null) ? raw('hidden') : ''}><button type="button" data-iv="month">Monthly</button><button type="button" data-iv="year">Yearly, 2 months free</button></div>
       <div class="pl-opts" role="radiogroup" aria-label="Plan">${b.plans.map((p) => html`<button type="button" class="pl-opt" role="radio" data-plan="${p.id}"><span class="tag idle pl-now" hidden><i></i>Now</span><b>${p.name}</b><span class="pl-p num" data-price="${p.id}"></span><small>a person a month. ${PLAN_ADDS[p.id]}${p.id === 'starter' ? ' Payroll and HR switch off.' : ''}</small></button>`)}</div>
       <div class="pl-sum" aria-live="polite"></div>`,
     onSubmit: async () => {
@@ -195,7 +196,7 @@ actions['bill-plan'] = async () => {
   f.addEventListener('click', (e) => {
     const iv = e.target.closest('[data-iv]'), op = e.target.closest('[data-plan]');
     if (iv) { interval = iv.dataset.iv; draw(); }
-    if (op) { plan = op.dataset.plan; draw(); }
+    if (op) { plan = op.dataset.plan; const p = planOf(b, plan); if (p.year_cents == null) interval = 'month'; else if (p.month_cents == null) interval = 'year'; else if (plan === b.plan) interval = b.interval; draw(); }
   });
   draw();
 };

@@ -288,6 +288,7 @@ module.exports = (ctx) => {
     need(end > start, 400, 'The end must be after the start');
     need(end - start <= 16 * 3600000, 400, 'A manual entry can be at most 16 hours');
     need(end <= clockNow() + 60000, 400, 'Manual time cannot be in the future');
+    if (ctx.tsNeedUnlocked) ctx.tsNeedUnlocked(uid, start, end - 1);
     const note = optStr(body.note, 'note', 500);
     need(note, 400, 'Add a note explaining why this time is being added');
     const clash = db.prepare('SELECT 1 FROM time_entries WHERE user_id = ? AND started_at < ? AND COALESCE(ended_at, ?) > ?').get(uid, T.iso(end), T.iso(clockNow()), T.iso(start));
@@ -307,6 +308,7 @@ module.exports = (ctx) => {
     const e = db.prepare('SELECT * FROM time_entries WHERE id = ?').get(Number(params.id));
     need(e && ctx.canSee(user, e.user_id), 404, 'Time entry not found');
     need(e.ended_at, 409, 'Stop the timer first');
+    if (ctx.tsNeedUnlocked) ctx.tsNeedUnlocked(e.user_id, Date.parse(e.started_at), Date.parse(e.ended_at) - 1);
     const reason = optStr((body && body.reason) || query.get('reason'), 'reason', 500);
     need(reason, 400, 'Say why this time is being removed. The person is told.');
     db.prepare('DELETE FROM time_entries WHERE id = ?').run(e.id);

@@ -77,6 +77,7 @@ module.exports = (ctx) => {
     need(e <= clockNow() + 60000, 400, 'You can only ask for time that has already happened');
     need(s >= clockNow() - 14 * 86400000, 400, 'You can only ask for time in the last 14 days');
     need(!overlaps(user.id, s, e), 409, 'That overlaps time you already tracked');
+    if (ctx.tsNeedUnlocked) ctx.tsNeedUnlocked(user.id, s, e - 1);
     need(!db.prepare("SELECT 1 FROM time_requests WHERE user_id = ? AND status = 'pending' AND start_at < ? AND end_at > ?").get(user.id, T.iso(e), T.iso(s)), 409, 'You already asked for some of that time');
     const reason = str(body.reason, 'reason', 500).trim();
     need(reason, 400, 'Say what you were working on');
@@ -124,6 +125,7 @@ module.exports = (ctx) => {
     const span = ctx.spanText(owner, Date.parse(r.start_at), Date.parse(r.end_at));
     const link = `#/timeline?day=${r.day}`;
     if (body.approve) {
+      if (ctx.tsNeedUnlocked) ctx.tsNeedUnlocked(r.user_id, Date.parse(r.start_at), Date.parse(r.end_at) - 1);
       need(!overlaps(r.user_id, Date.parse(r.start_at), Date.parse(r.end_at)), 409, 'That now overlaps time already tracked');
       const entry = Number(db.prepare("INSERT INTO time_entries (user_id, project_id, started_at, ended_at, note, source, stop_reason, created_by) VALUES (?,?,?,?,?,'request','manual',?)")
         .run(r.user_id, r.project_id, r.start_at, r.end_at, r.reason, user.id).lastInsertRowid);

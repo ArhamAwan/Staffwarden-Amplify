@@ -1,6 +1,7 @@
 import { html, raw, esc, icon, initials, avColor, copyText, tzLabel, hhmmText, hoursText, relTime, plural, dur, tzPlace, zoneName, zoneShort, zoneOffset, fmtMin, tod, nowMs } from '../util.js';
 import { get, post, patch, del, qs } from '../api.js';
 import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag, timeInput, qAttr } from '../ui.js';
+import { pickBox, pickBar, syncPick } from './bulk.js';
 import { isMgr, zoneOptions, readZone } from '../parts.js';
 import { loginsEditor, loginsResult } from '../logins.js';
 import { PRIVATE_KINDS } from './settings.js';
@@ -16,6 +17,7 @@ export default {
     S.teams = teams; cache = { users, teams };
     return { users, teams, downloads };
   },
+  after(view) { syncPick(view); },
   render({ users, teams, downloads = [] }, q) {
     const owner = S.me.role === 'owner';
     const teamF = q.get('team') || '', show = q.get('show') || 'all';
@@ -38,7 +40,7 @@ export default {
       <div class="page-h"><div><h1>People</h1><p class="sub">${plural(active.length, 'person', 'people')}${counts.working ? `, ${counts.working} working now` : ''}</p></div>
         <div class="tools">${owner ? html`<button class="btn" data-act="new-team">New team</button>` : ''}
           <details class="hr-more pp-add" data-k="pp-add"><summary class="btn primary">${raw('+')} Add people ${icon('dn')}</summary>
-            <div class="hr-menu" role="menu" aria-label="Add people">${addItem('invite-many', 'mail', 'Invite by email', 'They get a link and set their own password.')}${addItem('create-logins', 'lock', 'Create logins', 'For people without a work email: a username and a one-time password.')}${addItem('edit-user', 'user', 'Add one person yourself', 'Fill in their details, then invite them later.')}</div></details></div></div>
+            <div class="hr-menu" role="menu" aria-label="Add people">${addItem('invite-many', 'mail', 'Invite by email', 'They get a link and set their own password.')}${addItem('pp-import', 'file', 'From a spreadsheet', 'Names, teams, hours and pay from Excel or CSV.')}${addItem('create-logins', 'lock', 'Create logins', 'For people without a work email: a username and a one-time password.')}${addItem('edit-user', 'user', 'Add one person yourself', 'Fill in their details, then invite them later.')}</div></details></div></div>
 
       <section class="p3-facts pp-sched" aria-label="Company schedule">
         <div class="p3-fact pp-sched-h"><span class="fv">Company schedule</span>${owner ? html`<a class="fs-link" href="#/settings">Change</a>` : html`<span class="fs">Everyone, unless their row says otherwise</span>`}</div>
@@ -57,7 +59,7 @@ export default {
         ${show !== 'all' || teamF ? html`<span class="p3-count" role="status">Showing ${list.length} of ${plural(active.length, 'person', 'people')}</span>` : ''}
       </div>
 
-      <section class="panel flush pp-panel">${list.length ? html`<ul class="pp-list"><li class="pp-row pp-head" aria-hidden="true"><span>Person</span><span class="pp-tm">Team</span><span>Right now</span><span>${setup ? 'What needs doing' : 'Schedule'}</span><span></span></li>${list.map((u, i) => personRow(u, teams, downloads, st, { setup, extra: i >= ppShown }))}</ul>${list.length > ppShown ? html`<div class="lst-more pp-more"><span class="muted small">Showing ${ppShown} of ${list.length}</span><button class="btn sm" type="button" data-act="pp-more">Show ${Math.min(25, list.length - ppShown)} more</button></div>` : ''}`
+      <section class="panel flush pp-panel">${pickBar(list)}${list.length ? html`<ul class="pp-list"><li class="pp-row pp-head" aria-hidden="true"><span>Person</span><span class="pp-tm">Team</span><span>Right now</span><span>${setup ? 'What needs doing' : 'Schedule'}</span><span></span></li>${list.map((u, i) => personRow(u, teams, downloads, st, { setup, extra: i >= ppShown }))}</ul>${list.length > ppShown ? html`<div class="lst-more pp-more"><span class="muted small">Showing ${ppShown} of ${list.length}</span><button class="btn sm" type="button" data-act="pp-more">Show ${Math.min(25, list.length - ppShown)} more</button></div>` : ''}`
         : empty(show === 'all' ? 'No one here yet' : show === 'attention' ? 'Everyone is set up' : 'No one matches', show === 'all' ? 'Add your first team member with Add people.' : show === 'attention' ? 'Nobody is waiting on an invite, a desktop app or an update.' : 'Try another filter.', { icon: show === 'attention' ? 'check' : 'users' })}</section>
 
       ${gone.length ? html`<details class="panel pgone" data-k="gone"><summary>Deactivated <span class="muted">${gone.length}</span></summary><ul class="pp-list">${gone.map((u) => personRow(u, teams, downloads, st, {}))}</ul></details>` : ''}
@@ -223,6 +225,7 @@ function differences(u, teams, st) {
 // What someone still needs before their time is tracked properly, and what to do about it.
 function setupOf(u, downloads) {
   if (!u.active) return null;
+  if (u.invited && u.invite_pending) return { text: 'Not invited yet', act: 'invite-again', label: 'Send invite' };
   if (u.invited) return { text: 'Has not joined yet', act: 'invite-again', label: 'Invite again' };
   if (u.login_waiting) {
     const out = u.login_expires_at && Date.parse(u.login_expires_at) < nowMs();
@@ -239,6 +242,7 @@ function setupOf(u, downloads) {
 const viewerTz = () => S.me.tz_offset_min ?? S.settings.tz_offset_min;
 function statusOf(u, downloads, { setup = false } = {}) {
   if (!u.active) return html`${tag('off', 'Deactivated')}`;
+  if (u.invited && u.invite_pending) return html`${tag('idle', 'Not invited yet')}<small>Added ${relTime(u.invited_at)}, no email sent</small>`;
   if (u.invited) return html`${tag('late', 'Invited')}<small>Sent ${relTime(u.invited_at)}, not joined yet</small>`;
   if (u.login_waiting) {
     const out = u.login_expires_at && Date.parse(u.login_expires_at) < nowMs();
@@ -273,12 +277,12 @@ function personRow(u, teams, downloads, st, { setup = false, extra = false } = {
     canEditUser(u) ? item(da('edit-user'), 'user', 'Edit details', 'Name, job, team, role, schedule and tracking') : '',
     owner && u.active && u.role !== 'owner' ? item(da('fun-edit'), 'bolt', u.fun_mode ? 'God mode is on' : 'Fun modes', u.fun_mode ? 'Change or turn it off' : 'Tasks as quests, with XP') : '',
     canNewPassword(u) ? item(da('otp-new'), 'lock', 'Make a new password', 'A one-time password for them to sign in with') : '',
-    u.invited && u.active ? item(da('invite-again'), 'mail', 'Invite again', 'Send the email again') : '',
+    u.invited && u.active ? item(da('invite-again'), 'mail', u.invite_pending ? 'Send invite' : 'Invite again', u.invite_pending ? 'Email them a link to join' : 'Send the email again') : '',
     canEditUser(u) && u.id !== S.me.id && u.role !== 'owner' ? item(`${da('toggle-active')} data-active="${u.active ? 1 : 0}"`, u.active ? 'out' : 'refresh', u.active ? 'Deactivate' : 'Reactivate', u.active ? 'Signs them out; their history is kept' : 'Lets them sign in and track time again', u.active ? 'pp-danger' : '') : '',
   ].filter((x) => x !== '');
   const dayBtn = u.tracks_time && u.active && !u.invited && !(fix && fix.act);
   return html`<li class="pp-row${u.active ? '' : ' off'}${extra ? ' pp-x' : ''}" data-k="u${u.id}" data-find="${(u.name + ' ' + u.email + ' ' + (u.title || '')).toLowerCase()}">
-    <div class="pp-who"><span class="avatar" style="background:${avColor(u.id)}" aria-hidden="true">${initials(u.name)}</span><span class="pp-two"><span class="pp-name"><b>${u.name}</b>${tags}</span><span class="pp-sub">${u.title || u.email}</span></span></div>
+    <div class="pp-who">${pickBox(u)}<span class="avatar" style="background:${avColor(u.id)}" aria-hidden="true">${initials(u.name)}</span><span class="pp-two"><span class="pp-name"><b>${u.name}</b>${tags}</span><span class="pp-sub">${u.title || u.email}</span></span></div>
     <div class="pp-tm"><span>${u.team || html`<span class="faint">No team</span>`}</span>${manages ? html`<small>${manages}</small>` : ''}</div>
     <div class="pp-state">${statusOf(u, downloads, { setup })}</div>
     <div class="pp-sch">${fix ? html`<span class="pp-fix">${fix.text}</span>`

@@ -80,7 +80,7 @@ test.before(async () => {
   P = createPlatform({
     dataDir, baseDomain: apex, scheme: 'http', now: () => clock.t, mailer, fetchImpl: fakeFetch, seatDelayMs: 0, limitScale: 50, adminEmails: 'boss@staffwarden.test', signupMode: 'open',
     webDir: path.join(__dirname, '..', '..', 'web'), log: { error() {} },
-    stripe: { secretKey: 'sk_test_1', webhookSecret: WHSEC, prices: { 'starter:year': 'price_sy', 'starter:month': 'price_sm', 'business:year': 'price_by', 'business:month': 'price_bm', 'pro:year': 'price_py', 'pro:month': 'price_pm' } },
+    stripe: { secretKey: 'sk_test_1', webhookSecret: WHSEC, prices: { 'standard:month': 'price_one', 'starter:year': 'price_sy', 'starter:month': 'price_sm', 'business:year': 'price_by', 'business:month': 'price_bm', 'pro:year': 'price_py', 'pro:month': 'price_pm' } },
   });
   await new Promise((r) => P.server.listen(0, r));
   port = P.server.address().port;
@@ -110,7 +110,7 @@ test('sign-up: a checked email, a free address, and the owner arrives signed in 
   const me = await ok(at('northwind'), 'GET', '/api/me', { token: h.token });
   assert.equal(me.role, 'owner');
   assert.equal(me.account.status, 'trial');
-  assert.equal(me.account.trial_days_left, 14);
+  assert.equal(me.account.trial_days_left, 7);
   assert.ok(me.account.features.includes('screenshots'), 'everything is on during the trial');
   // the company starts with its name, time zone and US money; US holidays from today on
   const st = await ok(at('northwind'), 'GET', '/api/settings', { token: h.token });
@@ -232,21 +232,23 @@ test('plans: what is outside the plan is closed (but the desktop app still gets 
 test('billing: checkout carries the trial, Stripe’s news makes it active, a declined card gives grace days, then pauses', async () => {
   const o = await signUp({ name: 'Nora Vale', email: 'nora@orbit.test', company: 'Orbit Freight', slug: 'orbit' });
   const b = await ok(at('orbit'), 'GET', '/api/billing', { token: o.token });
-  assert.equal(b.status, 'trial'); assert.equal(b.plan, 'business'); assert.equal(b.stripe_ready, true);
-  const co = await ok(at('orbit'), 'POST', '/api/billing/checkout', { token: o.token, body: { plan: 'pro', interval: 'year' } });
+  assert.equal(b.status, 'trial'); assert.equal(b.plan, 'standard'); assert.equal(b.interval, 'month'); assert.equal(b.each_cents, 400); assert.equal(b.stripe_ready, true);
+  assert.equal((await req(at('orbit'), 'POST', '/api/billing/checkout', { token: o.token, body: { plan: 'pro', interval: 'year' } })).status, 400, 'the older plans are not offered');
+  assert.equal((await req(at('orbit'), 'POST', '/api/billing/checkout', { token: o.token, body: { plan: 'standard', interval: 'year' } })).status, 400, 'monthly only');
+  const co = await ok(at('orbit'), 'POST', '/api/billing/checkout', { token: o.token, body: { plan: 'standard', interval: 'month' } });
   assert.equal(co.url, 'https://checkout.stripe.test/cs_1');
   const sent = stripeCalls.find((c) => c.path === '/checkout/sessions').body;
-  assert.equal(sent['line_items[0][price]'], 'price_py');
+  assert.equal(sent['line_items[0][price]'], 'price_one');
   assert.equal(sent['subscription_data[trial_end]'], String(Math.floor(Date.parse(P.row('orbit').trial_ends_at) / 1000)), 'the card is charged when the trial ends');
   // a webhook needs Stripe's signature
   const send = (ev, sig) => { const raw = JSON.stringify(ev); const t = Math.floor(clock.t / 1000); return req(apex, 'POST', '/api/platform/stripe/webhook', { raw, headers: { 'Stripe-Signature': sig || `t=${t},v1=${crypto.createHmac('sha256', WHSEC).update(`${t}.${raw}`).digest('hex')}` } }); };
   assert.equal((await send({ id: 'evt_bad', type: 'x', data: {} }, 't=1,v1=00')).status, 400);
-  const end = Math.floor((clock.t + 365 * DAY) / 1000);
-  stripeState.subs.sub_1 = { id: 'sub_1', customer: 'cus_1', status: 'active', metadata: { slug: 'orbit' }, current_period_end: end, cancel_at_period_end: false, items: { data: [{ id: 'si_1', quantity: 1, price: { id: 'price_py' } }] }, default_payment_method: { card: { brand: 'visa', last4: '4242', exp_month: 4, exp_year: 2029 } } };
+  const end = Math.floor((clock.t + 30 * DAY) / 1000);
+  stripeState.subs.sub_1 = { id: 'sub_1', customer: 'cus_1', status: 'active', metadata: { slug: 'orbit' }, current_period_end: end, cancel_at_period_end: false, items: { data: [{ id: 'si_1', quantity: 1, price: { id: 'price_one', product: 'prod_1' } }] }, default_payment_method: { card: { brand: 'visa', last4: '4242', exp_month: 4, exp_year: 2029 } } };
   assert.equal((await send({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { subscription: 'sub_1' } } })).status, 200);
   assert.equal((await send({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { subscription: 'sub_1' } } })).data.duplicate, true, 'each event once');
   let r = P.row('orbit');
-  assert.equal(r.status, 'active'); assert.equal(r.plan, 'pro'); assert.equal(r.card_last4, '4242');
+  assert.equal(r.status, 'active'); assert.equal(r.plan, 'standard'); assert.equal(r.card_last4, '4242');
   // a declined renewal: past due, an email, tracking still on for the grace days
   await send({ id: 'evt_2', type: 'invoice.payment_failed', data: { object: { id: 'in_2', customer: 'cus_1', subscription: 'sub_1', amount_due: 12000, currency: 'usd', next_payment_attempt: end - 100, lines: { data: [{ description: '1 × Pro (yearly)', quantity: 1, period: { start: end - 100, end: end + 1000 } }] } } } });
   r = P.row('orbit');
@@ -283,10 +285,8 @@ test('billing: checkout carries the trial, Stripe’s news makes it active, a de
   assert.equal(seatCalls().at(-1).body.proration_behavior, 'none');
   assert.equal(P.row('orbit').billed_seats, 1, 'the renewal counts who is there then');
   clock.t = saved;
-  // a move down waits for the renewal; closing waits for the end of what was paid
-  const down = await ok(at('orbit'), 'POST', '/api/billing/change', { token: o.token, body: { plan: 'starter', interval: 'year' } });
-  assert.equal(down.when, 'renewal');
-  assert.equal(P.row('orbit').pending_plan, 'starter');
+  // the one plan has nothing to change to; closing waits for the end of what was paid
+  assert.equal((await req(at('orbit'), 'POST', '/api/billing/change', { token: o.token, body: { plan: 'starter', interval: 'year' } })).status, 400);
   assert.equal((await req(at('orbit'), 'POST', '/api/billing/close', { token: o.token, body: { confirm: 'wrong' } })).status, 400);
   const cl = await ok(at('orbit'), 'POST', '/api/billing/close', { token: o.token, body: { confirm: 'orbit' } });
   assert.equal(cl.now, false);
@@ -349,6 +349,15 @@ test('the console: a code by email for listed admins only, then every company at
   const ext = await ok(at('admin'), 'POST', '/api/console/companies/northwind/extend', { token, body: { days: 7 } });
   assert.equal(Date.parse(ext.trial_ends_at), Date.parse(P.row('northwind').trial_ends_at));
   assert.equal((await req(at('admin'), 'GET', '/api/console/overview')).status, 401);
+  // a company's own price, from the console: shown on its billing page and used for its bills
+  assert.equal((await req(at('admin'), 'POST', '/api/console/companies/northwind/price', { token, body: { price: '0.10' } })).status, 400);
+  const cp = await ok(at('admin'), 'POST', '/api/console/companies/northwind/price', { token, body: { price: '$3.25', note: 'Agreed on a call' } });
+  assert.equal(cp.custom_cents, 325); assert.equal(cp.each_cents, 325); assert.equal(cp.custom_note, 'Agreed on a call');
+  assert.ok(P.store.prepare("SELECT 1 FROM company_events WHERE slug = 'northwind' AND kind = 'price'").get());
+  // an older plan back to the list price moves to the one plan (no card yet: at once)
+  P.store.prepare("UPDATE companies SET plan = 'business', interval = 'year' WHERE slug = 'northwind'").run();
+  const back = await ok(at('admin'), 'POST', '/api/console/companies/northwind/price', { token, body: { price: '' } });
+  assert.equal(back.custom_cents, null); assert.equal(P.row('northwind').plan, 'standard'); assert.equal(P.row('northwind').interval, 'month'); assert.equal(back.each_cents, 400);
   assert.equal((await req(apex, 'GET', '/api/console/overview', { token })).status, 404, 'the console only answers at its own address');
 });
 
@@ -457,8 +466,9 @@ test('loopholes: everyone who signs in is paid for, and a paused company can’t
   P.store.prepare("UPDATE companies SET trial_ends_at = ? WHERE slug = 'loophole'").run(new Date(clock.t - DAY).toISOString());
   await P.sweep();
   assert.equal(P.store.prepare('SELECT status FROM companies WHERE slug = ?').get('loophole').status, 'paused');
-  // choosing Pro without paying is saved for checkout, but unlocks nothing
-  await ok(H, 'POST', '/api/billing/change', { token: c.token, body: { plan: 'pro', interval: 'year' } });
+  // an older Business company: choosing the one plan without paying is saved for checkout, but unlocks nothing
+  P.store.prepare("UPDATE companies SET plan = 'business', interval = 'year', paused_plan = 'business' WHERE slug = 'loophole'").run();
+  await ok(H, 'POST', '/api/billing/change', { token: c.token, body: { plan: 'standard', interval: 'month' } });
   assert.equal((await req(H, 'GET', '/api/clients', { token: c.token })).status, 403, 'the client portal stays a Pro feature');
   assert.equal((await req(H, 'GET', '/api/hr/people', { token: c.token })).status, 200, 'what Business had is still there to look at');
   // and no hours are added while tracking is paused
@@ -471,7 +481,7 @@ test('loopholes: everyone who signs in is paid for, and a paused company can’t
   assert.equal((await req(H, 'PATCH', `/api/users/${max.id}`, { token: c.token, body: { name: 'Max R' } })).status, 403);
   assert.equal((await req(H, 'GET', '/api/users', { token: c.token })).status, 200);
   assert.equal((await req(H, 'PUT', '/api/me/theme', { token: c.token, body: { theme: null } })).status < 400, true);
-  assert.equal((await req(H, 'POST', '/api/billing/preview', { token: c.token, body: { plan: 'starter', interval: 'month' } })).status, 200);
+  assert.equal((await req(H, 'POST', '/api/billing/preview', { token: c.token, body: { plan: 'standard', interval: 'month' } })).status, 200);
   const maxTok = (await ok(H, 'POST', '/api/auth/login', { body: { email: 'max@loophole.test', password: 'max-own-pass-9988' } })).token;
   const tr = await req(H, 'POST', '/api/time-requests', { token: maxTok, body: { day: '2026-01-05', minutes: 60, note: 'Forgot the timer' } });
   assert.equal(tr.status, 403);

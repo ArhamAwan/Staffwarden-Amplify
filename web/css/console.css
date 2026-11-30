@@ -221,9 +221,9 @@ table.t tr.go:hover td.ch svg { transform: translateX(3px); color: var(--lilac);
 .rq-act { display: flex; flex-direction: column; gap: 16px; padding-top: 18px; border-top: 1px solid var(--line2); }
 .rq-act label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 650; color: var(--ink2); }
 .rq-act label .faint { font-weight: 400; }
-.rq-act select, .rq-act textarea { font: inherit; font-weight: 400; font-size: 14.5px; color: var(--ink); background: var(--c-845); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 44px; }
+.rq-act select, .rq-act textarea, .rq-act input:not([type]) { font: inherit; font-weight: 400; font-size: 14.5px; color: var(--ink); background: var(--c-845); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 44px; }
 .rq-act textarea { line-height: 1.45; resize: vertical; }
-.rq-act select:focus, .rq-act textarea:focus { outline: none; border-color: var(--c-671); box-shadow: 0 0 0 3px var(--c-715); }
+.rq-act select:focus, .rq-act textarea:focus, .rq-act input:not([type]):focus { outline: none; border-color: var(--c-671); box-shadow: 0 0 0 3px var(--c-715); }
 .rq-act select option { background: var(--c-840); }
 .rq-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 .rq-btns { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -288,3 +288,6 @@ table.t tr.go:hover td.ch svg { transform: translateX(3px); color: var(--lilac);
 .hero.demo .acts { flex-basis: 100%; padding-left: 84px; }
 @media (max-width: 640px) { .hero.demo .acts { padding-left: 0; } }
 @media (max-width: 480px) { .rq-btns .cn-btn.big { flex: 1 1 100%; white-space: normal; height: auto; min-height: 46px; padding: 10px 16px; text-align: center; } }
+
+/* a company's price: the choice shows without the sliding indicator */
+#pr-f .seg button[aria-pressed="true"] { background: var(--c-87); color: var(--ink); }

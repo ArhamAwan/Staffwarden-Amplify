@@ -236,36 +236,21 @@
 <!-- ============ price and questions ============ -->
 <section class="pricing" id="pricing" aria-labelledby="price-h">
   <div class="wrap">
-    <div class="price-head r"><div><h2 id="price-h">Pay for the people you have.</h2><p class="sub">One price for each person on the team, every month. Try everything free for 14 days, no card needed. Add or remove people any time; the bill follows.</p></div>
-      <div class="pl-tog" role="group" aria-label="Billing period"><button type="button" data-iv="month" aria-pressed="false">Monthly</button><button type="button" data-iv="year" aria-pressed="true">Yearly<em>2 months free</em></button></div></div>
-    <div class="pl-calc r"><label for="ppl">How many people<span>will track time?</span></label><input id="ppl" type="range" min="2" max="300" value="25"><output class="num" for="ppl" id="ppl-n">25</output></div>
-    <div class="plans">
-      <article class="plan r" data-plan="starter" data-year="4">
-        <h3>Starter</h3>
-        <p class="pl-blurb">Hours, attendance and time off for a small team.</p>
-        <div class="pl-price"><b class="num" data-each>$4</b><span>a person<br>a month</span></div>
-        <div class="pl-total"><span data-ppl>25 people</span><b class="num"><span data-total>$0</span> <small data-per>a year</small></b></div>
-        <a class="btn ghost" href="/signup">Start free trial</a>
-        <ul><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Desktop app for Mac and Windows</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Timesheets and attendance</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Time off with your own rules</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Live dashboard</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Check-ins and team chat</li></ul>
-      </article>
-      <article class="plan r best" data-plan="business" data-year="7">
-        <h3>Business<span class="pl-best">Most teams pick this</span></h3>
-        <p class="pl-blurb">Everything to run people: pay, HR and projects.</p>
-        <div class="pl-price"><b class="num" data-each>$7</b><span>a person<br>a month</span></div>
-        <div class="pl-total"><span data-ppl>25 people</span><b class="num"><span data-total>$0</span> <small data-per>a year</small></b></div>
-        <a class="btn primary" href="/signup">Start free trial</a>
-        <ul><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Everything in Starter</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Payroll and payslips</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>HR records, contracts, expenses</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Projects and tasks</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Reports and exports</li></ul>
-      </article>
-      <article class="plan r" data-plan="pro" data-year="10">
-        <h3>Pro</h3>
-        <p class="pl-blurb">For teams that work for clients.</p>
-        <div class="pl-price"><b class="num" data-each>$10</b><span>a person<br>a month</span></div>
-        <div class="pl-total"><span data-ppl>25 people</span><b class="num"><span data-total>$0</span> <small data-per>a year</small></b></div>
-        <a class="btn ghost" href="/signup">Start free trial</a>
-        <ul><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Everything in Business</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Client portal with requests</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Screenshots, with privacy rules</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Shift reports by email</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Priority help</li></ul>
+    <div class="one-price">
+      <div class="op-copy r">
+        <h2 id="price-h">One price for each person. Everything included.</h2>
+        <p class="sub">Desktop app, screenshots, attendance, time off, payroll, HR, projects and the client portal. No tiers to compare.</p>
+        <p class="sub">Try it free for 7 days, no card needed. Add or remove people any time; the bill follows. Running a big team or need something special? <a href="mailto:hello@staffwarden.com?subject=Staffwarden%20custom%20price">Talk to us about a custom price</a>.</p>
+      </div>
+      <article class="plan op-card r" data-each="4">
+        <div class="pl-price"><b class="num">$4</b><span>a person<br>a month</span></div>
+        <div class="pl-calc"><label for="ppl">How many people<span>will track time?</span></label><output class="num" for="ppl" id="ppl-n">25</output><input id="ppl" type="range" min="2" max="300" value="25" aria-label="People who will track time"></div>
+        <div class="pl-total"><span data-ppl>25 people</span><b class="num"><span data-total>$100</span> <small>a month</small></b></div>
+        <a class="btn primary" href="/signup">Start your 7-day trial</a>
+        <ul><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Desktop app for Mac and Windows</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Screenshots, with privacy rules</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Timesheets, attendance and shifts</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Time off and public holidays</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Payroll and payslips</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>HR records, contracts, expenses</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Projects and tasks</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Client portal and shift reports</li></ul>
+        <p class="pl-note">US dollars, by card through Stripe, every month. The account owner, archived people and clients on the portal don’t count.</p>
       </article>
     </div>
-    <p class="pl-note r">Prices in US dollars, paid by card through Stripe. The account owner, archived people and clients on the portal don’t count. More than 300 people? <a href="mailto:hello@staffwarden.com?subject=Staffwarden%20for%20a%20large%20team">Talk to us</a>.</p>
   </div>
 </section>
 
@@ -285,7 +270,7 @@
 <section class="final" aria-labelledby="final-h">
   <div class="dawn-moon" aria-hidden="true"></div>
   <h2 id="final-h" class="r">Let the owl keep watch.</h2>
-  <p class="r">Fourteen days free, every feature on, no card. Set up before your coffee cools.</p>
+  <p class="r">Seven days free, every feature on, no card. Set up before your coffee cools.</p>
   <div class="ctas r"><a class="btn primary big" href="/signup">Start free trial</a><a class="btn ghost big" href="mailto:hello@staffwarden.com?subject=Staffwarden%20demo">Book a demo</a></div>
 </section>
 </main>

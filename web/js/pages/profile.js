@@ -3,6 +3,7 @@ import { get, post, put, del } from '../api.js';
 import { pushState, enablePush, isPhone as onPhone } from '../push.js';
 import { browserPopups, askBrowser } from '../notify.js';
 import { S, actions, toast, errMsg, kpis, openModal } from '../ui.js';
+import { loadCal, yourCalendar } from './calendar.js';
 import { UPD, updList } from './hr.js';
 import { changesPanel, agreedPanel } from './explain.js';
 import { appearanceTab } from './appearance.js';
@@ -60,7 +61,7 @@ export default {
       const [prefs, chats, push] = await Promise.all([get('/api/me/notify-prefs'), get('/api/team/threads').catch(() => ({ threads: [] })), pushState().catch(() => 'unsupported')]);
       return { tab: 'notifications', prefs, chats, push };
     }
-    const [u, prefs, sessions, downloads, changes, me, devs] = await Promise.all([get(`/api/users/${S.me.id}`), get('/api/me/notify-prefs'), get('/api/me/sessions'), get('/api/downloads').catch(() => []), get('/api/me/changes').catch(() => []), get('/api/me'), get('/api/developers').catch(() => [])]); S.me = me; const hr = await get('/api/me/hr').catch(() => null); return { ...u, prefs, sessions, downloads, changes, devs, hr, openUpd: q && q.get('details') === '1', loadedAt: Date.now() };
+    const [u, prefs, sessions, downloads, changes, me, devs] = await Promise.all([get(`/api/users/${S.me.id}`), get('/api/me/notify-prefs'), get('/api/me/sessions'), get('/api/downloads').catch(() => []), get('/api/me/changes').catch(() => []), get('/api/me'), get('/api/developers').catch(() => [])]); S.me = me; const hr = await get('/api/me/hr').catch(() => null); const cal = S.settings && S.settings.cal_feed && S.settings.cal_feed.on ? await loadCal() : null; return { ...u, prefs, sessions, downloads, changes, devs, hr, cal, openUpd: q && q.get('details') === '1', loadedAt: Date.now() };
   },
   // opened from the notification or the reminder at the top: straight to the form. The ?details=1 is then
   // taken off the address, so a refresh doesn't reopen it and the next click on the link opens it again.
@@ -103,6 +104,7 @@ export default {
             ${u.sessions.length > 1 ? html`<button class="btn" data-act="logout-others">Sign out everywhere else</button>` : ''}</div></div></section>
       </div>
       ${detailsPanel(u.hr)}
+      ${yourCalendar(u.cal)}
       ${notifPanel}
       <section class="panel"><header><h2>Desktop app</h2><span class="muted small">Install it on each computer you work on</span></header><div class="body"><div class="dl light">${dlLinks(u.downloads)}</div></div></section>
       <section class="panel"><header><h2>What is tracked</h2></header><div class="body"><ul class="policy" style="margin:0;padding-left:18px">

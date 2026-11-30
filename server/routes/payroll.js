@@ -77,6 +77,9 @@ module.exports = (ctx) => {
     if (zero.length) checks.push({ kind: 'zero', text: `${zero.map((s) => s.name).join(', ')}: ${zero.length === 1 ? 'pay doesn’t' : 'pay doesn’t'} cover this month’s deductions${zero.some((s) => s.facts.advance_held) ? '. The advance repayment was held back to what the month covers' : ''}`, people: zero.map((s) => ({ id: s.id, name: s.name })) });
     const fx = slips.filter((s) => (s.facts.other_expenses || []).length);
     if (fx.length) checks.push({ kind: 'expenses', text: `${fx.map((s) => `${s.name} (${s.facts.other_expenses.map((e) => P().fmtMoney(e.amount, e.currency)).join(', ')})`).join(', ')}: approved expenses in another currency than their pay. Pay these by hand`, people: fx.map((s) => ({ id: s.id, name: s.name })) });
+    // weeks (or months) of the pay month not approved yet in Timesheets
+    const ua = ctx.tsUnapproved && !P().LOCKED(r.status) ? ctx.tsUnapproved(r.period, slips.map((s) => s.user_id)) : null;
+    if (ua) checks.push({ kind: 'timesheets', text: `${ua.periods === 1 ? '1 timesheet' : `${ua.periods} timesheets`} not approved (${ua.people.length === 1 ? ua.people[0].name : `${ua.people.length} people`})`, people: ua.people.map((p) => ({ id: slips.find((s) => s.user_id === p.id).id, name: p.name })), link: '#/timesheets?view=approve' });
     const shown = slips.filter((s) => s.lines.some((l) => !l.counted));
     if (shown.length) checks.push({ kind: 'shown', text: `${shown.length === 1 ? '1 person has' : shown.length + ' people have'} lines to decide by hand`, people: shown.map((s) => ({ id: s.id, name: s.name })) });
     const missing = db.prepare("SELECT id, name FROM users WHERE active = 1 AND role != 'owner' AND COALESCE((SELECT employed FROM hr_records WHERE user_id = users.id), CASE WHEN users.is_dev = 1 AND users.tracks_time = 0 THEN 0 ELSE 1 END) = 1 AND id NOT IN (SELECT user_id FROM pay_setup) ORDER BY name").all();

@@ -48,6 +48,20 @@ module.exports = (ctx) => {
     date_format: ['dateFormat', (v) => { need(FMT.DATE.includes(v), 400, 'date_format must be mdy, dmy, iso or dot'); return v; }],
     time_format: ['timeFormat', (v) => { need(FMT.TIME.includes(String(v)), 400, 'time_format must be 12 or 24'); return String(v); }],
     number_format: ['numberFormat', (v) => { need(FMT.NUM.includes(v), 400, 'number_format must be comma, lakh, dot or space'); return v; }],
+    // calendar links (routes/calendar.js)
+    cal_feed: ['calFeed', (v) => {
+      need(v && typeof v === 'object' && !Array.isArray(v), 400, 'cal_feed must be an object');
+      const out = {};
+      for (const k of ['on', 'shifts', 'leave', 'calls', 'tasks', 'team']) if (k in v) out[k] = B(v[k], `cal_feed.${k}`);
+      return { ...(cfg.calFeed || {}), ...out };
+    }],
+    // timesheet approval (routes/approvals.js)
+    ts_approval: ['tsApproval', (v) => { need(['off', 'week', 'two', 'month'].includes(v), 400, 'ts_approval must be off, week, two or month'); return v; }],
+    ts_approver: ['tsApprover', (v) => { need(['manager', 'owner_hr'].includes(v), 400, 'ts_approver must be manager or owner_hr'); return v; }],
+    ts_submit: ['tsSubmit', (v) => B(v, 'ts_submit')],
+    ts_remind: ['tsRemind', (v) => { need(['mon10', 'mon15', 'tue10'].includes(v), 400, 'ts_remind must be mon10, mon15 or tue10'); return v; }],
+    ts_payroll_warn: ['tsPayrollWarn', (v) => B(v, 'ts_payroll_warn')],
+    ts_from: ['tsFrom', (v) => { need(v === null || T.isDay(v), 400, 'ts_from must be a date'); return v; }],
     week_start: ['weekStart', (v) => { need(FMT.WEEK.includes(v), 400, 'week_start must be mon, sun or sat'); return v; }],
     blackout_apps: ['blackoutApps', (v) => {
       need(Array.isArray(v) && v.length <= 20, 400, 'blackout_apps must be a list of up to 20 names');

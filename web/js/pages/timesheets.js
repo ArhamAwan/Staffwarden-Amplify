@@ -2,6 +2,7 @@ import { html, raw, icon, dur, hoursText, pctText, dayShort, dayNum, dowShort, d
 import { get, qs, download } from '../api.js';
 import { S, actions, ring, kpis, tag, attTag, person, meter, toneFor, empty, toast, errMsg, qAttr, dateNav, avatar, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { isMgr, loadPeople, select, teamSelect, companyToday, myToday, withZone } from '../parts.js';
+import { approvalOn, loadApprovals, approvalsView, approvalsAfter, loadMine, yourWeek } from './tsapproval.js';
 
 // ---------- the week grid: one row a person, one cell a day ----------
 const SORTS = [['name', 'Name'], ['most', 'Most hours'], ['least', 'Fewest hours'], ['behind', 'Furthest behind'], ['activity', 'Activity']];
@@ -85,6 +86,16 @@ function grid(g, days, today, q) {
 export default {
   title: 'Timesheets',
   async load(q) {
+    // Timesheets › Approvals
+    if (isMgr() && approvalOn() && q.get('view') === 'approve') return { ap: await loadApprovals(q) };
+    const own = !isMgr() || q.get('mine') === '1';
+    if (own && isMgr()) {
+      const mine = await loadMine(q);
+      const anchor = q.get('week') || (mine && mine.on ? mine.period.start : myToday());
+      const from = mondayOf(anchor), to = addDays(from, 6);
+      const g = await get(`/api/timesheets${qs({ from, to, user_id: S.me.id })}`);
+      return { g, who: String(S.me.id), from, to, tz: S.me.tz_offset_min, mine, own };
+    }
     const tz = isMgr() ? S.settings.tz_offset_min : S.me.tz_offset_min;
     const anchor = q.get('week') || (isMgr() ? companyToday() : myToday());
     const from = mondayOf(anchor), to = addDays(from, 6);
@@ -95,9 +106,14 @@ export default {
       isMgr() ? get('/api/teams') : Promise.resolve([]),
     ]);
     S.teams = teams;
-    return { g, who, from, to, tz };
+    const mine = isMgr() ? null : await loadMine(q);
+    return { g, who, from, to, tz, mine, own: !isMgr() };
   },
-  render({ g, who, from, to, tz }, q) {
+  after(view, d, q) { if (d && d.ap) approvalsAfter(view, d, q); },
+  render(data, q) {
+    if (data.ap) return html`<div class="page-h"><div><h1>Timesheets</h1><p class="sub">Approvals: each ${{ week: 'week', two: 'two weeks', month: 'month' }[data.ap.mode] || 'week'} is checked once, then locked. Payroll uses approved hours.</p></div>
+        <div class="tools">${tsTabs(q, data.ap.counts.ready)}${teamSelect(q.get('team'))}</div></div>${approvalsView(data.ap, q)}`;
+    const { g, who, from, to, tz, mine, own } = data;
     const today = isMgr() ? companyToday() : myToday();
     const thisWeek = mondayOf(today);
     const nav = dateNav({ label: `${dayMD(from)} to ${dayMD(to)}`, prevQ: qAttr('week', addDays(from, -7)), nextQ: qAttr('week', addDays(from, 7)), nextDisabled: from >= thisWeek, todayQ: qAttr('week', ''), todayShown: from !== thisWeek });
@@ -123,13 +139,21 @@ export default {
     }
     const exportQ = `from=${from}&to=${to}${who !== 'all' ? '&user_id=' + who : ''}${who === 'all' && q.get('team') ? '&team_id=' + q.get('team') : ''}`;
     return html`
-      <div class="page-h"><div><h1>${isMgr() ? 'Timesheets' : 'Your timesheet'}</h1><p class="sub">${dayMD(from)} to ${dayMD(to)} · ${single ? g.rows[0].name : plural(g.rows.length, 'person', 'people')}</p></div>
-        <div class="tools">${isMgr() ? html`${select({ q: 'user', value: who, label: 'Person', options: [['all', 'Everyone'], ...S.people.map((p) => [p.id, p.name])] })}${who === 'all' ? teamSelect(q.get('team')) : ''}` : ''}${nav}
+      <div class="page-h"><div><h1>${isMgr() && !own ? 'Timesheets' : 'Your timesheet'}</h1><p class="sub">${dayMD(from)} to ${dayMD(to)} · ${single ? g.rows[0].name : plural(g.rows.length, 'person', 'people')}</p></div>
+        <div class="tools">${isMgr() && approvalOn() ? tsTabs(q, S.settings.ts_waiting || 0) : ''}${isMgr() && !own ? html`${select({ q: 'user', value: who, label: 'Person', options: [['all', 'Everyone'], ...S.people.map((p) => [p.id, p.name])] })}${who === 'all' ? teamSelect(q.get('team')) : ''}` : ''}${nav}
           ${exportMenu(exportQ, `timesheets-${from}-to-${to}`)}</div></div>
+      ${mine ? yourWeek(mine) : ''}
       ${sheetBento(g, { worked, expected, act: worked ? Math.round(actW / worked) : null, sum }, today)}
       ${single || !g.rows.length ? html`<section class="panel flush"><div class="body" style="padding-top:0">${table}</div></section>` : html`<section class="panel flush tsg-panel">${table}</section>`}`;
   },
 };
+
+// Week grid, Approvals and the manager's own timesheet, when approval is on
+function tsTabs(q, waiting) {
+  const cur = q.get('view') === 'approve' ? 'ap' : q.get('mine') === '1' ? 'me' : 'grid';
+  const t = (k, href, label) => html`<a class="${cur === k ? 'on' : ''}" href="${href}" ${cur === k ? raw('aria-current="page"') : ''}>${label}</a>`;
+  return html`<nav class="ts-tabs" aria-label="Timesheets">${t('grid', '#/timesheets', 'Week grid')}${t('ap', '#/timesheets?view=approve', html`Approvals${waiting ? html`<span class="ap-badge num">${waiting}</span>` : ''}`)}${t('me', '#/timesheets?mine=1', 'Yours')}</nav>`;
+}
 
 // the week as a bento: hours worked against what was due (a ring and a bar a day), and six numbers
 function sheetBento(g, { worked, expected, act, sum }, today) {
