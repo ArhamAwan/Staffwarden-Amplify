@@ -250,3 +250,14 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
   .sx.sx-folded .sx-navw { margin-top: calc(-1 * var(--sx-lift, 0px)); }
   .sx.sx-folded .sx-nav { height: var(--sx-avail, calc(100vh - 28px)); border-radius: 12px; }
 }
+
+/* folded, the strip is joined to the app's sidebar: flush against it, the same surface, one line between,
+   rounded only on its outer side; opening it widens the joined piece */
+@media (min-width: 1081px) {
+  .sx.sx-folded, .sx.sx-folded[data-sec] { grid-template-columns: calc(62px - var(--sx-shift, 0px)) minmax(0, 1fr); }
+  .sx.sx-folded .sx-navw { margin-left: calc(-1 * var(--sx-shift, 0px)); }
+  .sx.sx-folded .sx-nav { background: var(--sx-side-bg, linear-gradient(var(--card), var(--card)), var(--c-7)); border-color: var(--sx-side-edge, var(--glass-edge)); border-left: 0; border-radius: 0 12px 12px 0; }
+  .sx.sx-folded .sx-nav:is(:hover, :has(:focus-visible)) { background: var(--sx-side-bg, linear-gradient(var(--card), var(--card)), var(--c-7)); }
+  body:has(.sx.sx-folded) nav.rail.sx-joined { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+}
+@media (min-width: 1081px) { html[data-mode="light"] .sx.sx-folded .sx-nav { border-left: 1px solid var(--line); } }

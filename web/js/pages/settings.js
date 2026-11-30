@@ -140,6 +140,17 @@ function fitNav() {
     lift = Math.max(0, Math.round(view.getBoundingClientRect().top + window.scrollY - sideTop));
   }
   w.style.setProperty('--sx-lift', `${lift}px`);
+  // and flush against it, wearing its surface (so it follows the theme)
+  if (lift && side) {
+    const root = w.closest('.sx') || w, cur = parseFloat(root.style.getPropertyValue('--sx-shift')) || 0;
+    const folded = !!w.closest('.sx-folded');
+    const gap = Math.round(w.getBoundingClientRect().left + (folded ? cur : 0) - side.getBoundingClientRect().right);
+    root.style.setProperty('--sx-shift', `${Math.max(0, gap)}px`);
+    const cs = getComputedStyle(side);
+    w.style.setProperty('--sx-side-bg', cs.backgroundImage !== 'none' ? `${cs.backgroundImage}, ${cs.backgroundColor}` : cs.backgroundColor);
+    w.style.setProperty('--sx-side-edge', cs.borderRightColor);
+    side.classList.add('sx-joined');
+  } else if (side) side.classList.remove('sx-joined');
   const top = Math.max(14, w.getBoundingClientRect().top);
   w.style.setProperty('--sx-avail', `${Math.max(240, window.innerHeight - top - 14)}px`);
 }
