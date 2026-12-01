@@ -295,7 +295,7 @@ const EVENT = {
   created: ['Signed up', 'star', ''], 'checkout.started': ['Opened checkout', 'card', ''], 'card.added': ['Added a card', 'card', 'g'], active: ['Active', 'ok', 'g'], paused: ['Paused', 'pause', 'r'],
   past_due: ['Card declined', 'warn', 'r'], closed: ['Closed', 'out', 'r'], closing: ['Asked to close', 'out', 'a'], reopened: ['Kept the account', 'ok', 'g'], 'plan.chosen': ['Chose a plan', 'star', ''],
   'plan.scheduled': ['Moving plan at renewal', 'clock', 'a'], price: ['Price changed', 'money', 'g'], 'plan.changed': ['Changed plan', 'star', ''], seats: ['People paid for', 'ppl', ''], extended: ['Given more days', 'gift', 'a'],
-  approved: ['Approved', 'ok', 'g'], 'demo.created': ['Demo made', 'demo', ''], 'demo.password': ['New sign-in password', 'key', ''], 'demo.emailed': ['Sign-in emailed', 'mail', ''], 'demo.refreshed': ['Samples refreshed', 'redo', ''], 'demo.made_real': ['Made a real account', 'ok', 'g'], 'demo.ended': ['Demo ended', 'pause', 'r'], flags: ['Billing changed', 'bank', ''], channel: ['Update channel changed', 'redo', ''], 'capability.changed': ['Company rules changed', 'key', ''], payment: ['Payment', 'money', 'g'], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
+  approved: ['Approved', 'ok', 'g'], 'demo.created': ['Demo made', 'demo', ''], 'demo.password': ['New sign-in password', 'key', ''], 'demo.emailed': ['Sign-in emailed', 'mail', ''], 'demo.refreshed': ['Samples refreshed', 'redo', ''], 'demo.made_real': ['Made a real account', 'ok', 'g'], 'demo.ended': ['Demo ended', 'pause', 'r'], flags: ['Billing changed', 'bank', ''], channel: ['Update channel changed', 'redo', ''], 'capability.changed': ['Company rules changed', 'key', ''], people_limit: ['People limit changed', 'ppl', ''], payment: ['Payment', 'money', 'g'], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
 };
 function lifecycle(c) {
   // the account's life on one line: signed up, the trial or what's paid, and when data would go
@@ -343,6 +343,7 @@ async function company(slug, again = false) {
     <div class="cn-cols">
       <div class="cn-col">
         <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
+        ${limitBox(c)}
         ${c.demo || c.comped ? '' : priceBox(c)}
         <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7"><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
@@ -361,6 +362,18 @@ async function company(slug, again = false) {
     try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/${path}`, body); toast(done); lastOverview = null; await company(slug, true); }
     catch (e) { btn.disabled = false; toast(e.message, true); }
   };
+  const lf = $('#lim-f');
+  if (lf) {
+    const seg = lf.querySelectorAll('[data-lm]'), box = lf.querySelector('.lim-n');
+    seg.forEach((x) => x.addEventListener('click', () => { seg.forEach((y) => y.setAttribute('aria-pressed', String(y === x))); box.hidden = x.dataset.lm !== 'cap'; if (!box.hidden) lf.limit.focus(); }));
+    lf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const cap = lf.querySelector('[data-lm="cap"]').getAttribute('aria-pressed') === 'true';
+      const n = Number(lf.limit.value);
+      if (cap && !(Number.isInteger(n) && n >= 1)) { toast('Give a whole number of people, 1 or more', true); lf.limit.focus(); return; }
+      act(lf.querySelector('[type=submit]'), 'people-limit', { limit: cap ? n : null }, cap ? `${c.name} can have up to ${n} ${n === 1 ? 'person' : 'people'}` : `${c.name} has no people limit`);
+    });
+  }
   const pf = $('#pr-f');
   if (pf) {
     const seg = pf.querySelectorAll('[data-pm]'), cust = pf.querySelector('.pr-cust');
@@ -394,6 +407,26 @@ async function company(slug, again = false) {
     }
   }));
   ops.mountCapabilities(opsApi, slug, c);
+}
+
+// the most people a company can have: what it bought. Empty means no limit.
+function limitBox(c) {
+  const lim = c.people_limit, used = c.people_counted || 0, on = lim != null;
+  const pct = on ? Math.min(100, Math.round((used / lim) * 100)) : 0;
+  const tone = !on ? '' : used > lim ? ' over' : used === lim ? ' full' : '';
+  const line = !on ? `${used} ${used === 1 ? 'person' : 'people'} now. They can add as many as they like.`
+    : used > lim ? `${used} people, ${used - lim} over the limit. Nobody was switched off; no one new can be added until there are fewer than ${lim}.`
+    : used === lim ? `All ${lim} places are used. Adding someone is refused until one is archived or the limit goes up.`
+    : `${used} of ${lim} places used, ${lim - used} left.`;
+  return `<section class="panel rise" style="--i:6" id="lim-panel"><div class="pn-h"><h2>People limit</h2><span class="cn-note">How many people ${esc(c.name)} can have. The owner doesn’t count; everyone else switched on does, invited or not.</span></div>
+    ${on ? `<div class="lim-m${tone}" role="meter" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${Math.min(used, lim)}" aria-label="Places used"><i style="width:${pct}%"></i></div>` : ''}
+    <p class="lim-l${tone}">${line}</p>
+    <form id="lim-f" class="lim-f">
+      <div class="seg" role="group" aria-label="People limit"><button type="button" data-lm="none" aria-pressed="${!on}">No limit</button><button type="button" data-lm="cap" aria-pressed="${on}">Limit to</button></div>
+      <label class="lim-n"${on ? '' : ' hidden'}><span class="sr">Most people</span><input name="limit" type="number" min="1" max="100000" step="1" inputmode="numeric" value="${on ? lim : Math.max(used, 1)}"><span>people</span></label>
+      <button class="cn-btn pri" type="submit">${ic('ok')}Save limit</button>
+    </form>
+    <p class="cn-note" style="margin:0">They see the limit on their People page. Lowering it never switches anyone off; it only stops new people being added.</p></section>`;
 }
 
 // a company's price: the list price, or its own (from the next bill when it pays by card)

@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 9;
+const VERSION = 10;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -126,6 +126,11 @@ function openStore(file) {
     );
     CREATE TABLE IF NOT EXISTS release_log (id INTEGER PRIMARY KEY AUTOINCREMENT, release_key TEXT NOT NULL, at TEXT NOT NULL, who TEXT, what TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_release_log ON release_log(release_key, id);`);
+  }
+  // 10: the most people a company can have (what it bought), set in the console; empty = no limit
+  if (v < 10) {
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    if (!cols.includes('people_limit')) db.exec('ALTER TABLE companies ADD COLUMN people_limit INTEGER');
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;

@@ -8,6 +8,7 @@ import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
 import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
 import { formatsBlock } from './formats.js';
+import { shotsPickers, shotsShort } from '../shots.js';
 import { tsBlock } from './tsapproval.js';
 import { calBlock } from './calendar.js';
 
@@ -24,7 +25,6 @@ export const PRIVATE_KINDS = [
   ['social', 'Social media', 'Facebook, Instagram, X, TikTok and others.'],
   ['notifications', 'Notification pop-ups', 'They can show messages from any app.'],
 ];
-const SHOTS = [[0, 'Off'], [1, '1'], [2, '2'], [3, '3']];
 const short = (t) => (t ? hhmmText(t).replace(':00', '') : '');
 const dayRun = (wd) => {
   const on = DAYS.filter(([v]) => wd.has(v)).map(([, n]) => n);
@@ -48,7 +48,7 @@ function summaries(s, { storage, gifs, mail, co, bill, acc } = {}) {
     hours: `${short(s.shift_start)}–${short(s.shift_end)}, ${dayRun(wd)}`,
     integrations: s.cal_feed && s.cal_feed.on ? 'Calendar links on' : 'Off',
     timesheets: { week: 'Weekly', two: 'Every 2 weeks', month: 'Monthly' }[s.ts_approval] || 'Off',
-    shots: `${s.shots_per_10 ? `${s.shots_per_10} per 10 min` : 'No screenshots'}${s.blur_shots ? ', blurred' : ''}, kept ${s.retention_days} days`,
+    shots: `${s.shots_per_10 ? shotsShort(s.shots_per_10, s.shots_window) : 'No screenshots'}${s.blur_shots ? ', blurred' : ''}, kept ${s.retention_days} days`,
     privacy: (() => { const off = PRIVATE_KINDS.filter(([k]) => s.blackout_categories && s.blackout_categories[k] === false).length; return `${off ? `${PRIVATE_KINDS.length - off + 1} of ${PRIVATE_KINDS.length + 1} hidden` : 'All hidden'}${extra ? `, +${extra}` : ''}`; })(),
     tasks: s.task_review_required !== false ? 'Review before done' : 'Done when ticked',
     open: { everyone: 'Everyone sees colleagues’ status', team: 'Only their own team', off: 'Only managers see status' }[s.team_visibility || 'everyone'],
@@ -78,13 +78,13 @@ function shiftStrip(f) {
       <div class="ss-axis">${ticks}</div></div>
     <p class="ss-sum"><b>${dur(Math.max(0, work) * 60)}</b> of work${bs != null && be != null ? html`, with a <b>${dur(breakLen(f.break_start, f.break_end) * 60)}</b> break from ${short(f.break_start)} to ${short(f.break_end)}` : ', no fixed break'}${grace ? html`. Starting up to <b>${grace} min</b> late still counts as on time` : ''}.${(se < ss) ? html` The shift crosses midnight, so work until ${short(f.shift_end)} counts for the day it began.` : ''}</p>`;
 }
-// where screenshots can fall inside 10 minutes (each in the middle of its own part)
-function shotRuler(n) {
+// where screenshots can fall inside their stretch of minutes (each in the middle of its own part)
+function shotRuler(n, w = 10) {
   if (!n) return html`<div class="shr off"><span>No screenshots. Time, activity and attendance are still tracked.</span></div>`;
-  const part = 10 / n;
-  return html`<div class="shr" aria-hidden="true"><div class="shr-bar">${Array.from({ length: n }, (_, i) => html`<i style="left:${((i * part + part * 0.2) / 10) * 100}%;width:${((part * 0.6) / 10) * 100}%"></i>`)}</div>
-    <div class="shr-axis"><span>0 min</span><span>5</span><span>10</span></div></div>
-    <p class="hint">Each shaded part gets one screenshot at a random moment, so they can’t be predicted but are never seconds apart.</p>`;
+  const part = 1 / n;
+  return html`<div class="shr" aria-hidden="true"><div class="shr-bar">${Array.from({ length: n }, (_, i) => html`<i style="left:${(i * part + part * 0.2) * 100}%;width:${part * 0.6 * 100}%"></i>`)}</div>
+    <div class="shr-axis"><span>0 min</span><span>${w / 2}</span><span>${w}</span></div></div>
+    <p class="hint">${n === 1 ? 'One screenshot' : `${n} screenshots`} in every ${w} minutes, each at a random moment in its shaded part, so they can’t be predicted but are never seconds apart.</p>`;
 }
 
 // the sections, in the groups of the menu on the left; key -> [title, icon]
@@ -217,6 +217,7 @@ export const settingsPage = {
           <div class="sx-ov">
             <header class="sx-ovh"><h2>Overview</h2><p>The rules for the whole company. Teams and people can have their own screenshots, schedule and privacy on the People page.</p></header>
             ${needsYou({ s, mail, co, acct })}
+            ${staffRules()}
             <div class="sx-glance">${glanceCols(groups).map((col) => html`<div class="sx-gcol">${col.map(([t, ks, n]) => html`<div class="sx-gc" style="order:${n}"><h3>${t}</h3>${ks.map((k) => html`<a class="sx-gi" href="#/settings?sec=${k}">${icon(SEC_ICON[k] || 'gear')}<span class="t"><b>${TITLE[k]}</b>${sum[k] ? html`<span>${sum[k]}</span>` : ''}</span>${icon('right')}</a>`)}</div>`)}</div>`)}</div>
           </div>
 
@@ -252,8 +253,8 @@ export const settingsPage = {
           ${sec('tasks', 'How assigned work is counted as done.', card('', row('Review before done', 'Assigned tasks go to a manager or the project manager before they count as done. Task accuracy on Performance is the share approved first time.', sw('task_review_required', s.task_review_required !== false, 's-rv'), { id: 's-rv', tog: true })))}
           ${sec('shots', 'What the desktop app captures, and what counts as working.', html`
             ${card('Screenshots', html`
-              ${row('Per 10 minutes', 'The company default. Set a different rate for one person, a team or a group on the per-person page.', radios('shots_per_10', s.shots_per_10, SHOTS, 'Screenshots per 10 minutes'))}
-              <div data-ruler>${shotRuler(s.shots_per_10)}</div>
+              ${row('How often', 'The company default: how many, spread over how many minutes. The most is 5 in 5 minutes. Set a different one for a person, a team or a group on the per-person page.', shotsPickers({ nName: 'shots_per_10', wName: 'shots_window', n: s.shots_per_10, w: s.shots_window || 10, idPrefix: 's-shots' }))}
+              <div data-ruler>${shotRuler(s.shots_per_10, s.shots_window || 10)}</div>
               ${row('Rate by person', 'See everyone’s screenshot rate and set it for one person or many at once.', html`<a class="btn" href="#/shotrates">Open per-person rates</a>`)}
               ${row('Screens to capture', 'People work on their own computers, so other monitors are left out by default.', radios('capture_screens', s.capture_screens === 'all' ? 'all' : 'active', [['active', 'The one in use'], ['all', 'All screens']], 'Screens to capture'))}
               ${row('Blur screenshots', 'Blurred on the person’s computer before sending: you see that work is happening, not what is on screen.', sw('blur_shots', s.blur_shots, 's-blur'), { id: 's-blur', tog: true })}
@@ -304,6 +305,21 @@ export const settingsPage = {
 };
 
 // what needs the owner's attention, at the top of the overview
+// The timer rules set for this company's staff (from Staffwarden, on request). Read-only here: the owner sees what
+// their people experience, and that managers and the owner are never restricted.
+function staffRules() {
+  const r = S.me && S.me.staff_rules;
+  if (!r) return '';
+  const on = [
+    r.no_stop && ['clock', 'Staff can’t stop the timer', 'There’s no Stop button. The timer stops by itself at the end of each person’s shift.'],
+    r.no_breaks && ['pause', 'No breaks', 'The Take a break button is removed for staff.'],
+    r.auto_start && ['repeat', 'Starts with the computer', 'The desktop app opens at sign-in and starts the timer once per shift.'],
+    r.quiet && ['bell', 'No notifications for staff', 'Staff get no pop-ups from the app and aren’t asked to turn notifications on.'],
+  ].filter(Boolean);
+  if (!on.length) return '';
+  return html`<section class="panel sx-rules" aria-labelledby="sx-rules-h"><header><h2 id="sx-rules-h">Rules for your staff</h2><p>Set for your company by Staffwarden. You and your managers keep every control. To change them, contact Staffwarden.</p></header>
+    <ul>${on.map(([ic, t, d]) => html`<li>${icon(ic)}<div><b>${t}</b><small>${d}</small></div></li>`)}</ul></section>`;
+}
 function needsYou({ s, mail, co, acct }) {
   const items = [];
   const b = acct && acct.bill;
@@ -383,7 +399,7 @@ function setupForm() {
 function values(f) { const fd = new FormData(f); return Object.fromEntries(['shift_start', 'shift_end', 'break_start', 'break_end', 'grace_min'].map((k) => [k, fd.get(k)])); }
 function refreshForm(f) {
   const strip = f.querySelector('[data-strip]'); if (strip) strip.innerHTML = shiftStrip(values(f)).toString();
-  const ruler = f.querySelector('[data-ruler]'); if (ruler) ruler.innerHTML = shotRuler(Number(new FormData(f).get('shots_per_10')) || 0).toString();
+  const ruler = f.querySelector('[data-ruler]'); if (ruler) { const fd = new FormData(f); ruler.innerHTML = shotRuler(Number(fd.get('shots_per_10')) || 0, Number(fd.get('shots_window')) || 10).toString(); }
 }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-tag-add]')) { e.preventDefault(); addTag(e.target); }
@@ -593,7 +609,7 @@ actions['save-settings'] = async (form) => {
   const body = {
     shift_start: fd.get('shift_start'), shift_end: fd.get('shift_end'), break_start: fd.get('break_start') || null, break_end: fd.get('break_end') || null, grace_min: n('grace_min'),
     ...(() => { const v = String(fd.get('tz') || ''); if (v.startsWith('z:')) return { tz_name: v.slice(2), tz_offset_min: zoneOffset(v.slice(2)) }; return {}; })(), weekly_target_min: Math.round(n('weekly_h') * 60), paid_leave_per_month: n('paid_leave_per_month'), no_sandwich_leave: !!fd.get('no_sandwich_leave'), managers_approve_leave: !!fd.get('managers_approve_leave'),
-    work_days: wd.join(','), shots_per_10: n('shots_per_10'), idle_limit_min: n('idle_limit_min'), active_window_secs: n('active_window_secs') || 30, retention_days: n('retention_days'),
+    work_days: wd.join(','), shots_per_10: n('shots_per_10'), shots_window: n('shots_window') || 10, idle_limit_min: n('idle_limit_min'), active_window_secs: n('active_window_secs') || 30, retention_days: n('retention_days'),
     blackout_apps: String(fd.get('blackout_apps') || '').split(',').map((x) => x.trim()).filter(Boolean),
     blackout_categories: Object.fromEntries(PRIVATE_KINDS.map(([k]) => [k, fd.get(`bo_${k}`) === 'on'])),
     employees_can_delete_shots: !!fd.get('employees_can_delete_shots'), team_visibility: ['everyone', 'team', 'off'].includes(fd.get('team_visibility')) ? fd.get('team_visibility') : 'everyone', require_latest_app: !!fd.get('require_latest_app'), capture_screens: fd.get('capture_screens') === 'all' ? 'all' : 'active', blur_shots: !!fd.get('blur_shots'), task_review_required: !!fd.get('task_review_required'), no_signal_min: n('no_signal_min'), stale_min: n('stale_min'),

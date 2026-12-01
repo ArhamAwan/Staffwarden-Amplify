@@ -30,7 +30,8 @@ test('screenshots per 10 minutes: company default, then the team, then the perso
   assert.deepEqual([listed.shots_per_10, listed.effective.shots_per_10, listed.effective.shots_source], [0, 0, 'person']);
   assert.equal((await ok('GET', '/api/teams', { token: tokens.owner })).find((t) => t.id === team.id).shots_per_10, 3);
   // validation and permissions
-  assert.equal((await api('PATCH', `/api/users/${ed.id}`, { token: tokens.owner, body: { shots_per_10: 4 } })).status, 400);
+  assert.equal((await api('PATCH', `/api/users/${ed.id}`, { token: tokens.owner, body: { shots_per_10: 6 } })).status, 400, 'at most 5');
+  assert.equal((await api('PATCH', `/api/users/${ed.id}`, { token: tokens.owner, body: { shots_window: 7 } })).status, 400, 'only the listed stretches of minutes');
   assert.equal((await api('PATCH', `/api/teams/${team.id}`, { token: tokens.dina, body: { shots_per_10: 1 } })).status, 403);
   // back to inheriting
   await ok('PATCH', `/api/teams/${team.id}`, { token: tokens.owner, body: { shots_per_10: null } });

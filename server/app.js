@@ -1,4 +1,7 @@
 'use strict';
+// how often screenshots are taken: a count (0 to 5) spread over one of these windows of minutes; 5 in 5 minutes is the most
+const SHOT_WINDOWS = [5, 10, 15, 20, 30, 60];
+const SHOTS_MAX = 5;
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -87,6 +90,8 @@ function createApp(opts = {}) {
     blackoutApps: [],                         // extra apps or sites hidden (painted black) in screenshots, by name
     // Screenshots per 10-minute block (Hubstaff style): 0 = off, 1-3. Teams and people can override it.
     shotsPer10: opts.shotsPer10 ?? (opts.captureIntervalMin ? Math.min(3, Math.max(1, Math.round(10 / Number(opts.captureIntervalMin)))) : 2),
+    // the stretch of minutes those screenshots are spread over (the count is per this many minutes)
+    shotsWindow: SHOT_WINDOWS.includes(Number(opts.shotsWindow)) ? Number(opts.shotsWindow) : 10,
     // Built-in private categories that are always hidden: messaging apps, password managers, private browser windows.
     // These two are the owner's choice.
     // private windows painted black before a screenshot leaves the computer: each can be switched off by the
@@ -299,6 +304,22 @@ function createApp(opts = {}) {
   const BLACKOUT_KEYS = ['messaging', 'private_browsing', 'banking', 'social', 'notifications'];
   function teamSettings(t) { try { const v = JSON.parse((t && t.settings) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } }
   const capabilities = () => (opts.tenant && opts.tenant.capabilities ? opts.tenant.capabilities() : {});
+  // The most people a company can have, set per company in the console (none set = no limit). Everyone
+  // switched on counts, invited or not, except the owner. Adding, inviting, importing or switching someone
+  // back on past it is refused; lowering it never switches anyone off.
+  const peopleLimit = () => { const v = opts.tenant && opts.tenant.peopleLimit ? opts.tenant.peopleLimit() : null; return Number.isInteger(v) && v > 0 ? v : null; };
+  const peopleCount = () => db.prepare("SELECT COUNT(*) AS n FROM users WHERE active = 1 AND role != 'owner'").get().n;
+  function needRoom(adding = 1) {
+    const max = peopleLimit();
+    if (max == null || adding < 1) return;
+    const n = peopleCount();
+    if (n + adding <= max) return;
+    const left = Math.max(0, max - n);
+    const msg = left === 0
+      ? `Your plan is for ${max} ${max === 1 ? 'person' : 'people'}, and all ${max} places are used. Archive someone who has left, or ask Staffwarden to raise the limit.`
+      : `Your plan is for ${max} people and ${n} are already added, so only ${left} more can join. Archive someone who has left, or ask Staffwarden to raise the limit.`;
+    throw new HttpError(403, msg, { people_limit: max, people: n, left });
+  }
   // when a company runs covert, an employee sees nothing of their own screenshots (server-enforced, not only hidden in the UI); managers and the owner are unaffected
   const hideShotsFrom = (u) => !!capabilities().hide_from_staff && !isManager(u);
   const extraBlackout = () => (cfg.blackoutApps || []).filter((a) => String(a).toLowerCase() !== 'whatsapp');
@@ -311,7 +332,7 @@ function createApp(opts = {}) {
     for (const k of BLACKOUT_KEYS) if (ts.blackout_categories && typeof ts.blackout_categories[k] === 'boolean') cats[k] = ts.blackout_categories[k];
     const sp = shotPolicy(u || {});
     return {
-      shots_per_10: sp.per_10, shots_source: sp.source,
+      shots_per_10: sp.per_10, shots_window: sp.window, shots_source: sp.source,
       blur_shots: has('blur_shots') ? !!ts.blur_shots : !!cfg.blurShots,
       capture_screens: has('capture_screens') ? (ts.capture_screens === 'all' ? 'all' : 'active') : (cfg.captureScreens === 'all' ? 'all' : 'active'),
       employees_can_delete_shots: has('employees_can_delete_shots') ? !!ts.employees_can_delete_shots : !!cfg.employeesCanDeleteShots,
@@ -321,12 +342,14 @@ function createApp(opts = {}) {
     };
   }
 
-  // How many screenshots per 10 minutes apply to this person, and where that comes from.
+  // How many screenshots apply to this person (per_10 is the count, kept under its old name) and over how many
+  // minutes (window); each comes from the person, else their team, else the company. `source` is where the count comes from.
   function shotPolicy(u) {
-    if (u.shots_per_10 != null) return { per_10: u.shots_per_10, source: 'person' };
-    const t = u.team_id ? db.prepare('SELECT shots_per_10 FROM teams WHERE id = ?').get(u.team_id) : null;
-    if (t && t.shots_per_10 != null) return { per_10: t.shots_per_10, source: 'team' };
-    return { per_10: cfg.shotsPer10, source: 'company' };
+    const t = u.team_id ? db.prepare('SELECT shots_per_10, shots_window FROM teams WHERE id = ?').get(u.team_id) : null;
+    const window = u.shots_window != null ? u.shots_window : t && t.shots_window != null ? t.shots_window : cfg.shotsWindow || 10;
+    if (u.shots_per_10 != null) return { per_10: u.shots_per_10, window, source: 'person' };
+    if (t && t.shots_per_10 != null) return { per_10: t.shots_per_10, window, source: 'team' };
+    return { per_10: cfg.shotsPer10, window, source: 'company' };
   }
 
   // Whether the person's agreement still covers what is captured now, and what changed since they agreed:
@@ -358,7 +381,7 @@ function createApp(opts = {}) {
       day_hours: ctx.calc.dayHours(u),
       day_start_min: T.dayStartMin(u.shift_start || cfg.shiftStart, u.shift_end || cfg.shiftEnd),
       // screenshots are a Pro feature on the service: off for everyone when the plan doesn't have them
-      shots_per_10: opts.tenant && !opts.tenant.allows('screenshots') ? 0 : sp.per_10, shots_source: opts.tenant && !opts.tenant.allows('screenshots') ? 'plan' : sp.source, other_device: !!u.other_device,
+      shots_per_10: opts.tenant && !opts.tenant.allows('screenshots') ? 0 : sp.per_10, shots_window: sp.window, shots_source: opts.tenant && !opts.tenant.allows('screenshots') ? 'plan' : sp.source, other_device: !!u.other_device,
       // a fun look the owner switched on (god mode): cosmetic only, never a permission
       fun_mode: u.fun_mode && (!u.fun_until || Date.parse(u.fun_until) > clockNow()) ? u.fun_mode : null,
       // the developer tools (server health, apps, errors); never a way into screenshots, pay or messages
@@ -373,8 +396,12 @@ function createApp(opts = {}) {
       // the company's Staffwarden account: trial, paused, payment trouble (the owner sees billing; others only a pause)
       account: opts.tenant && opts.tenant.publicInfo ? opts.tenant.publicInfo(u) : null,
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
+      // The timer rules (no stop, no breaks, auto-start) are for staff: a manager's or owner's own app and timer keep every control.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet }; })(),
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: mine && !!c.no_breaks, no_stop: mine && !!c.no_stop, auto_start: mine && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet }; })(),
+      // for managers and the owner: the timer rules their staff work under (set for the company by Staffwarden)
+      people_limit: isManager(u) && peopleLimit() != null ? { max: peopleLimit(), used: peopleCount() } : null,
+      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet }; })() : undefined,
       // which app builds they are offered: their own pick (stable, or early = the newest right away), and whether their company already gets everything
       update_channel: u.update_channel === 'early' ? 'early' : 'stable',
       update_channel_company: opts.tenant && opts.tenant.desktopRelease && opts.tenant.desktopRelease().channel === 'early' ? 'early' : 'stable',
@@ -602,8 +629,9 @@ function createApp(opts = {}) {
   const ctx = {
     isRealOwner,
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
-    POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
+    POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, SHOT_WINDOWS, SHOTS_MAX, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
     isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, hideShotsFrom,
+    peopleLimit, peopleCount, needRoom,
     saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), downloadsFor: (u) => downloadsFor(u), latestApp: (p, a, c) => latestApp(p, a, c), desktopGate: (u) => desktopGate(u), tryUser: (req) => { try { const x = authUser(req); return x && x.kind !== 'client' ? x : null; } catch { return null; } },
     // set when this company runs on the shared Staffwarden service (one app per company): its account and
     // email. Without it (one company on its own server) everything works as before and nothing is billed.

@@ -81,6 +81,20 @@ test('quiet is exposed to employees (so the app suppresses notifications) but ne
   } finally { await env.close(); }
 });
 
+test('the timer rules reach staff apps only: a manager keeps Stop, breaks and their own start', async () => {
+  const bag = { no_stop: true, no_breaks: true, auto_start: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => bag, publicInfo: () => ({ status: 'active' }) };
+  const env = await makeEnv({ app: { tenant } });
+  try {
+    const { ok, tokens, person } = env;
+    await person('mgr', 'Mia', { role: 'manager' });
+    await person('emp', 'Eli', { team_id: null });
+    const e = (await ok('GET', '/api/me', { token: tokens.emp })).capabilities, m = (await ok('GET', '/api/me', { token: tokens.mgr })).capabilities;
+    assert.deepEqual([e.no_stop, e.no_breaks, e.auto_start], [true, true, true], 'the employee’s app hides Stop and breaks and starts by itself');
+    assert.deepEqual([m.no_stop, m.no_breaks, m.auto_start], [false, false, false], 'the manager’s app keeps every control');
+  } finally { await env.close(); }
+});
+
 test('no_breaks and no_stop refuse the manual action on the server, for employees only; automatic ones still work', async () => {
   const bag = { no_breaks: true, no_stop: true };
   const tenant = { slug: 'co', allows: () => true, capabilities: () => bag, publicInfo: () => ({ status: 'active' }) };

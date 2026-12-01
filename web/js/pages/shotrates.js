@@ -4,6 +4,7 @@
 import { html, raw, esc, icon, plural } from '../util.js';
 import { get, post } from '../api.js';
 import { S, actions, toast, openModal, person, errMsg } from '../ui.js';
+import { SHOT_WINDOWS, shotsShort } from '../shots.js';
 
 let data = { users: [], teams: [] };
 const sel = new Set();        // selected user ids
@@ -11,13 +12,15 @@ let shown = 25;               // rows rendered so far (incremental)
 let q = { find: '', team: '', freq: '' };
 
 const def = () => (S.settings && S.settings.shots_per_10 != null ? S.settings.shots_per_10 : 0);
-const rateText = (n) => (n === 0 ? 'Off' : `${n} / 10 min`);
-// a person's effective rate and where it comes from
+const defW = () => (S.settings && S.settings.shots_window) || 10;
+const rateText = (n, w) => shotsShort(n, w);
+// a person's effective rate (how many, over how many minutes) and where it comes from
 function effRate(u) {
   const own = u.shots_per_10 != null;
   const n = u.effective ? u.effective.shots_per_10 : (own ? u.shots_per_10 : def());
+  const w = (u.effective && u.effective.shots_window) || u.shots_window || defW();
   const src = u.effective ? u.effective.shots_source : (own ? 'person' : 'company');
-  return { n, own, src };
+  return { n, w, own, src };
 }
 
 // people this page manages: everyone who is tracked, except the owner (who sets the rates)
@@ -51,7 +54,7 @@ export default {
 
       <section class="card shr-def">
         <div class="shr-defrow"><div><b>Company default</b><span class="muted">Used for anyone without their own rate${S.settings && S.settings.blur_shots ? ', screens blurred' : ''}.</span></div>
-          <span class="shr-pill">${rateText(def())}</span></div>
+          <span class="shr-pill">${rateText(def(), defW())}</span></div>
         <p class="shr-note">${icon('eye')}<span>Change the company default, blur and how long screenshots are kept in <a href="#/settings?sec=shots">Settings → Screenshots and activity</a>.</span></p>
       </section>
 
@@ -60,7 +63,7 @@ export default {
         <div class="shr-tools">
           <label class="shr-find">${icon('search')}<input id="shr-find" type="search" placeholder="Search people" aria-label="Search people" autocomplete="off"></label>
           <select id="shr-team" class="shr-sel" aria-label="Team"><option value="">All teams</option>${teamOpts}</select>
-          <select id="shr-freq" class="shr-sel" aria-label="Frequency"><option value="">Any frequency</option><option value="own">Their own rate</option><option value="default">Company default</option><option value="0">Off</option><option value="1">1 / 10 min</option><option value="2">2 / 10 min</option><option value="3">3 / 10 min</option></select>
+          <select id="shr-freq" class="shr-sel" aria-label="Frequency"><option value="">Any frequency</option><option value="own">Their own rate</option><option value="default">Company default</option><option value="0">Off</option>${[1, 2, 3, 4, 5].map((k) => html`<option value="${k}">${k} at a time</option>`)}</select>
           <span class="shr-own muted" id="shr-own">${own} with their own rate</span>
         </div>
         <div class="shr-selbar" id="shr-selbar" hidden></div>
@@ -100,7 +103,7 @@ function paint(view) {
       <td><span class="shr-cb${on ? ' y' : ''}" data-pick="${u.id}" role="checkbox" aria-checked="${on}" tabindex="0" aria-label="Select ${esc(u.name)}">${on ? icon('check') : ''}</span></td>
       <td>${person(u, u.title || (u.role === 'manager' ? 'Manager' : ''))}</td>
       <td class="muted">${u.team ? esc(u.team) : '—'}</td>
-      <td><button type="button" class="shr-rate${r.own ? ' own' : ''}" data-rate="${u.id}">${rateText(r.n)}<small>${r.own ? 'Own' : r.src === 'team' ? 'Team' : 'Default'}</small>${icon('dn')}</button></td>`;
+      <td><button type="button" class="shr-rate${r.own ? ' own' : ''}" data-rate="${u.id}">${rateText(r.n, r.w)}<small>${r.own ? 'Own' : r.src === 'team' ? 'Team' : 'Default'}</small>${icon('dn')}</button></td>`;
     body.append(tr);
   }
   if (!slice.length) body.innerHTML = html`<tr><td colspan="4" class="shr-empty">${q.find || q.team || q.freq ? 'No one matches that.' : 'No tracked people yet.'}</td></tr>`;
@@ -152,28 +155,32 @@ function setRate(view, ids) {
   // for a single person, start on their current choice; for many, start on nothing (so a stray submit can't blanket-set)
   const cur = one ? (one.shots_per_10 == null ? '' : String(one.shots_per_10)) : null;
   const opt = (val, label, note) => html`<label class="shr-opt"><input type="radio" name="rate" value="${val}" ${cur === val ? raw('checked') : ''}><span><b>${label}</b>${note ? html`<small>${note}</small>` : ''}</span></label>`;
+  const curW = one && one.shots_window ? one.shots_window : defW();
   openModal({
     title: many ? `Set rate for ${subject}` : `Screenshots for ${esc(subject)}`,
-    sub: 'Taken at random moments in every 10 minutes while their timer runs.',
+    sub: 'Taken at random moments while their timer runs. The most is 5 in 5 minutes.',
     submit: 'Set rate',
     body: html`<div class="shr-opts">
-      ${opt('', 'Company default', `Follow the company (${rateText(def())}) or their team.`)}
+      ${opt('', 'Company default', `Follow the company (${rateText(def(), defW())}) or their team.`)}
       ${opt('0', 'Off', 'No screenshots. Time and activity are still tracked.')}
-      ${opt('1', '1 per 10 minutes')}
-      ${opt('2', '2 per 10 minutes')}
-      ${opt('3', '3 per 10 minutes')}
+      <div class="shr-cust">
+        <div class="shr-nums" role="radiogroup" aria-label="How many">${[1, 2, 3, 4, 5].map((k) => html`<label class="shr-num"><input type="radio" name="rate" value="${k}" ${cur === String(k) ? raw('checked') : ''}><span>${k}</span></label>`)}</div>
+        <label class="shr-every"><span>every</span><select name="win" aria-label="Every how many minutes">${SHOT_WINDOWS.map((w) => html`<option value="${w}" ${w === curW ? raw('selected') : ''}>${w} minutes</option>`)}</select></label>
+      </div>
     </div>`,
     onSubmit: async (fd) => {
       const v = fd.get('rate');
       if (v == null) { toast('Pick a rate first.', true); return false; }
       const shots_per_10 = v === '' ? null : Number(v);
+      const shots_window = shots_per_10 ? Number(fd.get('win')) || 10 : null;
       let r;
-      try { r = await post('/api/users/screenshot-rates', { ids, shots_per_10 }); }
+      try { r = await post('/api/users/screenshot-rates', { ids, shots_per_10, ...(shots_per_10 ? { shots_window } : {}) }); }
       catch (e) { toast(errMsg(e), true); return false; }
       // update local rows so the table reflects it without a full reload
       for (const u of data.users) if (ids.includes(u.id)) {
         u.shots_per_10 = shots_per_10;
-        if (u.effective) { u.effective.shots_per_10 = shots_per_10 == null ? def() : shots_per_10; u.effective.shots_source = shots_per_10 == null ? 'company' : 'person'; }
+        if (shots_per_10 != null) u.shots_window = shots_window; else u.shots_window = null;
+        if (u.effective) { u.effective.shots_per_10 = shots_per_10 == null ? def() : shots_per_10; u.effective.shots_window = shots_per_10 ? shots_window : defW(); u.effective.shots_source = shots_per_10 == null ? 'company' : 'person'; }
       }
       sel.clear(); paint(view);
       toast(r.changed ? `Set for ${plural(r.changed, 'person', 'people')}.` : 'No change.');

@@ -121,7 +121,7 @@ module.exports = (ctx) => {
     org_name: cfg.orgName, company: ctx.companyPublic(), pay_currency: ctx.homeCurrency(), countries: require('../platform/countries').COUNTRIES.map((c) => ({ code: c.code, name: c.name })), holidays_this_year: db.prepare('SELECT COUNT(*) AS n FROM holidays WHERE day LIKE ?').get(`${T.localDay(ctx.clockNow(), ctx.calc.companyTz()).slice(0, 4)}-%`).n, country: ctx.country(), date_format: cfg.dateFormat, time_format: cfg.timeFormat, number_format: cfg.numberFormat, cal_feed: ctx.calendarConf ? ctx.calendarConf() : null, ts_approval: cfg.tsApproval || 'off', ts_approver: cfg.tsApprover || 'manager', ts_submit: cfg.tsSubmit !== false, ts_remind: cfg.tsRemind || 'mon10', ts_payroll_warn: cfg.tsPayrollWarn !== false, ts_from: cfg.tsFrom || null, ts_waiting: ctx.tsWaitingFor ? ctx.tsWaitingFor(user) : 0, week_start: cfg.weekStart, 
     idle_tell_lead: (() => { try { return !!JSON.parse((db.prepare("SELECT value FROM settings WHERE key = 'idle_rules'").get() || {}).value || '{}').tell_lead; } catch { return false; } })(),
     owner_name: (db.prepare("SELECT name FROM users WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1").get() || {}).name || null,
-    shots_per_10: ctx.tenant && !ctx.tenant.allows('screenshots') ? 0 : cfg.shotsPer10,
+    shots_per_10: ctx.tenant && !ctx.tenant.allows('screenshots') ? 0 : cfg.shotsPer10, shots_window: cfg.shotsWindow || 10,
     capture_interval_min: 10,   // activity is counted in 10-minute blocks; kept for older desktop apps
     shots_per_interval: 1,
     idle_limit_min: cfg.idleLimitMin,

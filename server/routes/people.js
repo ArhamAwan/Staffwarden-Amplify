@@ -4,6 +4,10 @@ const { need, str, optStr, int } = require('../lib/http');
 module.exports = (ctx) => {
   const { db, cfg, route, calc, emit, audit, isManager, needManager, needOwner, canSee, visibleUsers, targetUser, managedTeamIds, hashPassword, T } = ctx;
 
+  // screenshots: a count of 0 to 5, over one of the allowed stretches of minutes (null = follow the team or company)
+  const shotCount = (v) => (v === null ? null : int(v, 'shots_per_10', 0, ctx.SHOTS_MAX));
+  const shotWindow = (v) => { if (v === null) return null; const n = int(v, 'shots_window', 5, 60); need(ctx.SHOT_WINDOWS.includes(n), 400, `Screenshots are spread over ${ctx.SHOT_WINDOWS.join(', ')} minutes`); return n; };
+
   const teamName = (id) => (id ? (db.prepare('SELECT name FROM teams WHERE id = ?').get(id) || {}).name || null : null);
 
   function userOut(u, viewer) {
@@ -11,9 +15,9 @@ module.exports = (ctx) => {
       id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || null, team_id: u.team_id || null, team: teamName(u.team_id),
       active: !!u.active, hr: !!u.hr, is_dev: !!u.is_dev, tracks_time: !!u.tracks_time, consented: !!u.consented_at && (u.consent_version || 1) >= ctx.POLICY_VERSION,
       tz_offset_min: u.tz_offset_min, tz_name: u.tz_name || null, seen_tz: u.seen_tz || null, shift_start: u.shift_start, shift_end: u.shift_end, break_start: u.break_start || null, break_end: u.break_end || null, work_days: u.work_days, weekly_target_min: u.weekly_target_min,
-      shots_per_10: u.shots_per_10 ?? null, other_device: !!u.other_device, day_hours: calc.dayHours(u),
+      shots_per_10: u.shots_per_10 ?? null, shots_window: u.shots_window ?? null, other_device: !!u.other_device, day_hours: calc.dayHours(u),
       fun_mode: viewer && viewer.role === 'owner' && u.fun_mode && (!u.fun_until || Date.parse(u.fun_until) > ctx.now()) ? u.fun_mode : null,
-      effective: { tz_offset_min: calc.userTz(u), tz_name: calc.zoneOf(u), shift_start: u.shift_start || cfg.shiftStart, shift_end: u.shift_end || cfg.shiftEnd, break_start: u.break_start || cfg.breakStart || null, break_end: u.break_end || cfg.breakEnd || null, day_start_min: calc.dayStart(u), work_days: u.work_days || cfg.workDays, weekly_target_min: calc.weeklyTargetMin(u), shots_per_10: ctx.shotPolicy(u).per_10, shots_source: ctx.shotPolicy(u).source },
+      effective: { tz_offset_min: calc.userTz(u), tz_name: calc.zoneOf(u), shift_start: u.shift_start || cfg.shiftStart, shift_end: u.shift_end || cfg.shiftEnd, break_start: u.break_start || cfg.breakStart || null, break_end: u.break_end || cfg.breakEnd || null, day_start_min: calc.dayStart(u), work_days: u.work_days || cfg.workDays, weekly_target_min: calc.weeklyTargetMin(u), shots_per_10: ctx.shotPolicy(u).per_10, shots_window: ctx.shotPolicy(u).window, shots_source: ctx.shotPolicy(u).source },
       invited: !!u.invited_at && !u.joined_at, invited_at: u.invited_at || null, invite_pending: !!u.invite_pending && !u.joined_at,
       // a login a manager made: a username instead of an email, waiting for its first sign-in
       username: !String(u.email).includes('@'), login_waiting: !!u.must_change_pw, login_expires_at: u.must_change_pw ? u.otp_expires_at || null : null,
@@ -96,6 +100,7 @@ module.exports = (ctx) => {
     need(['employee', 'manager'].includes(role), 400, 'role must be employee or manager');
     need(role === 'employee' || user.role === 'owner', 403, 'Only the owner can create managers');
     need(!db.prepare('SELECT 1 FROM users WHERE email = ?').get(email), 409, 'That email is already in use');
+    ctx.needRoom(1);
     let teamId = null;
     if (body.team_id != null) {
       teamId = int(body.team_id, 'team_id', 1, 1e9);
@@ -153,6 +158,7 @@ module.exports = (ctx) => {
       } else need(scope === null, 400, `Row ${i + 1}: choose a team`);
       return { name, want, role, teamId };
     });
+    ctx.needRoom(rows.length);
     const out = [];
     const at = ctx.nowIso(), expires = new Date(ctx.now() + OTP_DAYS * 86400000).toISOString();
     for (const r of rows) {
@@ -216,7 +222,8 @@ module.exports = (ctx) => {
     const ownerOnly = (k, v) => { if (v !== t[k]) need(user.role === 'owner', 403, 'Only the owner changes screenshots and tracking'); set[k] = v; };
     if ('tracks_time' in body) ownerOnly('tracks_time', body.tracks_time ? 1 : 0);
     if ('other_device' in body) ownerOnly('other_device', body.other_device ? 1 : 0);
-    if ('shots_per_10' in body) ownerOnly('shots_per_10', body.shots_per_10 === null ? null : int(body.shots_per_10, 'shots_per_10', 0, 3));
+    if ('shots_per_10' in body) ownerOnly('shots_per_10', shotCount(body.shots_per_10));
+    if ('shots_window' in body) ownerOnly('shots_window', shotWindow(body.shots_window));
     if ('role' in body) {
       need(user.role === 'owner', 403, 'Only the owner can change roles');
       need(t.role !== 'owner' && ['employee', 'manager'].includes(body.role), 400, 'role must be employee or manager');
@@ -234,6 +241,7 @@ module.exports = (ctx) => {
     if ('active' in body) {
       need(t.id !== user.id, 400, 'You cannot deactivate yourself');
       need(t.role !== 'owner', 400, 'The owner cannot be deactivated');
+      if (body.active && !t.active) ctx.needRoom(1);
       set.active = body.active ? 1 : 0;
       // turned off means signed out everywhere: turning them back on later doesn't revive old sign-ins
       if (!set.active) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(t.id);
@@ -280,22 +288,24 @@ module.exports = (ctx) => {
   });
 
   // Set the screenshot rate for several people at once (the per-person Screenshots page). Owner only,
-  // the same as the single-person control. `shots_per_10` is 0-3, or null to clear a person's own rate
+  // the same as the single-person control. `shots_per_10` is a count of 0-5 (with an optional `shots_window` of minutes), or null to clear a person's own rate
   // and fall back to their team or the company default. Skips the owner and anyone the caller can't see;
   // each change is tracked (the person is told what changed about their tracking) and audited.
   route('POST', '/api/users/screenshot-rates', ({ user, body }) => {
     needOwner(user);
     const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map((x) => Number(x)).filter(Number.isInteger))] : [];
     need(ids.length > 0 && ids.length <= 2000, 400, 'Choose at least one person');
-    const value = body.shots_per_10 === null ? null : int(body.shots_per_10, 'shots_per_10', 0, 3);
+    const value = shotCount(body.shots_per_10);
+    // the stretch of minutes: given with a count, or left as each person has it; cleared with the count
+    const win = value === null ? null : 'shots_window' in body ? shotWindow(body.shots_window) : undefined;
     const targets = ids.map((id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id))
-      .filter((t) => t && t.active && t.role !== 'owner' && canSee(user, t.id) && (t.shots_per_10 ?? null) !== value);
-    for (const t of targets) ctx.changes.track([t], user, () => db.prepare('UPDATE users SET shots_per_10 = ? WHERE id = ?').run(value, t.id));
+      .filter((t) => t && t.active && t.role !== 'owner' && canSee(user, t.id) && ((t.shots_per_10 ?? null) !== value || (win !== undefined && (t.shots_window ?? null) !== win)));
+    for (const t of targets) ctx.changes.track([t], user, () => (win === undefined ? db.prepare('UPDATE users SET shots_per_10 = ? WHERE id = ?').run(value, t.id) : db.prepare('UPDATE users SET shots_per_10 = ?, shots_window = ? WHERE id = ?').run(value, win, t.id)));
     if (targets.length) {
-      audit(user, 'user.screenshot_rate', null, `${value === null ? 'default' : `${value} per 10 min`} for ${targets.length} ${targets.length === 1 ? 'person' : 'people'}`);
+      audit(user, 'user.screenshot_rate', null, `${value === null ? 'default' : `${value} per ${win || 10} min`} for ${targets.length} ${targets.length === 1 ? 'person' : 'people'}`);
       for (const t of targets) emit('users', t.id);
     }
-    return { changed: targets.length, shots_per_10: value };
+    return { changed: targets.length, shots_per_10: value, shots_window: win === undefined ? null : win };
   });
 
   // ---- teams ----
@@ -303,7 +313,7 @@ module.exports = (ctx) => {
     const rows = db.prepare('SELECT * FROM teams ORDER BY name').all();
     const scope = isManager(user) ? managedTeamIds(user) : null;
     return rows.filter((t) => !isManager(user) ? t.id === user.team_id : scope === null || scope.includes(t.id)).map((t) => ({
-      id: t.id, name: t.name, shots_per_10: t.shots_per_10 ?? null, settings: ctx.teamSettings(t),
+      id: t.id, name: t.name, shots_per_10: t.shots_per_10 ?? null, shots_window: t.shots_window ?? null, settings: ctx.teamSettings(t),
       members: db.prepare('SELECT COUNT(*) n FROM users WHERE team_id = ? AND active = 1').get(t.id).n,
       managers: db.prepare('SELECT u.id, u.name FROM manager_teams m JOIN users u ON u.id = m.user_id WHERE m.team_id = ?').all(t.id),
     }));
@@ -321,7 +331,7 @@ module.exports = (ctx) => {
     needOwner(user);
     const t = db.prepare('SELECT * FROM teams WHERE id = ?').get(Number(params.id));
     need(t, 404, 'Team not found');
-    need('name' in body || 'shots_per_10' in body || 'settings' in body, 400, 'Nothing to change');
+    need('name' in body || 'shots_per_10' in body || 'shots_window' in body || 'settings' in body, 400, 'Nothing to change');
     let name = t.name;
     if ('name' in body) {
       name = str(body.name, 'name', 80);
@@ -330,9 +340,13 @@ module.exports = (ctx) => {
       if (name !== t.name) audit(user, 'team.renamed', null, `${t.name} -> ${name}`);
     }
     if ('shots_per_10' in body) {
-      const v = body.shots_per_10 === null ? null : int(body.shots_per_10, 'shots_per_10', 0, 3);
+      const v = shotCount(body.shots_per_10);
       ctx.changes.track(db.prepare('SELECT * FROM users WHERE team_id = ? AND active = 1').all(t.id), user, () => db.prepare('UPDATE teams SET shots_per_10 = ? WHERE id = ?').run(v, t.id));
-      audit(user, 'team.screenshots', null, `${name}: ${v === null ? 'company default' : v === 0 ? 'off' : `${v} per 10 min`}`);
+      audit(user, 'team.screenshots', null, `${name}: ${v === null ? 'company default' : v === 0 ? 'off' : `${v} per ${body.shots_window || t.shots_window || cfg.shotsWindow || 10} min`}`);
+    }
+    if ('shots_window' in body) {
+      const w = shotWindow(body.shots_window);
+      ctx.changes.track(db.prepare('SELECT * FROM users WHERE team_id = ? AND active = 1').all(t.id), user, () => db.prepare('UPDATE teams SET shots_window = ? WHERE id = ?').run(w, t.id));
     }
     // the team's own settings: each key set to a value, or null to follow the company again
     if ('settings' in body) {

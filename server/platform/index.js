@@ -112,6 +112,7 @@ function createPlatform(opts) {
       row: () => row(slug),
       allows: (feature) => allows(row(slug), feature),
       capabilities: () => require('./capabilities').read((row(slug) || {}).capabilities),
+      peopleLimit: () => { const v = (row(slug) || {}).people_limit; return Number.isInteger(v) && v > 0 ? v : null; },
       releasedFeatures: () => releases.releasedFeatures(slug),
       desktopRelease: () => releases.desktopState(slug),
       recordBuild: (v, prev, who) => releases.recordBuild(v, prev, who),
@@ -704,6 +705,7 @@ function createPlatform(opts) {
     const today = T.localDay(now(), app.ctx.calc.companyTz());
     return {
       people: countSeats(r.slug),
+      people_counted: app.ctx.peopleCount ? app.ctx.peopleCount() : 0,
       tracked_today: app.db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM time_entries WHERE started_at >= ?').get(iso(now() - DAY)).n,
       day: today,
     };
@@ -722,7 +724,7 @@ function createPlatform(opts) {
     const each = eachCents(r);
     const monthly = r.comped ? 0 : Math.round((r.seats || 0) * (r.interval === 'year' ? each / 12 : each));
     const late = store.prepare("SELECT at FROM payments WHERE slug = ? AND status = 'failed' ORDER BY at DESC LIMIT 1").get(r.slug);
-    return { channel: r.channel === 'early' ? 'early' : 'stable', slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
+    return { people_limit: Number.isInteger(r.people_limit) && r.people_limit > 0 ? r.people_limit : null, channel: r.channel === 'early' ? 'early' : 'stable', slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
   };
 
   // ---------------- the plain address and the console: their API ----------------
@@ -1089,6 +1091,23 @@ function createPlatform(opts) {
     } else throw new HttpError(400, 'Only a trial, a paused trial or a late payment can be given more days');
     event(r.slug, 'extended', `${days} days by ${who}`);
     return companyOut(row(r.slug));
+  });
+  // The most people a company can have: what it bought (say 12). Everyone switched on counts, invited or
+  // not, but not the owner. Lowering it below who's there switches nobody off; it only stops adding more.
+  on('POST', '/api/console/companies/:slug/people-limit', ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = row(params.slug);
+    need(r && r.status !== 'deleted', 404, 'No such company');
+    let v = body.limit;
+    if (v === null || v === '' || v === undefined) v = null;
+    else { v = Number(v); need(Number.isInteger(v) && v >= 1 && v <= 100000, 400, 'Give a whole number of people, 1 or more, or leave it empty for no limit'); }
+    if (v !== (r.people_limit ?? null)) {
+      setRow(r.slug, { people_limit: v });
+      event(r.slug, 'people_limit', v == null ? `No limit, by ${who}` : `${v} ${v === 1 ? 'person' : 'people'}, by ${who}`);
+      const app = tenantApp(r.slug); if (app) app.ctx.emitAll('me');
+    }
+    const fresh = row(r.slug);
+    return { ...companyOut(fresh), ...companyStats(fresh) };
   });
   // A company's own price a person a month, or back to the list price. One on an older plan that goes back
   // to the list price moves to the one plan: at once without a card, at its renewal with one. A card

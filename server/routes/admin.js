@@ -11,7 +11,8 @@ module.exports = (ctx) => {
   const SPEC = {
     org_name: ['orgName', (v) => str(v, 'org_name', 80)],
     capture_interval_min: ['captureIntervalMin', (v) => int(v, 'capture_interval_min', 1, 60)], // no longer used; accepted so old clients don't fail
-    shots_per_10: ['shotsPer10', (v) => int(v, 'shots_per_10', 0, 3)],
+    shots_per_10: ['shotsPer10', (v) => int(v, 'shots_per_10', 0, ctx.SHOTS_MAX)],
+    shots_window: ['shotsWindow', (v) => { const n = int(v, 'shots_window', 5, 60); need(ctx.SHOT_WINDOWS.includes(n), 400, `Screenshots are spread over ${ctx.SHOT_WINDOWS.join(', ')} minutes`); return n; }],
     // Banking and social media are always hidden now; the setting is accepted from older pages but cannot turn them off.
     // which private windows are painted black (password managers always are, so they aren't a choice)
     blackout_categories: ['blackoutCategories', (v) => { need(v && typeof v === 'object' && !Array.isArray(v), 400, 'blackout_categories must be an object'); return Object.fromEntries(ctx.BLACKOUT_KEYS.map((k) => [k, v[k] !== false])); }],

@@ -123,7 +123,7 @@ module.exports = (ctx) => {
     const i = e && !p ? openIdle(e.id) : null;
     return {
       running: !!e && !p, paused: !!p, active: !!e, idle: !!i,
-      shots_per_10: ctx.shotPolicy(u).per_10,
+      shots_per_10: ctx.shotPolicy(u).per_10, shots_window: ctx.shotPolicy(u).window,
       entry: e ? { id: e.id, project_id: e.project_id, task_id: e.task_id, started_at: e.started_at } : null,
       pause: p ? { id: p.id, reason: p.reason, started_at: p.started_at } : null,
       server_time: nowIso(),

@@ -25,7 +25,7 @@ const tzText = (m) => `UTC${m >= 0 ? '+' : '-'}${Math.floor(Math.abs(m) / 60)}${
 const zoneText = (z) => { const city = z.split('/').pop().replace(/_/g, ' '); return z === 'UTC' ? 'UTC' : city; };
 const hoursText = (min) => { const h = min / 60; return `${Number.isInteger(h) ? h : h.toFixed(1)} hours`; };
 const BLACKOUT_NAMES = { passwords: 'Password managers', messaging: 'Messaging apps', private_browsing: 'Private browser windows', banking: 'Banking and payments', social: 'Social media', notifications: 'Notification pop-ups' };
-const shotsText = (n) => (n === 0 ? 'Off' : `${n} every 10 minutes`);
+const shotsText = (n, w = 10) => (n === 0 ? 'Off' : `${n} every ${w || 10} minutes`);
 
 // What a person agreed to be captured. Compared with today's to show what changed since they agreed,
 // and they are asked to agree again only when more would be captured than before.
@@ -34,7 +34,8 @@ const locChecked = (v) => v === 'flag' || v === 'block';
 const SEEN_RANK = { off: 0, team: 1, everyone: 2 };
 function moreThan(old, cur) {
   const reasons = [];
-  if (cur.shots > old.shots) reasons.push('shots');
+  // more screenshots per minute than before (the count over its stretch of minutes; older records were per 10)
+  if (cur.shots / (cur.shotw || 10) > old.shots / (old.shotw || 10)) reasons.push('shots');
   if (old.screens !== 'all' && cur.screens === 'all') reasons.push('screens');
   if (old.blur && !cur.blur) reasons.push('blur');
   if (cur.retention > old.retention) reasons.push('retention');
@@ -60,7 +61,7 @@ function createChanges(ctx) {
   function termsOf(u) {
     const e = ctx.effective(u);
     return {
-      shots: ctx.shotPolicy(u).per_10, screens: e.capture_screens, blur: e.blur_shots,
+      shots: ctx.shotPolicy(u).per_10, shotw: ctx.shotPolicy(u).window, screens: e.capture_screens, blur: e.blur_shots,
       // what is painted black: the private-window kinds switched on, then the apps added by name.
       // One switched off is "less hidden", so the person is asked to agree again.
       retention: cfg.retentionDays, del: e.employees_can_delete_shots,
@@ -71,7 +72,7 @@ function createChanges(ctx) {
     };
   }
   const termText = {
-    shots: (t) => shotsText(t.shots), screens: (t) => (t.screens === 'all' ? 'Every screen' : 'Only the screen you are working on'),
+    shots: (t) => shotsText(t.shots, t.shotw), screens: (t) => (t.screens === 'all' ? 'Every screen' : 'Only the screen you are working on'),
     blur: (t) => (t.blur ? 'Blurred on your computer before sending' : 'Not blurred'), retention: (t) => `${t.retention} days`,
     del: (t) => (t.del ? 'Allowed' : 'Not allowed'), hidden: (t) => (t.hidden || []).join(', ') || 'None',
     device: (t) => (t.device ? 'Yes: activity is not measured' : 'No'),

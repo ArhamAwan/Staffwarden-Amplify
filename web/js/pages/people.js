@@ -1,4 +1,5 @@
 import { html, raw, esc, icon, initials, avColor, copyText, tzLabel, hhmmText, hoursText, relTime, plural, dur, tzPlace, zoneName, zoneShort, zoneOffset, fmtMin, tod, nowMs } from '../util.js';
+import { shotsShort, SHOT_WINDOWS } from '../shots.js';
 import { get, post, patch, del, qs } from '../api.js';
 import { S, actions, tag, person, empty, openModal, confirmBox, toast, errMsg, liveTag, timeInput, qAttr } from '../ui.js';
 import { pickBox, pickBar, syncPick } from './bulk.js';
@@ -35,12 +36,17 @@ export default {
     const gone = users.filter((u) => !u.active);
     const setup = show === 'attention';
     const seg = (v, label, n) => html`<button type="button" data-act="q" ${raw(qAttr('show', v === 'all' ? '' : v))} aria-pressed="${String(show === v)}" class="${v === 'attention' && n ? 'pp-warnf' : ''}" data-k="f${v}">${label} <span class="faint num">${n}</span></button>`;
-    const addItem = (act, ic, label, text) => html`<button type="button" role="menuitem" data-act="${act}" ${act === 'edit-user' ? raw('data-id=""') : ''}>${icon(ic)}<span><b>${label}</b><small>${text}</small></span></button>`;
+    // the most people the company's plan is for (set by Staffwarden); the owner isn't counted
+    const lim = S.me.people_limit;
+    const used = lim ? (S.me.role === 'owner' ? users.filter((u) => u.active && u.role !== 'owner').length : lim.used) : 0;
+    const full = !!lim && used >= lim.max;
+    const limText = !lim ? '' : used > lim.max ? `${used - lim.max} over your ${lim.max}-person plan` : full ? `all ${lim.max} places on your plan used` : `${lim.max - used} of ${lim.max} places left`;
+    const addItem = (act, ic, label, text) => html`<button type="button" role="menuitem" data-act="${act}" ${act === 'edit-user' ? raw('data-id=""') : ''} ${full ? raw('disabled') : ''}>${icon(ic)}<span><b>${label}</b><small>${text}</small></span></button>`;
     return html`
-      <div class="page-h"><div><h1>People</h1><p class="sub">${plural(active.length, 'person', 'people')}${counts.working ? `, ${counts.working} working now` : ''}</p></div>
+      <div class="page-h"><div><h1>People</h1><p class="sub">${plural(active.length, 'person', 'people')}${counts.working ? `, ${counts.working} working now` : ''}${lim ? html`, <span class="pp-lim${full ? ' full' : ''}" title="Your plan is for ${lim.max} people. You, the owner, aren’t counted.">${limText}</span>` : ''}</p></div>
         <div class="tools">${owner ? html`<a class="btn" href="#/shotrates" title="Set screenshot rates per person">Screenshot rates</a>` : ''}${owner ? html`<button class="btn" data-act="new-team">New team</button>` : ''}
           <details class="hr-more pp-add" data-k="pp-add"><summary class="btn primary">${raw('+')} Add people ${icon('dn')}</summary>
-            <div class="hr-menu" role="menu" aria-label="Add people">${addItem('invite-many', 'mail', 'Invite by email', 'They get a link and set their own password.')}${addItem('pp-import', 'file', 'From a spreadsheet', 'Names, teams, hours and pay from Excel or CSV.')}${addItem('create-logins', 'lock', 'Create logins', 'For people without a work email: a username and a one-time password.')}${addItem('edit-user', 'user', 'Add one person yourself', 'Fill in their details, then invite them later.')}</div></details></div></div>
+            <div class="hr-menu" role="menu" aria-label="Add people">${full ? html`<p class="pp-limnote">${icon('users')}<span><b>No places left</b><small>Your plan is for ${lim.max} people. Archive someone who has left, or ask Staffwarden for more places.</small></span></p>` : ''}${addItem('invite-many', 'mail', 'Invite by email', 'They get a link and set their own password.')}${addItem('pp-import', 'file', 'From a spreadsheet', 'Names, teams, hours and pay from Excel or CSV.')}${addItem('create-logins', 'lock', 'Create logins', 'For people without a work email: a username and a one-time password.')}${addItem('edit-user', 'user', 'Add one person yourself', 'Fill in their details, then invite them later.')}</div></details></div></div>
 
       <section class="p3-facts pp-sched" aria-label="Company schedule">
         <div class="p3-fact pp-sched-h"><span class="fv">Company schedule</span>${owner ? html`<a class="fs-link" href="#/settings">Change</a>` : html`<span class="fs">Everyone, unless their row says otherwise</span>`}</div>
@@ -48,7 +54,7 @@ export default {
         <div class="p3-fact"><span class="fl">Break</span><span class="fv num">${st.break_start ? `${hhmmText(st.break_start)} – ${hhmmText(st.break_end)}` : 'None set'}</span></div>
         <div class="p3-fact"><span class="fl">Days</span><span class="fv">${daysText(st.work_days)}</span></div>
         <div class="p3-fact"><span class="fl">Weekly target</span><span class="fv num">${hoursText(st.weekly_target_min * 60)}</span></div>
-        <div class="p3-fact"><span class="fl">Screenshots</span><span class="fv">${st.shots_per_10 === 0 ? 'Off' : shotsText(st.shots_per_10)}</span></div>
+        <div class="p3-fact"><span class="fl">Screenshots</span><span class="fv">${st.shots_per_10 === 0 ? 'Off' : shotsText(st.shots_per_10, st.shots_window)}</span></div>
         <div class="p3-fact"><span class="fl">Time zone</span><span class="fv">${tzPlace(st.tz_name, st.tz_offset_min)}</span></div>
       </section>
 
@@ -216,7 +222,7 @@ function differences(u, teams, st) {
   if (u.work_days && u.work_days !== st.work_days) out.push(daysText(u.work_days));
   for (const [d, h] of Object.entries(u.day_hours || {}).sort(([a], [b]) => ((Number(a) + 6) % 7) - ((Number(b) + 6) % 7))) out.push(`${DAY_SHORT[d]} ${shiftWords(h.shift_start, h.shift_end)}`);
   if (e.weekly_target_min !== st.weekly_target_min) out.push(`${hoursText(e.weekly_target_min * 60)} a week`);
-  if (e.shots_source !== 'company') out.push(`Screenshots ${e.shots_per_10 === 0 ? 'off' : shotsText(e.shots_per_10)}${e.shots_source === 'team' ? ' (team)' : ''}`);
+  if (e.shots_source !== 'company') out.push(`Screenshots ${e.shots_per_10 === 0 ? 'off' : shotsText(e.shots_per_10, e.shots_window)}${e.shots_source === 'team' ? ' (team)' : ''}`);
   if ((e.tz_name || null) !== (st.tz_name || null) || e.tz_offset_min !== st.tz_offset_min) out.push(`${e.tz_name ? zoneShort(e.tz_name) + ' time' : tzLabel(e.tz_offset_min)}, ${tod(new Date(nowMs()).toISOString(), e.tz_offset_min)} there now`);
   if (u.other_device) out.push('Works on another device');
   return out;
@@ -296,12 +302,17 @@ const cmpV = (a, b) => { const x = String(a).split('.').map(Number), y = String(
 const KIND_OF = (p) => (/^win32/.test(p || '') ? 'windows' : /^darwin arm64/.test(p || '') ? 'mac-arm' : /^darwin/.test(p || '') ? 'mac-intel' : null);
 const OS_NAME = { windows: 'Windows', 'mac-arm': 'Mac', 'mac-intel': 'Mac' };
 
-// Screenshots per 10 minutes, as words.
-export const shotsText = (n) => (n === 0 ? 'Off' : n === 1 ? '1 per 10 min' : `${n} per 10 min`);
+// Screenshots as words: how many over how many minutes ("2 every 10 min")
+export const shotsText = (n, w) => shotsShort(n, w);
 const SOURCE = { person: 'set for this person', team: 'from their team', company: 'company default' };
 function shotsOptions(cur, inherited, inheritLabel) {
-  return html`<option value="" ${cur == null ? raw('selected') : ''}>${inheritLabel}: ${shotsText(inherited)}</option>
-    ${[[0, 'Off (time is still tracked)'], [1, '1 per 10 minutes'], [2, '2 per 10 minutes'], [3, '3 per 10 minutes']].map(([v, t]) => html`<option value="${v}" ${cur === v ? raw('selected') : ''}>${t}</option>`)}`;
+  return html`<option value="" ${cur == null ? raw('selected') : ''}>${inheritLabel}: ${inherited === 0 ? 'Off' : `${inherited} screenshot${inherited === 1 ? '' : 's'}`}</option>
+    ${[[0, 'Off (time is still tracked)'], [1, '1 screenshot'], [2, '2 screenshots'], [3, '3 screenshots'], [4, '4 screenshots'], [5, '5 screenshots']].map(([v, t]) => html`<option value="${v}" ${cur === v ? raw('selected') : ''}>${t}</option>`)}`;
+}
+// the stretch of minutes those screenshots are spread over
+function windowOptions(cur, inherited, inheritLabel) {
+  return html`<option value="" ${cur == null ? raw('selected') : ''}>${inheritLabel}: every ${inherited || 10} minutes</option>
+    ${SHOT_WINDOWS.map((v) => html`<option value="${v}" ${cur === v ? raw('selected') : ''}>Every ${v} minutes</option>`)}`;
 }
 
 // The zone their own computer reported, when it differs from the one Staffwarden uses for them.
@@ -351,8 +362,9 @@ actions['edit-user'] = (el) => {
       <div class="grid3"><div class="field"><label class="f" for="ptm">Team</label><select id="ptm" name="team_id"><option value="">No team</option>${cache.teams.map((t) => html`<option value="${t.id}" ${u && u.team_id === t.id ? raw('selected') : ''}>${t.name}</option>`)}</select></div>
         <div class="field"><label class="f" for="pr">Role</label><select id="pr" name="role" ${owner && !editingOwner ? '' : raw('disabled')}><option value="employee" ${!u || u.role === 'employee' ? raw('selected') : ''}>Employee</option><option value="manager" ${u && u.role === 'manager' ? raw('selected') : ''}>Manager</option>${editingOwner ? html`<option selected>Owner</option>` : ''}</select></div>
         <div class="field"><label class="f" for="pw">Weekly target (hours)</label><input id="pw" name="weekly_h" type="number" min="0" max="100" step="0.5" value="${u && u.weekly_target_min != null ? u.weekly_target_min / 60 : ''}" placeholder="${S.settings.weekly_target_min / 60} (company)"></div></div>
-      <div class="grid2"><div class="field"><label class="f" for="psh">Screenshots</label><select id="psh" name="shots" ${owner ? '' : raw('disabled')}>${shotsOptions(u ? u.shots_per_10 : null, (() => { const t = cache.teams.find((x) => u && x.id === u.team_id); return t && t.shots_per_10 != null ? t.shots_per_10 : S.settings.shots_per_10; })(), (() => { const t = cache.teams.find((x) => u && x.id === u.team_id); return t && t.shots_per_10 != null ? 'Same as their team' : 'Company default'; })())}</select>
-        <p class="hint">${owner ? 'Taken at random moments in every 10 minutes while their timer runs. Off still tracks their time and activity.' : 'Only the owner changes screenshots and tracking.'}</p></div></div>
+      <div class="grid2"><div class="field"><label class="f" for="psh">Screenshots</label><select id="psh" name="shots" ${owner ? '' : raw('disabled')}>${shotsOptions(u ? u.shots_per_10 : null, (() => { const t = cache.teams.find((x) => u && x.id === u.team_id); return t && t.shots_per_10 != null ? t.shots_per_10 : S.settings.shots_per_10; })(), (() => { const t = cache.teams.find((x) => u && x.id === u.team_id); return t && t.shots_per_10 != null ? 'Same as their team' : 'Company default'; })())}</select></div>
+        <div class="field"><label class="f" for="pshw">Every</label><select id="pshw" name="shots_w" ${owner ? '' : raw('disabled')}>${windowOptions(u ? u.shots_window ?? null : null, (() => { const t = cache.teams.find((x) => u && x.id === u.team_id); return t && t.shots_window != null ? t.shots_window : S.settings.shots_window || 10; })(), (() => { const t = cache.teams.find((x) => u && x.id === u.team_id); return t && t.shots_window != null ? 'Same as their team' : 'Company default'; })())}</select></div></div>
+        <p class="hint">${owner ? 'Taken at random moments while their timer runs: how many, spread over how many minutes. The most is 5 in 5 minutes. Off still tracks their time and activity.' : 'Only the owner changes screenshots and tracking.'}</p>
       <div class="field check"><input id="pod" type="checkbox" name="other_device" ${u && u.other_device ? raw('checked') : ''} ${owner ? '' : raw('disabled')}><label for="pod">Works on another device, like an iPad</label></div>
       <p class="hint" style="margin:-6px 0 14px">Their computer keeps the timer but sits unused. While the timer is on, the desktop app keeps that computer awake, does not mark idle time and does not measure keyboard and mouse activity. Screenshots of that computer show little, so you may want to turn them off. Needs desktop app 0.9.13 or later.</p>
       <h3 style="margin:6px 0 10px">Schedule</h3>
@@ -391,12 +403,12 @@ actions['edit-user'] = (el) => {
         if (!invite && String(fd.get('password') || '').length < 10) throw new Error('Give a first password of at least 10 characters');
         const made = await post('/api/users', { email: fd.get('email'), name: fd.get('name'), ...(invite ? { invite: true } : { password: fd.get('password') }), title: fd.get('title') || null, role: fd.get('role') || 'employee', team_id, ...firstSched });
         if (made.invite_link) setTimeout(() => showInviteLink(fd.get('name'), made.invite_link), 50);
-        const extra = { ...(owner && fd.get('hr') ? { hr: true } : {}), ...(day_hours ? { day_hours } : {}), ...(owner && fd.get('shots') ? { shots_per_10: Number(fd.get('shots')) } : {}), ...(owner && fd.get('other_device') ? { other_device: true } : {}) };
+        const extra = { ...(owner && fd.get('hr') ? { hr: true } : {}), ...(day_hours ? { day_hours } : {}), ...(owner && fd.get('shots') ? { shots_per_10: Number(fd.get('shots')) } : {}), ...(owner && fd.get('shots_w') ? { shots_window: Number(fd.get('shots_w')) } : {}), ...(owner && fd.get('other_device') ? { other_device: true } : {}) };
         if (Object.keys(extra).length) await patch(`/api/users/${made.id}`, extra);
         if (owner && fd.get('role') === 'manager') { /* managers are assigned teams on the next edit */ }
         toast(invite ? (made.invite_sent ? `Invite sent to ${fd.get('email')}` : `${fd.get('name')} added`) : `${fd.get('name')} added`);
       } else {
-        const body = { name: fd.get('name'), title: fd.get('title') || null, team_id, ...sched, ...(owner ? { shots_per_10: fd.get('shots') === '' ? null : Number(fd.get('shots')), other_device: !!fd.get('other_device') } : {}) };
+        const body = { name: fd.get('name'), title: fd.get('title') || null, team_id, ...sched, ...(owner ? { shots_per_10: fd.get('shots') === '' ? null : Number(fd.get('shots')), shots_window: fd.get('shots_w') === '' || fd.get('shots_w') == null ? null : Number(fd.get('shots_w')), other_device: !!fd.get('other_device') } : {}) };
         if (fd.get('password')) body.password = fd.get('password');
         if (owner && !editingOwner) { body.role = fd.get('role'); body.manages = fd.getAll('mg').map(Number); body.hr = !!fd.get('hr'); }
         if (owner && u && !S.me.dev_owner && !!fd.get('is_dev') !== !!u.is_dev) body.is_dev = !!fd.get('is_dev');
@@ -426,7 +438,7 @@ actions['new-team'] = () => openModal({
 const yesNo = (v) => (v ? 'On' : 'Off');
 function teamDiffs(t) {
   const s = t.settings || {}, out = [];
-  if (t.shots_per_10 != null) out.push(['Screenshots', t.shots_per_10 === 0 ? 'Off' : `${t.shots_per_10} per 10 min`]);
+  if (t.shots_per_10 != null) out.push(['Screenshots', t.shots_per_10 === 0 ? 'Off' : shotsText(t.shots_per_10, t.shots_window || (S.settings && S.settings.shots_window))]);
   if (s.blur_shots != null) out.push(['Blur', yesNo(s.blur_shots)]);
   if (s.capture_screens != null) out.push(['Screens', s.capture_screens === 'all' ? 'All screens' : 'The screen in use']);
   if (s.employees_can_delete_shots != null) out.push(['Delete own screenshots', s.employees_can_delete_shots ? 'Allowed' : 'Not allowed']);
@@ -445,7 +457,7 @@ actions['team-settings'] = (el) => {
   if (!t) return;
   const s = t.settings || {}, c = S.settings || {};
   const ccat = (k) => !c.blackout_categories || c.blackout_categories[k] !== false;
-  const shotsWord = (n) => (n === 0 ? 'Off' : `On, ${n} per 10 min`);
+  const shotsWord = (n, w) => (n === 0 ? 'Off' : `On, ${shotsText(n, w)}`);
   const sw = (name, on, label, words = ['On', 'Off']) => html`<label class="switch"><input type="checkbox" name="${name}" ${on ? raw('checked') : ''} aria-label="${label}"><span></span></label><span class="ts-sw" aria-hidden="true"><i class="y">${words[0]}</i><i class="n">${words[1]}</i></span>`;
   const row = (key, label, hint, isTeam, companyText, control) => html`<div class="ts-row ${isTeam ? 'is-team' : ''}" data-ts="${key}">
     <div class="ts-t"><b>${label}</b><p>${hint}</p></div>
@@ -459,7 +471,7 @@ actions['team-settings'] = (el) => {
   const shotsTeam = t.shots_per_10 != null, shotsVal = shotsTeam ? t.shots_per_10 : (c.shots_per_10 || 0);
   const body = html`<p class="muted ts-lead">For the ${plural(t.members, 'person', 'people')} in ${t.name}. Each setting follows the company until you switch it to This team. A person’s own setting still wins.</p>
     <h3 class="ts-h">Screenshots</h3>
-    ${row('shots', 'Screenshots', 'Off means no screenshots at all for this team.', shotsTeam, shotsWord(c.shots_per_10 || 0), html`${sw('v_shots', shotsVal > 0, `Screenshots for ${t.name}`)}<label class="ts-n">per 10 min <select name="v_shots_n">${[1, 2, 3].map((n) => html`<option value="${n}" ${n === (shotsVal || 2) ? raw('selected') : ''}>${n}</option>`)}</select></label>`)}
+    ${row('shots', 'Screenshots', 'Off means no screenshots at all for this team.', shotsTeam, shotsWord(c.shots_per_10 || 0, c.shots_window), html`${sw('v_shots', shotsVal > 0, `Screenshots for ${t.name}`)}<label class="ts-n"><select name="v_shots_n" aria-label="How many">${[1, 2, 3, 4, 5].map((n) => html`<option value="${n}" ${n === (shotsVal || 2) ? raw('selected') : ''}>${n}</option>`)}</select> every <select name="v_shots_w" aria-label="Every how many minutes">${SHOT_WINDOWS.map((w) => html`<option value="${w}" ${w === (t.shots_window || c.shots_window || 10) ? raw('selected') : ''}>${w}</option>`)}</select> min</label>`)}
     ${row('blur_shots', 'Blur screenshots', 'Shows what kind of work it is, without readable text.', s.blur_shots != null, yesNo(c.blur_shots), sw('v_blur_shots', s.blur_shots != null ? s.blur_shots : c.blur_shots, `Blur screenshots for ${t.name}`))}
     ${row('capture_screens', 'Screens to capture', 'With more than one screen connected.', s.capture_screens != null, c.capture_screens === 'all' ? 'All screens' : 'The screen in use', html`<select name="v_capture_screens" aria-label="Screens to capture for ${t.name}"><option value="active">The screen in use</option><option value="all" ${(s.capture_screens || c.capture_screens) === 'all' ? raw('selected') : ''}>All screens</option></select>`)}
     ${row('employees_can_delete_shots', 'People can delete their own screenshots', 'Deleted screenshots take their time with them.', s.employees_can_delete_shots != null, c.employees_can_delete_shots ? 'Allowed' : 'Not allowed', sw('v_employees_can_delete_shots', s.employees_can_delete_shots != null ? s.employees_can_delete_shots : c.employees_can_delete_shots, `Deleting own screenshots for ${t.name}`, ['Allowed', 'Not allowed']))}
@@ -483,7 +495,8 @@ actions['team-settings'] = (el) => {
         blackout_categories: Object.fromEntries(PRIVATE_KINDS.map(([k]) => [k, team(`bo_${k}`) ? on(`bo_${k}`) : null])),
       };
       const shots_per_10 = team('shots') ? (on('shots') ? Number(fd.get('v_shots_n')) : 0) : null;
-      await patch(`/api/teams/${t.id}`, { settings, shots_per_10 });
+      const shots_window = team('shots') && on('shots') ? Number(fd.get('v_shots_w')) : null;
+      await patch(`/api/teams/${t.id}`, { settings, shots_per_10, shots_window });
       toast('Saved'); S.refresh();
     },
   });
@@ -496,9 +509,10 @@ document.addEventListener('change', (e) => {
 
 actions['team-shots'] = (el) => openModal({
   title: `Screenshots for ${el.dataset.name}`, submit: 'Save',
-  body: html`<div class="field"><label class="f" for="tsh">Screenshots per 10 minutes</label><select id="tsh" name="shots">${shotsOptions(el.dataset.v === '' ? null : Number(el.dataset.v), S.settings.shots_per_10, 'Company default')}</select>
-    <p class="hint">Applies to everyone in this team, unless a person has their own setting.</p></div>`,
-  onSubmit: async (fd) => { await patch(`/api/teams/${el.dataset.id}`, { shots_per_10: fd.get('shots') === '' ? null : Number(fd.get('shots')) }); toast('Saved'); S.refresh(); },
+  body: html`<div class="grid2"><div class="field"><label class="f" for="tsh">Screenshots</label><select id="tsh" name="shots">${shotsOptions(el.dataset.v === '' ? null : Number(el.dataset.v), S.settings.shots_per_10, 'Company default')}</select></div>
+    <div class="field"><label class="f" for="tshw">Every</label><select id="tshw" name="shots_w">${windowOptions(el.dataset.w ? Number(el.dataset.w) : null, S.settings.shots_window || 10, 'Company default')}</select></div></div>
+    <p class="hint">Applies to everyone in this team, unless a person has their own setting. The most is 5 in 5 minutes.</p>`,
+  onSubmit: async (fd) => { await patch(`/api/teams/${el.dataset.id}`, { shots_per_10: fd.get('shots') === '' ? null : Number(fd.get('shots')), shots_window: fd.get('shots_w') === '' ? null : Number(fd.get('shots_w')) }); toast('Saved'); S.refresh(); },
 });
 actions['rename-team'] = (el) => openModal({
   title: 'Rename team', submit: 'Rename',

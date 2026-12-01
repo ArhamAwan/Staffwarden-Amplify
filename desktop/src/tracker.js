@@ -28,12 +28,12 @@ const iso = (ms) => new Date(ms).toISOString();
 class Tracker {
   constructor({
     client, queue, capture, idleSecs, now = Date.now, rng = Math.random, idleLimitSecs = 600, slotMs = DEFAULT_SLOT_MS,
-    shotsPer10 = 2, store = new MemoryStore(), tzOffsetMin = 0, uploadEveryMs = 10000, pingEveryMs = 20000, onEvent = () => {},
+    shotsPer10 = 2, shotsWindowMin = 10, store = new MemoryStore(), tzOffsetMin = 0, uploadEveryMs = 10000, pingEveryMs = 20000, onEvent = () => {},
     // (sleptAtMs, wokeAtMs) -> true when a sleep should end the session instead of carrying on (after the shift, or a long sleep)
     endOnWake = () => false,
     otherDevice = false,
   }) {
-    Object.assign(this, { client, queue, capture, idleSecs, now, rng, idleLimitSecs, slotMs, shotsPer10, store, tzOffsetMin, uploadEveryMs, pingEveryMs, onEvent, endOnWake });
+    Object.assign(this, { client, queue, capture, idleSecs, now, rng, idleLimitSecs, slotMs, shotsPer10, shotsWindowMin, store, tzOffsetMin, uploadEveryMs, pingEveryMs, onEvent, endOnWake });
     this.idleSince = null;      // set while idle with the timer still running
     // Works on another device (an iPad, say): this computer's keyboard and mouse say nothing about the work,
     // so idle is not marked and activity is not measured. Screenshots follow the person's own setting.
@@ -61,7 +61,9 @@ class Tracker {
   }
 
   // Applies server-provided settings. Never changes the schedule in the middle of a session.
-  configure({ slotMs, idleLimitSecs, tzOffsetMin, shotsPer10, otherDevice, activeWindowSecs } = {}) {
+  // screenshots are spread over their own stretch of minutes (5 to 60); activity stays in 10-minute blocks
+  shotWinMs() { return Math.max(5, Math.min(60, Number(this.shotsWindowMin) || 10)) * 60000; }
+  configure({ slotMs, idleLimitSecs, tzOffsetMin, shotsPer10, shotsWindowMin, otherDevice, activeWindowSecs } = {}) {
     if (activeWindowSecs >= 2 && activeWindowSecs <= 120) { this.activeWindowSecs = activeWindowSecs; this.meter.activeIdleSecs = activeWindowSecs; }
     if (tzOffsetMin != null) this.tzOffsetMin = tzOffsetMin;
     if (otherDevice != null && !!otherDevice !== this.otherDevice) {
@@ -72,6 +74,12 @@ class Tracker {
     if (shotsPer10 != null && shotsPer10 >= 0 && shotsPer10 !== this.shotsPer10) {
       this.shotsPer10 = shotsPer10;
       if (this.mode === 'running' && shotsPer10 === 0) this.shotTimes = [];
+    }
+    // a new stretch of minutes starts a fresh plan straight away, with the count that comes with it
+    if (shotsWindowMin != null && [5, 10, 15, 20, 30, 60].includes(Number(shotsWindowMin)) && Number(shotsWindowMin) !== this.shotsWindowMin) {
+      this.shotsWindowMin = Number(shotsWindowMin);
+      this.shotSlot = null;
+      if (this.mode === 'running') this.plan(this.now());
     }
     if (this.mode !== 'stopped') return;
     if (slotMs > 0) { this.slotMs = slotMs; this.meter = new ActivityMeter({ slotMs, activeIdleSecs: this.activeWindowSecs }); }
@@ -261,11 +269,12 @@ class Tracker {
   // Pick this slot's random capture moment; ones already in the past are skipped, and a slot that
   // already has its screenshot (before a pause) doesn't get a second one.
   plan(t) {
-    const block = slotStart(t, this.slotMs);
+    const win = this.shotWinMs();
+    const block = slotStart(t, win);
     if (block !== this.shotSlot) { if (this.lastShotSlot !== block) this.blockShots = 0; }
     this.shotSlot = block;
     const left = Math.max(0, this.shotsPer10 - (this.lastShotSlot === block ? this.blockShots : 0));
-    this.shotTimes = left ? pickShotTimes(block, this.rng, { slotMs: this.slotMs, min: this.shotsPer10, max: this.shotsPer10 }).filter((x) => x > t).slice(0, left) : [];
+    this.shotTimes = left ? pickShotTimes(block, this.rng, { slotMs: win, min: this.shotsPer10, max: this.shotsPer10 }).filter((x) => x > t).slice(0, left) : [];
   }
 
   // No keyboard or mouse for the idle limit: the timer keeps running, the stretch is marked idle (from
@@ -389,7 +398,7 @@ class Tracker {
       const finished = this.meter.tick(t, idle);
       if (dt > 0 && !this.otherDevice) { const st = this.dayStats(t); st.tracked += dt; if (idle < this.activeWindowSecs) st.active += dt; }
       if (finished) this.addActivity(finished);
-      if (slotStart(t, this.slotMs) !== this.shotSlot) this.plan(t);
+      if (slotStart(t, this.shotWinMs()) !== this.shotSlot) this.plan(t);
 
       if (this.otherDevice) { /* nobody types on this computer: never idle */ }
       else if (this.idleSince == null && idle >= this.idleLimitSecs) this.startIdle(t - idle * 1000);
@@ -421,7 +430,7 @@ class Tracker {
       for (const s of shots) {
         this.queue.addScreenshot({ slot_start: iso(slotStart(t, this.slotMs)), taken_at: iso(t), buf: s.buf, thumb: s.thumb, privacy: s.privacy || null });
       }
-      const block = slotStart(t, this.slotMs);
+      const block = slotStart(t, this.shotWinMs());
       this.blockShots = this.lastShotSlot === block ? this.blockShots + 1 : 1;
       this.lastShotSlot = block;
       this.dayStats(t).shots += shots.length;
@@ -439,7 +448,7 @@ class Tracker {
     if (this.mode === 'stopped') return;
     let r;
     try { r = await this.client.ping(); } catch (e) { if (e instanceof NetworkError) return; throw e; }
-    if (r.shots_per_10 != null) this.configure({ shotsPer10: r.shots_per_10 });
+    if (r.shots_per_10 != null) this.configure({ shotsPer10: r.shots_per_10, shotsWindowMin: r.shots_window });
     if (r.active || this.mode === 'stopped' || this.queue.size > 0) return;
     // The server closed our session while we were cut off. Open a fresh one and carry on.
     const wasPaused = this.mode === 'paused';
@@ -471,7 +480,7 @@ class Tracker {
       mode: this.mode, running: this.mode === 'running', paused: this.mode === 'paused', active: this.mode !== 'stopped',
       sessionSecs: Math.floor((this.sessionMs + live) / 1000), startedAt: this.startedAt, projectId: this.projectId, taskId: this.taskId,
       todayWorkedSecs: sum.worked_secs, todayBreakSecs: sum.break_secs, todayIdleSecs: sum.idle_secs, todayBreakCount: sum.break_count, todayShots: sum.shots, segments: sum.segments,
-      idle: this.idleSince != null, idleSinceMs: this.idleSince, shotsPer10: this.shotsPer10,
+      idle: this.idleSince != null, idleSinceMs: this.idleSince, shotsPer10: this.shotsPer10, shotsWindowMin: this.shotsWindowMin,
       pause: pauseOpen ? { reason: pauseOpen.reason, auto: !!pauseOpen.auto, sinceMs: pauseOpen.s, secs: Math.floor((t - pauseOpen.s) / 1000) } : null,
       // legacy name used by older UI code
       elapsedSecs: Math.floor((this.sessionMs + live) / 1000),

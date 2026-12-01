@@ -1,4 +1,5 @@
 import { html, raw, esc, icon, L, hhmmText, hoursText, tzLabel, plural, tzPlace, browserZone, zoneOffset, zoneName, owl, timeOf } from '../util.js';
+import { shotsWords } from '../shots.js';
 import { get, post, put, del } from '../api.js';
 import { pushState, enablePush, isPhone as onPhone } from '../push.js';
 import { browserPopups, askBrowser } from '../notify.js';
@@ -109,7 +110,7 @@ export default {
       <section class="panel"><header><h2>Desktop app</h2><span class="muted small">Install it on each computer you work on</span></header><div class="body"><div class="dl light">${dlLinks(u.downloads)}</div></div></section>
       <section class="panel"><header><h2>What is tracked</h2></header><div class="body"><ul class="policy" style="margin:0;padding-left:18px">
         <li>Time is only tracked while you have pressed <b>Start</b> in the desktop app. Pausing or stopping ends tracking straight away.</li>
-        <li>${(S.me.shots_per_10 ?? s.shots_per_10) === 0 ? html`<b>Screenshots are turned off for you.</b> Only your time and activity are tracked.` : html`A screenshot is taken ${(S.me.shots_per_10 ?? s.shots_per_10) === 1 ? 'once' : `${S.me.shots_per_10 ?? s.shots_per_10} times`} every 10 minutes, at random moments. <b>None are taken while you are paused or idle.</b>`}</li>
+        <li>${(S.me.shots_per_10 ?? s.shots_per_10) === 0 ? html`<b>Screenshots are turned off for you.</b> Only your time and activity are tracked.` : html`A screenshot is taken ${shotsWords(S.me.shots_per_10 ?? s.shots_per_10, S.me.shots_window ?? s.shots_window)}, at random moments. <b>None are taken while you are paused or idle.</b>`}</li>
         <li>Messaging apps like WhatsApp, password managers, private browser windows and notification pop-ups (which can show a message) are painted black on your computer before a screenshot is saved.</li>
         <li>Activity is the share of your time with keyboard or mouse use in the last ${s.active_window_secs || 30} ${(s.active_window_secs || 30) === 1 ? 'second' : 'seconds'}, so reading and thinking count too. What you type is never recorded.</li>
         <li>Which apps or websites you use is not recorded.</li>

@@ -230,6 +230,7 @@ module.exports = (ctx) => {
     const res = checkAll(user, body.rows, body.map);
     const invite = body.invite === 'now' && ctx.mail ? 'now' : 'later';
     const createTeams = body.create_teams !== false;
+    ctx.needRoom(res.rows.filter((r) => r.kind === 'new' && !(r.team_new && !createTeams)).length);
     const added = [], updated = [], skipped = res.rows.filter((r) => r.kind === 'bad').map((r) => ({ n: r.n, email: r.email, why: r.why }));
     db.exec('BEGIN');
     try {

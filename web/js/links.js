@@ -2,6 +2,7 @@
 // a new password, taking over as owner, and the one-time code that brings a new owner over from sign-up
 // to the welcome screen where they invite their team. Also the screen for an account that was closed.
 import { post, get, setToken, getToken } from './api.js';
+import { shotsWords } from './shots.js';
 import { esc, owl, avColor, initials, copyText } from './util.js';
 import { loginsEditor, loginsResult } from './logins.js';
 
@@ -84,7 +85,7 @@ async function join(t) {
       <p class="lk-lede">Before you start, here’s exactly what the company sees. You can check it again any time in the app.</p>
       <div class="lk-sees">
         <div class="lk-see">${seeIc('clock')}<div><b>Your hours</b><span>From when you press Start to Stop, and breaks.</span></div></div>
-        ${tr.screenshots ? `<div class="lk-see">${seeIc('shot')}<div><b>Screenshots while working</b><span>${tr.shots_per_10 === 1 ? 'One' : tr.shots_per_10 === 2 ? 'Two' : 'Up to three'} every 10 minutes. You see each one. Private windows are hidden.</span></div></div>` : `<div class="lk-see lk-no">${seeIc('shot')}<div><b>No screenshots</b><span>${co} has screenshots switched off.</span></div></div>`}
+        ${tr.screenshots ? `<div class="lk-see">${seeIc('shot')}<div><b>Screenshots while working</b><span>${(() => { const t = shotsWords(tr.shots_per_10, tr.shots_window); return t[0].toUpperCase() + t.slice(1); })()}. You see each one. Private windows are hidden.</span></div></div>` : `<div class="lk-see lk-no">${seeIc('shot')}<div><b>No screenshots</b><span>${co} has screenshots switched off.</span></div></div>`}
         <div class="lk-see">${seeIc('hand')}<div><b>How active you were</b><span>Keyboard and mouse counts, never what you typed.</span></div></div>
         <div class="lk-see lk-no">${seeIc('off')}<div><b>Nothing when stopped</b><span>The app records nothing outside your working time.</span></div></div>
       </div></section>`,

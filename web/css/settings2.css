@@ -281,3 +281,18 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
 .sx-prog { height: 8px; width: 100%; border-radius: 99px; background: var(--line-2); border: 1px solid var(--line); overflow: hidden; }
 .sx-prog i { display: block; height: 100%; border-radius: 99px; background: var(--lilac); transition: width .6s ease; }
 @media (prefers-reduced-motion: reduce) { .sx-prog i { transition: none; } }
+
+/* the timer rules set for this company's staff (read-only) */
+.sx-rules header p { margin: 4px 0 0; color: var(--ink2); font-size: 13.5px; }
+.sx-rules ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.sx-rules li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--pane2, rgba(127,127,127,.08)); }
+.sx-rules li svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--lilac, #8B7CF6); }
+.sx-rules li div { display: flex; flex-direction: column; gap: 2px; }
+.sx-rules li b { font-weight: 600; font-size: 14px; }
+.sx-rules li small { color: var(--ink2); font-size: 13px; }
+
+/* the account note (trial, demo, payment) above Settings lines up with the content column, never under the settings menu */
+@media (min-width: 1081px) {
+  main:has(.sx) > .acct-note { margin-left: 272px; position: relative; z-index: 41; }
+  main:has(.sx.sx-folded) > .acct-note { margin-left: 92px; }
+}

@@ -13,6 +13,7 @@ const appOpts = {
   weeklyTargetMin: num(process.env.WEEKLY_TARGET_MIN, 2400),
   retentionDays: num(process.env.RETENTION_DAYS, 60),
   shotsPer10: num(process.env.SHOTS_PER_10, 2),
+  shotsWindow: num(process.env.SHOTS_WINDOW, 10),
   idleLimitMin: num(process.env.IDLE_LIMIT_MIN, 10),
   proxySecret: process.env.WORKHELM_PROXY_SECRET || '',
 };

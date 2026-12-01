@@ -181,7 +181,7 @@ test('OfflineQueue: newer activity for the same slot replaces the unsent one; pu
 });
 
 function mulberry(a) { return mulberry32(a); }
-function rig({ idle = () => 0, seed = 3, start = Date.parse('2026-10-23T08:00:00Z'), store = new MemoryStore(), dir = tmp(), shotsPer10 = 2 } = {}) {
+function rig({ idle = () => 0, seed = 3, start = Date.parse('2026-10-23T08:00:00Z'), store = new MemoryStore(), dir = tmp(), shotsPer10 = 2, shotsWindowMin = 10 } = {}) {
   const r = { clock: start, calls: [], events: [], shotsTaken: 0, idle };
   r.client = {
     startTimer: async (p, t) => { r.calls.push(['start', p, t]); return { entry_id: 7 }; },
@@ -196,7 +196,7 @@ function rig({ idle = () => 0, seed = 3, start = Date.parse('2026-10-23T08:00:00
   r.queue = new OfflineQueue(dir);
   r.store = store;
   r.make = () => new Tracker({
-    client: r.client, queue: r.queue, store, now: () => r.clock, rng: mulberry(seed), idleSecs: () => r.idle(r.clock), tzOffsetMin: 300, shotsPer10,
+    client: r.client, queue: r.queue, store, now: () => r.clock, rng: mulberry(seed), idleSecs: () => r.idle(r.clock), tzOffsetMin: 300, shotsPer10, shotsWindowMin,
     capture: async () => { r.shotsTaken++; return [{ buf: Buffer.from('jpg') }]; }, onEvent: (e) => r.events.push(e), pingEveryMs: 1e12, uploadEveryMs: 1e12,
   });
   r.tracker = r.make();
@@ -449,4 +449,23 @@ test('activity: reading and thinking count, walking away doesn’t, and the comp
   // away from the desk after one minute: only that minute and the 30 seconds after count
   const away = run(new ActivityMeter(), (s) => (s <= 60 ? 0 : s - 60));
   assert.ok(away.active_secs >= 85 && away.active_secs <= 92, 'walked away: ' + away.active_secs);
+});
+
+test('Tracker: a custom schedule, from 5 in 5 minutes to 1 an hour, spread so no two are seconds apart', async () => {
+  for (const [n, w, mins] of [[5, 5, 30], [3, 15, 45], [1, 60, 120], [2, 20, 60]]) {
+    const r = rig({ shotsPer10: n, shotsWindowMin: w, seed: 40 + n + w });
+    await r.tracker.start(null);
+    await r.run(mins * 60);
+    assert.equal(r.shotsTaken, n * mins / w, `${n} every ${w} minutes over ${mins} minutes`);
+    const at = r.calls.length ? r.queue.items.filter((i) => i.type === 'screenshot').map((i) => Date.parse(i.payload ? i.payload.taken_at : i.taken_at)).filter(Number.isFinite).sort((a, b) => a - b) : [];
+    for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 20000, `captures at least 20 s apart (${n}/${w})`);
+  }
+  // the schedule changes while the timer runs: it applies from the next stretch
+  const r = rig({ shotsPer10: 2, shotsWindowMin: 10 });
+  await r.tracker.start(null);
+  await r.run(10 * 60);
+  r.tracker.configure({ shotsPer10: 5, shotsWindowMin: 5 });
+  await r.run(10 * 60);
+  assert.equal(r.shotsTaken, 2 + 10, 'two in the first 10 minutes, then 5 in each 5 minutes');
+  assert.equal(r.tracker.status().shotsWindowMin, 5);
 });

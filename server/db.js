@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 43;
+const SCHEMA_VERSION = 44;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -83,6 +83,7 @@ function openDb(file = ':memory:') {
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
+  if (version === 43) return migrateV44(db);
   if (version === 42) return migrateV43(db);
   if (version === 41) return migrateV42(db);
   if (version === 40) return migrateV41(db);
@@ -1442,6 +1443,21 @@ function migrateV43(db) {
   db.exec('BEGIN');
   try {
     addColumn(db, 'users', 'update_channel', 'TEXT');
+    db.exec('PRAGMA user_version = 43');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV44(db);
+}
+
+// v44: the stretch of minutes a person's or team's screenshots are spread over (empty = follow the team, then the company)
+function migrateV44(db) {
+  db.exec('BEGIN');
+  try {
+    addColumn(db, 'users', 'shots_window', 'INTEGER');
+    addColumn(db, 'teams', 'shots_window', 'INTEGER');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {

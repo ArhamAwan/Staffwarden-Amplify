@@ -1,5 +1,6 @@
 // The welcome tour: shown once per person per browser after their first sign-in, and any time from "Tour".
 import './scenes.js';
+import { shotsWords } from './shots.js';
 import { esc } from './util.js';
 import { S, actions, trap } from './ui.js';
 import { leave } from './motion.js';
@@ -12,7 +13,7 @@ const markSeen = (name) => { try { localStorage.setItem(key(name), '1'); } catch
 function steps() {
   const s = S.settings || {};
   const n = S.me.shots_per_10 ?? s.shots_per_10 ?? 2;
-  const every = n === 1 ? 'once every 10 minutes' : `${n} times every 10 minutes`;
+  const every = shotsWords(n, S.me.shots_window ?? s.shots_window);
   const hidden = (s.blackout_apps && s.blackout_apps.length ? s.blackout_apps : ['WhatsApp']);
   const hiddenText = hidden.length > 1 ? `${hidden.slice(0, -1).join(', ')} and ${hidden[hidden.length - 1]}` : hidden[0];
   const days = s.retention_days || 60;
@@ -22,7 +23,7 @@ function steps() {
       { scene: 'live', title: `Welcome, ${S.me.name.split(' ')[0]}`, text: 'This is where you see your team. Who is working, on a break, idle or has not started, right now. The page updates by itself, so there is nothing to refresh.' },
       { scene: 'pauses', title: 'Time comes from the desktop app', text: 'Each person starts, pauses and stops their timer in the Staffwarden app on their computer.',
         points: ['Every pause is recorded with its reason: break, lunch, prayer, personal.', 'With no keyboard or mouse for a while, the timer keeps running but that time is marked idle, with no screenshots.', 'If a computer sleeps or restarts, the timer carries on when it is back, and the time it was off is not counted.', 'Stopping asks for confirmation, then shows them the day they just had.'] },
-      { scene: 'blackout', title: 'Screenshots, with private windows hidden', text: `By default, ${(s.shots_per_10 ?? 2) === 0 ? 'screenshots are off' : `screenshots are taken ${(s.shots_per_10 ?? 2) === 1 ? 'once' : `${s.shots_per_10 ?? 2} times`} every 10 minutes at random moments`}, only while the timer runs. Each team or person can have their own setting, including off.`,
+      { scene: 'blackout', title: 'Screenshots, with private windows hidden', text: `By default, ${(s.shots_per_10 ?? 2) === 0 ? 'screenshots are off' : `screenshots are taken ${shotsWords(s.shots_per_10 ?? 2, s.shots_window)} at random moments`}, only while the timer runs. Each team or person can have their own setting, including off.`,
         points: ['Messaging apps such as WhatsApp, password managers and private browser windows are painted black on the employee\'s computer before the screenshot is saved. Only the private window is blacked out; the rest of the screen stays visible. The private content never reaches you or the server.', 'No screenshots during a pause. Employees can see and delete their own.', `Screenshots are deleted after ${days} days.`] },
       { scene: 'flow', title: 'Projects, tasks and performance in one place', text: 'Organise work in projects and assign tasks with deadlines. People start their timer on a task, and finished work comes back to you or the project manager for review.',
         points: ['Performance shows hours, activity, and task results: completion, on-time delivery and accuracy (approved without changes).', 'Which apps or websites people use is not tracked.'] },

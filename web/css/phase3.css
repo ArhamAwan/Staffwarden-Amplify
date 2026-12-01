@@ -856,3 +856,13 @@ div.sh-ngr.one { grid-template-columns: minmax(0, 1fr) auto; }
 .ci-sum .stack > :first-child { margin-left: 0; }
 .ci-sum > span:nth-child(2) { color: var(--muted); font-size: 13.5px; }
 .ci-sum .btn { margin-left: auto; }
+
+/* the plan's people limit */
+.pp-lim { color: inherit; }
+.pp-lim.full { color: var(--p3-amt); }
+.pp-add .hr-menu button[disabled] { opacity: .45; cursor: not-allowed; }
+.pp-add .hr-menu button[disabled]:hover { background: none; }
+.pp-limnote { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 6px; padding: 10px 12px; border-radius: 9px; background: var(--p3-ams); color: var(--p3-ink); }
+.pp-limnote > .ic, .pp-limnote > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--p3-amt); fill: none; stroke: currentColor; stroke-width: 2; }
+.pp-limnote span { display: flex; flex-direction: column; gap: 2px; }
+.pp-limnote small { color: var(--p3-ink2); font-size: 12.5px; line-height: 1.4; }

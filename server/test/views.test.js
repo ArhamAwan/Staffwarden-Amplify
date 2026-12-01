@@ -319,7 +319,8 @@ test('settings: owner only, validated, and visible to the desktop app', async ()
   const s0 = await ok('GET', '/api/settings', { token: tokens.alice });
   assert.equal(s0.shots_per_10, 2); assert.equal(s0.pause_reasons.length, 6);
   assert.equal((await api('PUT', '/api/settings', { token: tokens.max, body: { shots_per_10: 1 } })).status, 403);
-  assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { shots_per_10: 4 } })).status, 400);
+  assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { shots_per_10: 6 } })).status, 400);
+  assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { shots_window: 12 } })).status, 400);
   assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { bogus: 1 } })).status, 400);
   assert.equal((await api('PUT', '/api/settings', { token: tokens.owner, body: { no_signal_min: 30, stale_min: 20 } })).status, 400);
   await ok('PUT', '/api/settings', { token: tokens.owner, body: { shots_per_10: 3, grace_min: 15, org_name: 'Amplify' } });

@@ -20,6 +20,7 @@
 .shr-own { margin-left: auto; font-size: 13px; white-space: nowrap; }
 
 .shr-selbar { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: var(--lilac); color: #fff; }
+.shr-selbar[hidden] { display: none; }
 .shr-selbar b { font-weight: 600; }
 .shr-selbar .btn { --b: rgba(255,255,255,.22); }
 .shr-selbar .shr-cb.y { border-color: #fff; background: #fff; color: var(--lilac); }
@@ -63,3 +64,16 @@
   .shr-find { min-width: 100%; }
   .shr-t td:nth-child(3), .shr-t th:nth-child(3) { display: none; }
 }
+/* the custom rate: how many (1 to 5) and over how many minutes */
+.shr-cust { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 12px; background: var(--c-7, rgba(127,127,127,.08)); }
+.shr-nums { display: flex; gap: 6px; }
+.shr-num input { position: absolute; opacity: 0; pointer-events: none; }
+.shr-num span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); font-weight: 600; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.shr-num input:checked + span { background: var(--blue); border-color: var(--blue); color: var(--c-36); }
+.shr-num input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+.shr-every { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.shr-every select { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--c-7); color: var(--ink); padding: 0 10px; font: inherit; }
+.shp { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.sx .shp, .modal .shp { flex-wrap: nowrap; }
+.shp-f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.shp-f select { height: 40px; min-width: 150px; border-radius: 10px; border: 1px solid var(--line); background: var(--c-7); color: var(--ink); padding: 0 10px; font: inherit; font-size: 14px; }

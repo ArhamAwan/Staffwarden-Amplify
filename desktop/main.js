@@ -660,7 +660,7 @@ function panelInfo() {
     shift: shiftWindow(), now: Date.now(), dashboard: config.serverUrl,
     update: updater && ['available', 'downloading', 'ready'].includes(updater.state.status) ? updater.state.latest : null,
     tz: user && user.tz_offset_min != null ? user.tz_offset_min : 0,
-    reasons: (settings && settings.pause_reasons) || null, shotsPer10: user && user.shots_per_10 != null ? user.shots_per_10 : settings ? settings.shots_per_10 : null,
+    reasons: (settings && settings.pause_reasons) || null, shotsPer10: user && user.shots_per_10 != null ? user.shots_per_10 : settings ? settings.shots_per_10 : null, shotsWindow: (user && user.shots_window) || (settings && settings.shots_window) || 10,
     capabilities: caps,
   };
 }
@@ -793,7 +793,7 @@ function applyUser(u) {
     const shift = { tz_offset_min: u.tz_offset_min, shift_start: u.shift_start, shift_end: u.shift_end, work_days: u.work_days };
     if (config.dayTzMin !== dayTz || JSON.stringify(config.shift) !== JSON.stringify(shift)) { config.dayTzMin = dayTz; config.shift = shift; try { saveConfig(); } catch { /* next time */ } }
   }
-  if (u && u.shots_per_10 != null) tracker.configure({ shotsPer10: u.shots_per_10 });
+  if (u && u.shots_per_10 != null) tracker.configure({ shotsPer10: u.shots_per_10, shotsWindowMin: u.shots_window });
   if (u && 'other_device' in u) {
     tracker.configure({ otherDevice: !!u.other_device });
     if (config.otherDevice !== !!u.other_device) { config.otherDevice = !!u.other_device; try { saveConfig(); } catch { /* next time */ } }

@@ -1,4 +1,5 @@
 import { rel, relRange, nowMs, html, raw, dur, hoursText, pctText, dayLong, dayShort, plural, tod, minOfDayIn, todayIn, relTime, reasonLabel, fmtMin, tzShort, initials, avColor, icon } from '../util.js';
+import { shotsWords } from '../shots.js';
 import { get, qs } from '../api.js';
 import { S, actions, ribbon, windowFor, empty, setShots, shotTile, findPeople, findBox, noMatch, qAttr, LIST_PAGE, hydrateImages, tickClocks } from '../ui.js';
 import { morph } from '../morph.js';
@@ -669,7 +670,8 @@ export const mePage = {
     if (isToday && brk && nowRel < brk[0]) bits.push(`Your planned break is at ${clock(brk[0])}.`);
     if (!bits.length) bits.push(shift ? `Your shift ${isToday ? 'is' : 'was'} ${clock(shift[0])} to ${clock(shift[1])}.` : `Your target is ${dur(k.daily_target_secs)}.`);
     const tiles = [
-      { l: 'Breaks', v: dur(k.break_secs), f: k.break_count ? plural(k.break_count, 'break') : isToday ? 'None yet' : 'None' },
+      // breaks are off for this person (a company rule): no tile to explain, unless the day has some anyway
+      ...(S.me && S.me.capabilities && S.me.capabilities.no_breaks && !k.break_secs ? [] : [{ l: 'Breaks', v: dur(k.break_secs), f: k.break_count ? plural(k.break_count, 'break') : isToday ? 'None yet' : 'None' }]),
       { l: 'Activity', v: pctText(k.activity_pct), f: 'Keyboard and mouse' },
       isToday && shift && nowRel < shift[1] ? { l: 'Left in shift', v: dur((shift[1] - Math.max(nowRel, shift[0])) * 60), f: `Ends ${clock(shift[1])}` } : { l: 'This week', v: dur(k.week_secs), f: `of ${hoursText(k.week_target_secs)}` },
     ];
@@ -700,7 +702,7 @@ export const mePage = {
             <span class="sh-tbar">${r.parts.map(([s, e]) => html`<i style="left:${X(s)};width:calc(${X(e)} - ${X(s)});background:${TASK_C[i]}"></i>`)}${nowIn ? html`<b class="sh-now thin" style="left:${X(nowRel)}"></b>` : ''}</span>`)}
           <span></span><span class="sh-ticks">${axisTicks(win, ds, nowIn ? nowRel : null)}${nowIn ? nowTag(X(nowRel)) : ''}</span>
         </div>
-        <p class="sh-foot">${rows.length ? 'The rows under your shift show when you worked on each task. ' : ''}${shotsN === 0 ? 'Screenshots are off for you.' : `Screenshots: ${shotsN === 1 ? 'once' : `${shotsN} times`} every 10 minutes while the timer runs, never on a break.`} ${shots.length ? html`<a href="#/screenshots?day=${d.day}">See your ${shots.length} from ${isToday ? 'today' : 'that day'}</a>` : ''}</p>
+        <p class="sh-foot">${rows.length ? 'The rows under your shift show when you worked on each task. ' : ''}${shotsN === 0 ? 'Screenshots are off for you.' : `Screenshots: ${shotsWords(shotsN, S.me.shots_window ?? S.settings.shots_window)} while the timer runs, never on a break.`} ${shots.length ? html`<a href="#/screenshots?day=${d.day}">See your ${shots.length} from ${isToday ? 'today' : 'that day'}</a>` : ''}</p>
       </section>
       ${meBlocks({ hr: hr ? hrPanel(hr) : '', up: html`<section class="panel sh-up" data-k="up" aria-labelledby="sh-uh"><header><h2 id="sh-uh">Up next</h2><a href="#/tasks">All your tasks</a></header>
           ${next.length ? html`<ul class="v5-tlist">${next.map((t) => taskRow(t))}</ul>` : empty('Nothing assigned to you', html`<a href="#/tasks">Add a task</a> to keep track of your own work.`)}</section>`, mweek: html`<section class="panel sh-week" data-k="mweek" aria-labelledby="sh-mw"><header><h2 id="sh-mw">Last 7 days</h2><small>${dur(k.week_secs)} this week of ${hoursText(k.week_target_secs)}</small></header>

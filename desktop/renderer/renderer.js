@@ -100,7 +100,9 @@ window.addEventListener('storage', (e) => { if (e.key === 'sw-theme') applyTheme
 
 // ---------- what is captured, in words ----------
 const shotsN = () => (lastStatus && lastStatus.active && lastStatus.shotsPer10 != null ? lastStatus.shotsPer10 : me && me.shots_per_10 != null ? me.shots_per_10 : settings && settings.shots_per_10 != null ? settings.shots_per_10 : 2);
-const everyText = () => { const n = shotsN(); return n === 1 ? 'once every 10 minutes' : `${n} times every 10 minutes`; };
+// the stretch of minutes those screenshots are spread over (5 to 60; 10 for older servers)
+const shotsW = () => (lastStatus && lastStatus.active && lastStatus.shotsWindowMin ? lastStatus.shotsWindowMin : me && me.shots_window ? me.shots_window : settings && settings.shots_window ? settings.shots_window : 10);
+const everyText = () => { const n = shotsN(), w = shotsW(); return n === 1 ? `once every ${w} minutes` : `${n} times every ${w} minutes`; };
 function hiddenList() {
   const parts = ['WhatsApp, Telegram, Signal and other messaging apps', 'password managers', 'private and incognito browser windows', 'banking and payment sites', 'social media', 'notification pop-ups'];
   const extra = ((settings && settings.blackout_apps) || []).filter((a) => a.toLowerCase() !== 'whatsapp');
@@ -839,7 +841,7 @@ function update(st) {
   $('t-break').textContent = dur(st.todayBreakSecs);
   $('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
   $('t-shots').textContent = String(st.todayShots || 0);
-  $('t-shots-l').textContent = shotsN() === 0 ? 'Off for you' : `${shotsN()} every 10 min`;
+  $('t-shots-l').textContent = shotsN() === 0 ? 'Off for you' : `${shotsN()} every ${shotsW()} min`;
   $('t-act').textContent = st.running && st.activityPct != null ? st.activityPct + '%' : '–';
   $('t-act-l').textContent = st.otherDevice ? 'Not measured' : 'Keyboard, mouse';
   $('privtext').textContent = shotsN() === 0

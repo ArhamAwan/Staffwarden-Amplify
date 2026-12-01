@@ -415,3 +415,19 @@ table.t th button { min-height: 32px; }
 .tw { position: relative; }
 .cn-bare .cn-tag { align-self: center; }
 .rq-empty { flex: 1 1 100%; }
+
+/* people limit */
+.lim-m { height: 8px; margin-top: 14px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+.lim-m i { display: block; height: 100%; border-radius: inherit; background: var(--acc); transition: width .5s var(--spring); }
+.lim-m.full i { background: var(--warn-dot); }
+.lim-m.over i { background: var(--bad); }
+.lim-l { margin: 10px 0 0; font-size: 14px; color: var(--ink2); }
+.lim-l.full { color: var(--warn); }
+.lim-l.over { color: var(--bad); }
+.lim-f { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 12px; }
+.lim-n { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.lim-n[hidden] { display: none; }
+.lim-n input { width: 96px; height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--pane2); color: var(--ink); font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; }
+.lim-n input:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.lim-f .cn-btn { margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .lim-m i { transition: none; } }

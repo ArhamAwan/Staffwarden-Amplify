@@ -342,6 +342,7 @@ module.exports = (ctx) => {
       const email = str(body.email, 'email', 200).toLowerCase();
       need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email), 400, 'Enter a valid email address');
       need(!db.prepare('SELECT 1 FROM users WHERE email = ?').get(email), 409, `${email} is already in use`);
+      ctx.needRoom(1);
       const name = str(body.name, 'name', 100);
       password = readable();
       const { salt, hash } = ctx.hashPassword(password);

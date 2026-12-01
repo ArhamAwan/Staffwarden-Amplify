@@ -114,7 +114,7 @@ module.exports = (ctx) => {
     const by = l.created_by ? db.prepare('SELECT name FROM users WHERE id = ?').get(l.created_by) : null;
     return {
       kind: l.kind, name: u.name, email: u.email, company: orgName(), inviter: by ? by.name : null, address: T ? T.host() : null,
-      tracked: { screenshots: shotsOn(), shots_per_10: shotsOn() ? cfg.shotsPer10 : 0, activity: true },
+      tracked: { screenshots: shotsOn(), shots_per_10: shotsOn() ? cfg.shotsPer10 : 0, shots_window: cfg.shotsWindow || 10, activity: true },
     };
   }, { open: true });
 
