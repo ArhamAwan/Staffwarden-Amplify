@@ -13,10 +13,15 @@ const $ = (s) => root.querySelector(s);
 let token = null;
 try { token = sessionStorage.getItem('sw-console'); } catch { /* private window */ }
 const setToken = (t) => { token = t; try { if (t) sessionStorage.setItem('sw-console', t); else sessionStorage.removeItem('sw-console'); } catch { /* fine */ } };
+// a new console was deployed while this one was open: load it at the next page change (never mid-typing)
+let firstBuild = null, staleBuild = false;
+function noteBuild(b) { if (!b) return; if (!firstBuild) firstBuild = b; else if (b !== firstBuild) staleBuild = true; }
+addEventListener('hashchange', () => { if (staleBuild) location.reload(); });
 async function call(method, url, body) {
   let res;
   try { res = await fetch(url, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' }); }
   catch { throw new Error('Can’t reach the server.'); }
+  noteBuild(res.headers.get('x-workhelm-build'));
   const d = await res.json().catch(() => ({}));
   if (res.status === 401 && !url.endsWith('/login')) { setToken(null); signIn(); throw new Error('Sign in again'); }
   if (!res.ok) { const e = new Error(d.error || `Something went wrong (${res.status})`); e.status = res.status; throw e; }

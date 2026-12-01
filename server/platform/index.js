@@ -34,6 +34,15 @@ function createPlatform(opts) {
   const now = opts.now || Date.now;
   const iso = (t = now()) => new Date(t).toISOString();
   const webDir = opts.webDir || path.join(__dirname, '..', '..', 'web');
+  // the console's code as deployed: its pages ask for files with this in the address, so a browser that
+  // kept an old copy is handed the new one; the console reloads itself on the next page change once it differs
+  const WEB_BUILD = (() => {
+    const h = require('node:crypto').createHash('sha1');
+    const walk = (dir) => { let names = []; try { names = fs.readdirSync(dir).sort(); } catch { return; }
+      for (const n of names) { const f = path.join(dir, n); const st = fs.statSync(f); if (st.isDirectory()) { if (n !== 'vendor' && n !== 'fonts') walk(f); } else if (/\.(js|css|html)$/.test(n)) { h.update(path.relative(webDir, f)); h.update(fs.readFileSync(f)); } } };
+    walk(webDir);
+    return h.digest('hex').slice(0, 12);
+  })();
   const root = opts.dataDir;
   const companiesDir = path.join(root, 'companies');
   const platformDir = path.join(root, 'platform');
@@ -1266,7 +1275,15 @@ function createPlatform(opts) {
   function serveWeb(req, res, pathname, pages) {
     let rel;
     try { rel = decodeURIComponent(pathname).replace(/^\/+/, ''); } catch { res.writeHead(400, SEC); res.end(); return; }
-    if (pages[`/${rel}`] || pages[pathname]) return serveFile(req, res, path.join(webDir, pages[`/${rel}`] || pages[pathname]));
+    const page = pages[`/${rel}`] || pages[pathname];
+    if (page === 'console.html') {
+      // the console's own files, asked for by this build's address (never an old copy kept by the browser)
+      let body; try { body = fs.readFileSync(path.join(webDir, page), 'utf8'); } catch { res.writeHead(404, SEC); res.end(); return; }
+      body = body.replace(/(src|href)="(\/(?:js|css)\/[^"?#]+\.(?:js|css))"/g, `$1="$2?v=${WEB_BUILD}"`);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...SEC, 'Content-Security-Policy': PAGE_CSP });
+      res.end(body); return;
+    }
+    if (page) return serveFile(req, res, path.join(webDir, page));
     const file = path.normalize(path.join(webDir, rel));
     if (!file.startsWith(path.normalize(webDir) + path.sep) || /\.html$/.test(file) && !Object.values(pages).includes(path.basename(file))) { res.writeHead(404, { 'Content-Type': 'text/plain', ...SEC }); res.end('Not found'); return; }
     const long = file.includes(`${path.sep}fonts${path.sep}`) || file.includes(`${path.sep}vendor${path.sep}`);
@@ -1299,7 +1316,7 @@ function createPlatform(opts) {
     return (await readLimited(req, max, () => new HttpError(413, 'Too large'))).toString('utf8');
   }
   async function runApi(req, res, url) {
-    const send = (status, payload) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC }); res.end(JSON.stringify(payload)); };
+    const send = (status, payload) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Workhelm-Build': WEB_BUILD, ...SEC }); res.end(JSON.stringify(payload)); };
     try {
       const r = api.find((x) => x.method === req.method && x.re.test(url.pathname));
       need(r, 404, 'Route not found');
