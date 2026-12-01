@@ -151,7 +151,10 @@ function confirmDlg({ title, text, word, action, safe = false }) {
       <div class="row"><button type="button" class="cn-btn" data-no>Cancel</button><button type="submit" class="cn-btn ${safe ? 'pri' : 'danger'}" ${word ? 'disabled' : ''}>${esc(action)}</button></div></form>`;
     document.body.appendChild(s);
     const f = s.querySelector('form'), go = f.querySelector('[type=submit]'), w = f.querySelector('#dl-w');
-    const done = (v) => { s.remove(); document.removeEventListener('keydown', esc_); resolve(v); };
+    const done = (v) => { s.remove(); document.removeEventListener('keydown', esc_); window.removeEventListener('hashchange', away); resolve(v); };
+    // moving to another page (Back, a tab in the rail) answers No and closes it
+    const away = () => done(false);
+    window.addEventListener('hashchange', away);
     const esc_ = (e) => { if (e.key === 'Escape') done(false); };
     document.addEventListener('keydown', esc_);
     if (w) { w.focus(); w.addEventListener('input', () => { go.disabled = w.value.trim().toLowerCase() !== word; }); } else go.focus();
