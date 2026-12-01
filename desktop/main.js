@@ -32,7 +32,8 @@ app.setName(rename.INTERNAL_NAME);
 // Windows only shows an app's pop-ups when it knows which app sent them: the same id as the Start menu
 // shortcut the installer made (without this, notifications can silently never appear)
 if (process.platform === 'win32') app.setAppUserModelId('com.amplifymediatechnologies.workhelm');
-app.setPath('userData', path.join(app.getPath('appData'), rename.INTERNAL_NAME));
+// SW_PROFILE: run a second copy with its own sign-in, settings and timer (for testing as another company) without touching the installed app's
+app.setPath('userData', process.env.SW_PROFILE ? path.resolve(process.env.SW_PROFILE) : path.join(app.getPath('appData'), rename.INTERNAL_NAME));
 if (process.platform === 'darwin' && app.isPackaged) {
   const writable = (p) => { try { fs.accessSync(p, fs.constants.W_OK); return true; } catch { return false; } };
   const r = rename.macBundleRename(process.execPath, { exists: (p) => fs.existsSync(p), writable });
