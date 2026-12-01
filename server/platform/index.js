@@ -1313,7 +1313,10 @@ function createPlatform(opts) {
     if (url.pathname === '/sitemap.xml' && isApex && base) return sitemap(res);
     // installers are the same for everyone
     if (url.pathname.startsWith('/downloads/') || url.pathname === '/api/downloads' || url.pathname === '/api/app/latest') {
-      const a = deflt() || tenants.values().next().value;
+      // at a company's own address, that company answers: which build its people are offered depends on its
+      // channel and on each person's own choice (signed in). The files themselves are shared.
+      const own = sub && sub !== 'www' && sub !== 'admin' && SLUG_RE.test(sub) && !url.pathname.startsWith('/downloads/') ? tenantApp(sub) : null;
+      const a = own || deflt() || tenants.values().next().value;
       if (a) return a.handle(req, res);
       if (url.pathname === '/api/downloads') { res.writeHead(200, { 'Content-Type': 'application/json', ...SEC }); res.end('[]'); return; }
       res.writeHead(404, SEC); res.end(); return;

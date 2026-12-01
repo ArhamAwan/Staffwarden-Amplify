@@ -17,7 +17,7 @@ export async function encryptionPage(api, again = false) {
   clearTimeout(poll);
   if (!again) skeleton(false);
   let p;
-  try { p = await call('GET', '/api/console/encryption'); } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
+  try { p = await call('GET', '/api/console/encryption'); } catch (e) { root.innerHTML = `${top()}<main class="cn-wrap"><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
   document.title = 'Encryption · Owner console';
   const b = p.backup, both = !!(b.password_manager && b.offline);
   const running = p.state === 'running', fin = p.left === 0;
@@ -25,7 +25,7 @@ export async function encryptionPage(api, again = false) {
   const step = (key, title, text, doneAt) => `<li class="cx-ck${doneAt ? ' done' : ''}"><span class="cx-box">${doneAt ? svg('check') : ''}</span>
     <div><b>${title}</b><small>${doneAt ? (doneAt === true ? text : `Confirmed by ${esc(doneAt.by.split('@')[0])}, ${when(doneAt.at)}`) : text}</small></div>
     ${key === 'server' ? '<span class="pill green"><i></i>Done</span>' : doneAt ? `<span class="pill green"><i></i>Done</span><button class="cn-btn cx-sm" type="button" data-undo="${key}">Undo</button>` : `<button class="cn-btn cx-sm" type="button" data-step="${key}">I’ve stored it</button>`}</li>`;
-  root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
+  root.innerHTML = `${top()}<main class="cn-wrap cx">
     <header class="cx-h"><h1>Encryption</h1><p>Screenshots for every company are encrypted on disk. One master key protects each company’s own key.</p></header>
     <section class="cx-stat">
       <div><small>New screenshots</small><b class="${p.test && !p.test.ok ? 'bad' : 'ok'}">${p.test && !p.test.ok ? 'Check failed' : 'Encrypted on arrival'}</b></div>
@@ -70,28 +70,25 @@ export async function mountCapabilities(api, slug, c) {
   try { data = await call('GET', `/api/console/companies/${encodeURIComponent(slug)}/capabilities`); } catch { return; }
   const { defs } = data;
   let flags = { ...data.flags };
-  const where = (k) => (k === 'quiet' ? 'App & web' : defs[k].owner ? 'App update 2.6' : (k === 'silent' ? 'App update 2.6' : 'Web'));
   const hints = {
     hide_from_staff: 'Staff don’t see their own screenshots or the gallery. Enforced on the server, not just hidden.',
     silent: 'No capture sound, flash or reminder in the desktop app.',
-    auto_start: 'The app opens at sign-in and starts tracking by itself.',
-    no_stop: 'Stop and pause are removed. Only an admin can correct time.',
+    auto_start: 'The app opens with the computer and starts the timer once per shift.',
+    no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift.',
     no_breaks: 'Break buttons and break rules are removed for this company.',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
   };
-  const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" data-k="${k}"><i></i></button>`;
-  const rowFor = (k) => `<div class="cx-cap"><div><b>${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c"><span class="chip">${where(k)}</span>${sw(k)}</div></div>`;
+  const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
+  const rowFor = (k) => `<div class="cx-cap"><div><b id="cap-${k}">${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c">${sw(k)}</div></div>`;
   const render = () => {
     const anyOn = Object.keys(defs).some((k) => flags[k]);
     host.hidden = false;
     const ch = c.channel === 'early' ? 'early' : 'stable';
-    host.innerHTML = `<h2>Releases for this company</h2>
-      <div class="cx-cap"><div><b>Channel</b><small>Early access gets every new release the moment you save it. Or pick releases one at a time from the Releases page.</small></div>
-        <div class="seg" role="group" aria-label="Channel"><button type="button" data-ch="stable" aria-pressed="${ch === 'stable'}">Stable</button><button type="button" data-ch="early" aria-pressed="${ch === 'early'}">Early access</button></div></div>
-      <h2 style="margin-top:20px">Enforced capture</h2>
-      <p class="cn-note">What this company’s staff experience. The owner sets how often screenshots are taken in their own Settings. These change <b>${esc(c.name)} only</b> — every other company keeps today’s defaults.</p>
+    host.innerHTML = `<div class="pn-h"><h2>Company rules</h2><span class="cn-note">For ${esc(c.name)}’s staff only. Managers are never restricted, and every other company keeps the defaults.</span></div>
       ${Object.keys(defs).map(rowFor).join('')}
-      <div class="cx-cap-bar" hidden><span class="cn-note" id="cap-n"></span><span class="sp" style="flex:1"></span><button class="cn-btn" type="button" id="cap-discard">Discard</button><button class="cn-btn pri" type="button" id="cap-save">Save changes</button></div>`;
+      <div class="cx-cap-bar" hidden><span class="cn-note" id="cap-n"></span><span class="sp"></span><button class="cn-btn" type="button" id="cap-discard">Discard</button><button class="cn-btn pri" type="button" id="cap-save">Save changes</button></div>
+      <div class="cx-upd"><div><b id="ch-l">App updates</b><small>${ch === 'early' ? 'They get every new desktop build as soon as it’s out.' : 'They get a desktop build once you release it to everyone.'}</small></div>
+        <div class="seg" role="group" aria-labelledby="ch-l"><button type="button" data-ch="stable" aria-pressed="${ch === 'stable'}">Stable</button><button type="button" data-ch="early" aria-pressed="${ch === 'early'}">Early access</button></div></div>`;
     host.querySelectorAll('.cx-sw').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.k; flags[k] = !flags[k]; b.setAttribute('aria-checked', String(flags[k])); dirty(); }));
     host.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', async () => { try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/channel`, { channel: b.dataset.ch }); c.channel = b.dataset.ch; toast('Saved'); render(); } catch (e) { toast(e.message, true); } }));
     host.querySelector('#cap-discard').addEventListener('click', () => { flags = { ...data.flags }; render(); });
@@ -115,26 +112,63 @@ export async function mountCapabilities(api, slug, c) {
 
 // ---------------- Releases ----------------
 let relFilter = 'all';
+const cmpV = (a, b) => { const p = String(a).split('.').map(Number), q = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((p[i] || 0) !== (q[i] || 0)) return (p[i] || 0) - (q[i] || 0); return 0; };
 export async function releasesPage(api, again = false) {
-  const { call, top, root, esc, toast, wireOut, signOut, enter, skeleton } = api;
+  const { call, top, root, esc, toast, wireOut, enter, skeleton, confirmDlg, rail, ago } = api;
   if (!again) skeleton(false);
   let d;
-  try { d = await call('GET', '/api/console/releases'); } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
+  try { d = await call('GET', '/api/console/releases'); } catch (e) { root.innerHTML = `${top()}<main class="cn-wrap"><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
   document.title = 'Releases · Owner console';
+  // the desktop app's pipeline: early access first, then everyone
+  const desk = d.releases.filter((r) => r.kind === 'desktop' && r.version);
+  const stable = desk.filter((r) => r.audience === 'everyone' && !r.paused).sort((a, b) => cmpV(b.version, a.version))[0] || null;
+  const early = desk.filter((r) => r.audience !== 'everyone' && !r.paused && (!stable || cmpV(r.version, stable.version) > 0)).sort((a, b) => cmpV(b.version, a.version));
+  const older = desk.filter((r) => r.audience === 'everyone' && stable && r.key !== stable.key).length;
+  const earlyCos = d.early_companies != null ? d.early_companies : null;
+  rail.early = early.length;
+  const who = (r) => (r.audience === 'chosen' ? `${r.reach} ${r.reach === 1 ? 'company' : 'companies'} you chose, plus early access` : `${r.reach ? `${r.reach} early-access ${r.reach === 1 ? 'company' : 'companies'}` : 'No early-access companies yet'}, and anyone who chose Early access in the app`);
+  const earlyCard = (r, i) => `<article class="rl-b early" style="--i:${i}"><div class="rl-bh"><h3>${esc(r.version)}</h3><span class="cn-note">${r.released_at || r.created_at ? `Out ${esc(ago(r.released_at || r.created_at))}` : ''}</span></div>
+      ${r.note ? `<p class="rl-note">${esc(r.note)}</p>` : ''}<p class="rl-who"><b>Who has it:</b> ${esc(who(r))}</p>
+      <div class="rl-btns">${i === 0 ? `<button class="cn-btn pri" type="button" data-promote="${esc(r.key)}" data-v="${esc(r.version)}">Promote to everyone</button>` : ''}<a class="cn-btn" href="#/release/${encodeURIComponent(r.key)}">Manage</a></div></article>`;
+  const pipe = desk.length ? `<section class="rl-pipe" aria-label="Desktop app">
+      <div class="rl-lane rise" style="--i:1"><div class="rl-lh"><h2>Early access</h2><span class="cn-note">Being tried now</span></div>
+        ${early.length ? early.map(earlyCard).join('') : '<div class="rl-empty"><b>Nothing waiting</b><span>The next desktop build you deploy lands here first.</span></div>'}</div>
+      <div class="rl-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <div class="rl-lane rise" style="--i:2"><div class="rl-lh"><h2>Everyone</h2><span class="cn-note">Stable</span></div>
+        ${stable ? `<article class="rl-b"><div class="rl-bh"><h3>${esc(stable.version)}</h3><span class="pill green"><i></i>Stable</span></div>
+          <p class="rl-who"><b>Who has it:</b> every company on stable, and new sign-ups. The website’s download buttons offer it.</p>
+          <div class="rl-btns"><a class="cn-btn" href="#/release/${encodeURIComponent(stable.key)}">Manage</a></div></article>
+          ${older ? `<p class="cn-note">${older} earlier ${older === 1 ? 'build is' : 'builds are'} kept. Promote one again to roll everyone back.</p>` : ''}`
+          : '<div class="rl-empty"><b>No stable build yet</b><span>Promote an early-access build when it has held up.</span></div>'}</div>
+    </section>`
+    : `<section class="panel rl-none rise" style="--i:1"><h2>Desktop app</h2><p>No desktop builds are recorded yet, so every app is offered the newest build on the server. The next build you deploy is recorded here and goes to early access first.</p></section>`;
   const notEveryone = d.releases.filter((r) => r.audience !== 'everyone').length;
   const shown = d.releases.filter((r) => relFilter === 'all' || (relFilter === 'web' && r.kind === 'web') || (relFilter === 'desktop' && r.kind === 'desktop') || (relFilter === 'partial' && r.audience !== 'everyone'));
-  const aud = (r) => r.audience === 'everyone' ? '<span class="pill green"><i></i>Everyone</span>' : r.audience === 'nobody' ? '<span class="pill idle"><i></i>Early access only</span>' : `<span class="pill amber"><i></i>${r.reach} ${r.reach === 1 ? 'company' : 'companies'}</span>`;
-  root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
-    <header class="cx-h"><h1>Releases</h1><p>Every update to the website and the desktop app. A release only reaches a company once you choose it.</p></header>
-    <section class="panel cx-p"><div class="cx-row" style="border-top:0;padding-top:0"><div><b>New companies start on</b><small>What a company gets the day it signs up, before you give it anything early.</small></div>
-      <div class="seg" role="group" aria-label="New companies start on"><button type="button" data-nd="stable" aria-pressed="${d.new_default === 'stable'}">Stable only</button><button type="button" data-nd="all" aria-pressed="${d.new_default === 'all'}">Everything released so far</button></div></div></section>
-    <section class="panel cx-p">
-      <div class="seg" role="group" aria-label="Filter" style="align-self:flex-start">${[['all', `All ${d.releases.length}`], ['web', 'Web'], ['desktop', 'Desktop'], ['partial', `Not everyone ${notEveryone}`]].map(([k, l]) => `<button type="button" data-rf="${k}" aria-pressed="${relFilter === k}">${l}</button>`).join('')}</div>
-      ${shown.length ? `<div class="tw"><table class="t"><thead><tr><th>Release</th><th>Type</th><th>Who has it</th><th></th></tr></thead><tbody>${shown.map((r) => `<tr class="go" data-key="${esc(r.key)}" tabindex="0"><td><b>${esc(r.title)}</b>${r.note ? `<small class="rel-sub">${esc(r.note)}</small>` : ''}</td><td><span class="chip">${r.kind === 'desktop' ? 'Desktop' : 'Web'}${r.version ? ` ${esc(r.version)}` : ''}</span></td><td>${aud(r)}${r.paused ? ' <span class="pill idle"><i></i>Paused</span>' : ''}</td><td class="r"><span class="cn-note">Manage ›</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="cn-note">No releases yet. One is added here the first time you stage a web feature or a desktop build.</p>'}
-    </section>
-    <p class="cx-note ok"><svg viewBox="0 0 24 24" class="cx-i"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.5"/></svg><span><b>Installers stay signed and notarized.</b> Choosing who gets a release only changes who is offered it. The packages themselves are never touched.</span></p>
+  const aud = (r) => r.audience === 'everyone' ? '<span class="pill green"><i></i>Everyone</span>' : r.audience === 'nobody' ? '<span class="pill amber"><i></i>Early access only</span>' : `<span class="pill amber"><i></i>${r.reach} ${r.reach === 1 ? 'company' : 'companies'}</span>`;
+  root.innerHTML = `${top()}<main class="cn-wrap cx">
+    <header class="cn-head rise" style="--i:0"><div><h1>Releases</h1><p>A new desktop build goes to early access first. Everyone else stays on the stable build until you promote it.</p></div></header>
+    ${pipe}
+    <div class="rl-row">
+      <section class="panel cx-p rise" style="--i:3"><div class="pn-h"><h2>Every release</h2><span class="sp"></span><div class="seg" role="group" aria-label="Show">${[['all', `All ${d.releases.length}`], ['web', 'Web'], ['desktop', 'Desktop'], ['partial', `Not everyone ${notEveryone}`]].map(([k, l]) => `<button type="button" data-rf="${k}" aria-pressed="${relFilter === k}">${l}</button>`).join('')}</div></div>
+        ${shown.length ? `<div class="tw"><table class="t"><thead><tr><th>Release</th><th>Type</th><th>Who has it</th><th><span class="sr">Open</span></th></tr></thead><tbody>${shown.map((r) => `<tr class="go" data-key="${esc(r.key)}" tabindex="0"><td><b>${esc(r.title)}</b>${r.note ? `<small class="rel-sub">${esc(r.note)}</small>` : ''}</td><td><span class="chip">${r.kind === 'desktop' ? 'Desktop' : 'Web'}${r.version ? ` ${esc(r.version)}` : ''}</span></td><td>${aud(r)}${r.paused ? ' <span class="pill idle"><i></i>Paused</span>' : ''}</td><td class="ch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><b>${d.releases.length ? 'None of this kind' : 'No releases yet'}</b>${d.releases.length ? '' : 'A desktop build is added here when you deploy it. A web feature is added when you stage it.'}</div>`}
+      </section>
+      <div class="rl-side">
+        <section class="panel cx-p rise" style="--i:4"><h2 id="nd-l">New companies start on</h2><p class="cn-note">What a company gets the day it signs up.</p>
+          <div class="seg" role="group" aria-labelledby="nd-l"><button type="button" data-nd="stable" aria-pressed="${d.new_default === 'stable'}">Stable</button><button type="button" data-nd="all" aria-pressed="${d.new_default === 'all'}">Early access</button></div></section>
+        <section class="panel cx-p rl-cli rise" style="--i:5"><h2>From your Mac</h2><p class="cn-note">The same actions, in Terminal from your Re-Amplify folder.</p>
+          <pre><code>bash release.sh${early[0] ? `\nbash release.sh stable ${esc(early[0].version)}` : ''}\nbash release.sh company &lt;address&gt; early</code></pre></section>
+      </div>
+    </div>
+    <p class="cx-note ok rise" style="--i:6"><svg viewBox="0 0 24 24" class="cx-i" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.5"/></svg><span><b>Installers stay signed.</b> Choosing who gets a release only changes who is offered it. The packages themselves are never touched.</span></p>
   </main>`;
   wireOut(); if (!again) enter(root.querySelector('.cn-wrap'));
+  root.querySelectorAll('[data-promote]').forEach((b) => b.addEventListener('click', async () => {
+    const v = b.dataset.v;
+    if (!await confirmDlg({ title: `Make ${esc(v)} the stable build?`, text: `Every company is offered desktop ${esc(v)}, and each app asks to update before its timer can start. You can promote an earlier build again to go back.`, action: `Promote ${v}`, safe: true })) return;
+    b.disabled = true;
+    try { await call('POST', `/api/console/releases/${encodeURIComponent(b.dataset.promote)}`, { audience: 'everyone' }); toast(`${v} is the stable build now`); releasesPage(api, true); }
+    catch (e) { b.disabled = false; toast(e.message, true); }
+  }));
   root.querySelectorAll('[data-nd]').forEach((b) => b.addEventListener('click', async () => { try { await call('POST', '/api/console/releases/new-default', { value: b.dataset.nd }); toast('Saved'); releasesPage(api, true); } catch (e) { toast(e.message, true); } }));
   root.querySelectorAll('[data-rf]').forEach((b) => b.addEventListener('click', () => { relFilter = b.dataset.rf; releasesPage(api, true); }));
   const go = (el) => { if (el) location.hash = `#/release/${el.dataset.key}`; };
@@ -145,7 +179,7 @@ export async function releaseDetail(api, key, again = false) {
   const { call, top, root, esc, toast, wireOut, signOut, enter, skeleton } = api;
   if (!again) skeleton(false);
   let r;
-  try { r = await call('GET', `/api/console/releases/${encodeURIComponent(key)}`); } catch (e) { root.innerHTML = `${top(signOut)}<main class="cn-wrap"><a class="cn-back" href="#/releases">${rel_back()}Releases</a><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
+  try { r = await call('GET', `/api/console/releases/${encodeURIComponent(key)}`); } catch (e) { root.innerHTML = `${top()}<main class="cn-wrap"><a class="cn-back" href="#/releases">${rel_back()}Releases</a><div class="empty"><b>${esc(e.message)}</b></div></main>`; wireOut(); return; }
   document.title = `${r.title} · Releases`;
   let companies = [...r.companies], audience = r.audience;
   const names = r.names || {};
@@ -153,7 +187,7 @@ export async function releaseDetail(api, key, again = false) {
   const chip = (s) => `<span class="cx-tag">${esc(names[s] || s)}<button type="button" data-rm="${esc(s)}" aria-label="Remove">✕</button></span>`;
   const draw = () => {
     const changed = audience !== r.audience || JSON.stringify(companies.sort()) !== JSON.stringify([...r.companies].sort());
-    root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
+    root.innerHTML = `${top()}<main class="cn-wrap cx">
       <a class="cn-back" href="#/releases">${rel_back()}Releases</a>
       <header class="cx-h" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div><h1>${esc(r.title)}</h1><p>${esc(r.note || '')} <span class="chip">${r.kind === 'desktop' ? 'Desktop' : 'Web'}${r.version ? ` ${esc(r.version)}` : ''}</span></p></div></header>
       <section class="panel cx-p"><h2>Who gets this release</h2><p class="cn-note">Anyone not chosen keeps what they have now.</p>
@@ -165,7 +199,7 @@ export async function releaseDetail(api, key, again = false) {
       <section class="panel cx-p"><h2>If something goes wrong</h2>
         <div class="cx-row" style="border-top:0;padding-top:0"><div><b>${r.paused ? 'Resume this release' : 'Stop offering this release'}</b><small>Companies that already have it keep it. ${r.paused ? 'Offering it resumes.' : 'Nobody new is offered it.'}</small></div><button class="cn-btn" type="button" id="rel-pause">${r.paused ? 'Resume' : 'Pause'}</button></div></section>
       <section class="panel cx-p"><h2>History</h2>${r.history.length ? `<ol class="cx-tl">${r.history.map((h) => `<li><b>${esc(h.what)}</b><small>${esc(h.who || '')} · ${when(h.at)}</small></li>`).join('')}</ol>` : '<p class="cn-note">No changes yet.</p>'}</section>
-      ${changed ? `<div class="cx-cap-bar" style="position:sticky;bottom:12px;background:var(--pane);border:1px solid var(--line2);border-radius:12px;padding:12px 16px"><span class="cn-note">Unsaved changes. Offered the next time each app checks for updates.</span><span class="sp" style="flex:1"></span><button class="cn-btn" type="button" id="rel-discard">Discard</button><button class="cn-btn pri" type="button" id="rel-save">Save changes</button></div>` : ''}
+      ${changed ? `<div class="cx-rel-bar"><span class="cn-note">Unsaved changes. Offered the next time each app checks for updates.</span><span class="sp" style="flex:1"></span><button class="cn-btn" type="button" id="rel-discard">Discard</button><button class="cn-btn pri" type="button" id="rel-save">Save changes</button></div>` : ''}
     </main>`;
     wireOut();
     root.querySelectorAll('[data-aud]').forEach((b) => b.addEventListener('click', () => { audience = b.dataset.aud; draw(); }));

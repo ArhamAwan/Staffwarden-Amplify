@@ -64,6 +64,12 @@ test('a new build goes to early access first; everyone else keeps the stable one
 
   await call('POST', '/api/console/companies/haram/channel', { channel: 'early' });
   assert.equal(latestFor('haram', {}).version, '3.0.0', 'a company on early access gets 3.0.0');
+  // over HTTP, at each company's own address (how the desktop app asks)
+  const at = async (slug) => (await req(`${slug}.${apex}`, 'GET', '/api/app/latest?platform=darwin&arch=arm64')).data.version;
+  const saved = token; token = null;
+  assert.equal(await at('haram'), '3.0.0', 'the early-access company is offered the early build at its own address');
+  assert.equal(await at('other'), '2.9.0', 'a stable company is offered the stable build');
+  token = saved;
 
   // the public download buttons (signed out) offer the stable build, and the archived file is served
   const pub = await req(`other.${apex}`, 'GET', '/api/downloads');

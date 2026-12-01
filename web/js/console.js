@@ -57,18 +57,39 @@ const ICN = {
 };
 const ic = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICN[k]}"/></svg>`;
 let env = null;
-// the two pages: every company, and the companies asking to get in (with how many are waiting)
+// the shell: a side rail with every page, what needs you on each, the service's status and signing out
 let waiting = null;
-const tabs = () => {
-  const on = /^#\/requests/.test(location.hash) ? 'requests' : /^#\/encryption/.test(location.hash) ? 'encryption' : /^#\/releases?/.test(location.hash) ? 'releases' : 'companies';
-  return `<nav class="cn-tabs" aria-label="Console"><a href="#/"${on === 'companies' ? ' aria-current="page"' : ''}>Companies</a><a href="#/encryption"${on === 'encryption' ? ' aria-current="page"' : ''}>Encryption</a><a href="#/releases"${on === 'releases' ? ' aria-current="page"' : ''}>Releases</a><a href="#/requests"${on === 'requests' ? ' aria-current="page"' : ''}>Requests${waiting ? `<b class="cn-badge">${waiting}</b>` : ''}</a></nav>`;
+const rail = { companies: null, early: null, keyWarn: false };
+const NAV = [
+  ['companies', '#/', 'Overview', 'M4 12l8-7 8 7M6 10.5V20h12v-9.5'],
+  ['requests', '#/requests', 'Requests', 'M4 6h16v12H4zM4 7l8 6 8-6'],
+  ['releases', '#/releases', 'Releases', 'M12 3v12M7 10l5 5 5-5M5 21h14'],
+  ['encryption', '#/encryption', 'Encryption', 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'],
+];
+const here = () => (/^#\/requests/.test(location.hash) ? 'requests' : /^#\/encryption/.test(location.hash) ? 'encryption' : /^#\/releases?/.test(location.hash) ? 'releases' : 'companies');
+const navCount = (k) => {
+  if (k === 'companies') return rail.companies != null ? `<span class="cn-n">${rail.companies}</span>` : '';
+  if (k === 'requests') return waiting ? `<span class="cn-n hot" aria-label="${waiting} waiting">${waiting}</span>` : '';
+  if (k === 'releases') return rail.early ? `<span class="cn-n warm">${rail.early} early</span>` : '';
+  if (k === 'encryption') return rail.keyWarn ? '<span class="cn-dot" role="img" aria-label="needs attention"></span>' : '';
+  return '';
 };
-const top = (right) => `<header class="st-top cn-top"><a class="st-mark" href="#/"><span class="ic">${owl('still')}</span><b>Staffwarden</b></a><span class="cn-tag">Owner console</span>${tabs()}<span class="sp"></span>${right || ''}</header>`;
+const themeNow = () => document.documentElement.dataset.cnTheme || 'light';
+const top = () => {
+  const brand = `<a class="cn-brand" href="#/"><span class="ic">${owl('still')}</span><b>Staffwarden</b></a>`;
+  if (!token) return `<header class="cn-bare">${brand}<span class="cn-tag">Owner console</span></header>`;
+  const on = here();
+  return `<aside class="cn-rail"><div class="cn-rail-h">${brand}<span class="cn-tag">Owner console</span></div>
+    <nav class="cn-nav" aria-label="Console">${NAV.map(([k, href, label, d]) => `<a href="${href}"${on === k ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg><span>${label}</span>${navCount(k)}</a>`).join('')}</nav>
+    <div class="cn-rail-f">${envChips()}<div class="cn-rail-btns"><button class="cn-btn ghost" type="button" id="theme" aria-label="Switch to ${themeNow() === 'dark' ? 'light' : 'dark'} mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${themeNow() === 'dark' ? 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z' : 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'}"/></svg></button>${signOut}</div></div></aside>`;
+};
+// the rail's counts change without a reload (a request decided, a release promoted)
+const refreshRail = () => { const n = root.querySelector('.cn-nav'); if (!n) return; const tmp = document.createElement('div'); tmp.innerHTML = top(); const nn = tmp.querySelector('.cn-nav'); if (nn) n.replaceWith(nn); };
 
 // ---------------- signing in ----------------
 function signIn(email = '') {
   document.title = 'Owner console · Staffwarden';
-  root.innerHTML = `${top()}<main class="st-main" style="justify-content:center"><section class="st-card narrow st-in">
+  root.innerHTML = `${top()}<main class="cn-sign"><section class="cn-signcard">
     <div><h2>Owner console</h2><p class="sub">For the people who run Staffwarden. We email a code to your address.</p></div>
     <form id="f" novalidate style="display:contents"><div class="field"><label for="em">Email</label><input id="em" class="inp" type="email" autocomplete="username" value="${esc(email)}" required autofocus></div>
     <p class="err" role="alert"></p><button class="btn pri wide big" type="submit">Email me a code</button></form></section></main>`;
@@ -81,7 +102,7 @@ function signIn(email = '') {
   });
 }
 function code(email) {
-  root.innerHTML = `${top()}<main class="st-main" style="justify-content:center"><section class="st-card narrow st-in">
+  root.innerHTML = `${top()}<main class="cn-sign"><section class="cn-signcard">
     <div><h2>Enter the code</h2><p class="sub">If ${esc(email)} may open the console, a 6-digit code is on its way. It works for 10 minutes.</p></div>
     <form id="f" novalidate style="display:contents"><div class="field"><label for="cd">Code</label><input id="cd" class="inp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus></div>
     <p class="err" role="alert"></p><button class="btn pri wide big" type="submit">Open the console</button></form>
@@ -115,12 +136,12 @@ function toast(msg, bad = false) {
   document.body.appendChild(t);
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, 2800);
 }
-function confirmDlg({ title, text, word, action }) {
+function confirmDlg({ title, text, word, action, safe = false }) {
   return new Promise((resolve) => {
     const s = document.createElement('div'); s.className = 'cn-scrim';
     s.innerHTML = `<form class="cn-dlg" role="dialog" aria-modal="true" aria-labelledby="dl-h"><h2 id="dl-h">${esc(title)}</h2><p>${text}</p>
       ${word ? `<label class="faint" for="dl-w" style="font-size:13px">Type <b style="color:#fff">${esc(word)}</b> to confirm</label><input id="dl-w" autocomplete="off" autocapitalize="off" spellcheck="false">` : ''}
-      <div class="row"><button type="button" class="cn-btn" data-no>Cancel</button><button type="submit" class="cn-btn danger" ${word ? 'disabled' : ''}>${esc(action)}</button></div></form>`;
+      <div class="row"><button type="button" class="cn-btn" data-no>Cancel</button><button type="submit" class="cn-btn ${safe ? 'pri' : 'danger'}" ${word ? 'disabled' : ''}>${esc(action)}</button></div></form>`;
     document.body.appendChild(s);
     const f = s.querySelector('form'), go = f.querySelector('[type=submit]'), w = f.querySelector('#dl-w');
     const done = (v) => { s.remove(); document.removeEventListener('keydown', esc_); resolve(v); };
@@ -132,13 +153,20 @@ function confirmDlg({ title, text, word, action }) {
     f.addEventListener('submit', (e) => { e.preventDefault(); done(true); });
   });
 }
-const envChips = () => (env ? `<span class="cn-env${env.mail ? '' : ' off'}" title="${env.mail ? 'Sign-up codes, invites and receipts are emailed' : 'Set SMTP_HOST in /etc/workhelm.env to send email'}"><i></i>${env.mail ? 'Email on' : 'Email not set up'}</span><span class="cn-env${env.payments ? '' : ' off'}" title="${env.payments ? 'Card payments through Stripe' : 'Set the Stripe keys in /etc/workhelm.env'}"><i></i>${env.payments ? 'Cards on' : 'Cards not set up'}</span>` : '');
-const signOut = '<button class="cn-btn" type="button" id="out" aria-label="Sign out">' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/></svg><span class="cn-out-t">Sign out</span></button>';
+const envChips = () => (env ? `<ul class="cn-envs" aria-label="Service"><li class="cn-env${env.mail ? '' : ' off'}" title="${env.mail ? 'Sign-up codes, invites and receipts are emailed' : 'Set SMTP_HOST in /etc/workhelm.env to send email'}"><i></i>${env.mail ? 'Email sending on' : 'Email not set up'}</li>${env.payments === undefined ? '' : `<li class="cn-env${env.payments ? '' : ' off'}" title="${env.payments ? 'Card payments through Stripe' : 'Set the Stripe keys in /etc/workhelm.env'}"><i></i>${env.payments ? 'Card payments on' : 'Card payments not set up'}</li>`}</ul>` : '');
+const signOut = '<button class="cn-btn ghost" type="button" id="out">' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/></svg><span>Sign out</span></button>';
 // signing out ends the session on the server too, not just in this tab
-function wireOut() { const b = $('#out'); if (b) b.addEventListener('click', () => { const t = token; setToken(null); if (t) fetch('/api/console/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}` }, keepalive: true }).catch(() => {}); signIn(); }); }
+function wireOut() {
+  const b = $('#out'); if (b) b.addEventListener('click', () => { const t = token; setToken(null); if (t) fetch('/api/console/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}` }, keepalive: true }).catch(() => {}); signIn(); });
+  const th = $('#theme'); if (th) th.addEventListener('click', () => { setTheme(themeNow() === 'dark' ? 'light' : 'dark'); const n = root.querySelector('.cn-rail'); if (n) { const tmp = document.createElement('div'); tmp.innerHTML = top(); n.replaceWith(tmp.firstElementChild); wireOut(); root.querySelector('#theme').focus(); } });
+}
+// light or dark, remembered on this computer; the computer's own setting until you choose
+function setTheme(t) { document.documentElement.dataset.cnTheme = t; try { localStorage.setItem('sw-console-theme', t); } catch { /* fine */ } const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#121513' : '#EDEFEA'; }
+{ let t = null; try { t = localStorage.getItem('sw-console-theme'); } catch { /* fine */ } setTheme(t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')); }
 function skeleton(detail) {
-  root.innerHTML = `${top(signOut)}<main class="cn-wrap" aria-busy="true">${detail ? '<div class="sk" style="height:126px;border-radius:24px"></div>' : '<div class="sk" style="height:56px;width:320px"></div>'}
-    <div class="kp">${'<div class="sk" style="height:132px;border-radius:20px"></div>'.repeat(4)}</div><div class="sk" style="height:${detail ? 140 : 420}px;border-radius:22px"></div></main>`;
+  root.innerHTML = `${top()}<main class="cn-wrap" aria-busy="true"><span class="sr">Loading</span>${detail ? '<div class="sk" style="height:118px"></div>' : '<div class="sk" style="height:64px;width:min(420px,100%)"></div><div class="nd">' + '<div class="sk" style="height:150px"></div>'.repeat(3) + '</div>'}
+    <div class="sk" style="height:112px"></div><div class="sk" style="height:${detail ? 160 : 380}px"></div></main>`;
+  wireOut();
 }
 const mon = (m) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
 const hello = () => { const h = new Date().getHours(); return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -152,8 +180,14 @@ const SORTS = {
 async function overview() {
   if (!lastOverview) skeleton(false);
   let d;
-  try { d = await call('GET', '/api/console/overview'); } catch { return; }
+  let rel = null, enc = null;
+  try { [d, rel, enc] = await Promise.all([call('GET', '/api/console/overview'), call('GET', '/api/console/releases').catch(() => null), call('GET', '/api/console/encryption').catch(() => null)]); } catch { return; }
   const first = !lastOverview; lastOverview = d; env = { mail: d.mail, payments: d.payments }; waiting = d.requests_waiting || 0;
+  rail.companies = d.companies.length;
+  const earlyDesk = rel ? rel.releases.filter((r) => r.kind === 'desktop' && r.audience !== 'everyone' && !r.paused && r.version) : [];
+  rail.early = earlyDesk.length;
+  const keyBackedUp = !enc || !!(enc.backup && enc.backup.password_manager && enc.backup.offline);
+  rail.keyWarn = !keyBackedUp;
   document.title = 'Owner console · Staffwarden';
   const diff = d.paid_30d_cents - d.paid_prev_30d_cents;
   const groups = { all: d.companies, paying: d.companies.filter((c) => ['active', 'past_due'].includes(c.status) && !c.comped), trial: d.companies.filter((c) => c.status === 'trial' && !c.demo), demos: d.companies.filter((c) => c.demo), attention: d.companies.filter((c) => c.status === 'past_due' || c.due_for_deletion) };
@@ -162,20 +196,38 @@ async function overview() {
   const peak = Math.max(1, ...d.months.map((m) => m.paid_cents));
   const bars = `<div class="bars" aria-label="Paid each month">${d.months.map((m, i) => `<span class="${i === d.months.length - 1 ? 'now' : ''}" title="${mon(m.month)}: ${usd(m.paid_cents)}, ${m.signups} sign-up${m.signups === 1 ? '' : 's'}"><i class="${m.paid_cents ? '' : 'zero'}" style="height:${Math.max(3, Math.round((m.paid_cents / peak) * 50))}px;--i:${i}"></i>${mon(m.month)[0]}</span>`).join('')}</div>`;
   const signupsMonth = d.months[d.months.length - 1].signups;
-  root.innerHTML = `${top(envChips() + signOut)}<main class="cn-wrap">
-    <div class="cn-head rise" style="--i:0"><div><h1>${hello()}</h1><p>${d.companies.length === 1 ? 'One company is' : `${d.companies.length} companies are`} on Staffwarden. ${signupsMonth ? `${signupsMonth} signed up this month.` : 'No sign-ups yet this month.'}</p></div><span class="sp"></span><span class="cn-fresh"><i></i>Updated <span id="ago">just now</span></span><button class="cn-btn" type="button" id="reload">Refresh</button></div>
-    <div class="kp">
-      <div class="rise" style="--i:1"><div class="kp-h"><span class="cn-ic g">${ic('money')}</span>Money coming in each month</div><div class="money"><div><b class="num" data-count="${d.mrr_cents}" data-fmt="usd">${usd(d.mrr_cents)}</b>
-        <div class="kp-s">${diff ? `<span class="${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : '−'}${usd(Math.abs(diff))}</span> paid vs the 30 days before` : `${usd(d.paid_30d_cents)} paid in the last 30 days`}</div></div>${bars}</div></div>
-      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('co')}</span>Paying companies</div><b class="num" data-count="${d.paying}">${d.paying}</b><span class="kp-s">${d.attention ? `<span class="down">${d.attention} need${d.attention === 1 ? 's' : ''} you</span>` : 'Nothing needs you'}</span></div>
-      <div class="rise" style="--i:3"><div class="kp-h"><span class="cn-ic a">${ic('clock')}</span>On a trial</div><b class="num" data-count="${d.trials}">${d.trials}</b><span class="kp-s">${d.trials_ending_week ? `${d.trials_ending_week} end${d.trials_ending_week === 1 ? 's' : ''} this week` : 'None end this week'}</span></div>
-      <div class="rise" style="--i:4"><div class="kp-h"><span class="cn-ic b">${ic('ppl')}</span>People paid for</div><b class="num" data-count="${d.people}">${d.people}</b><span class="kp-s">${most ? `Most on ${PLAN[most[0]]}` : 'None yet'}</span></div>
+  // what needs you, most urgent first; each card goes where you act on it
+  const needs = [];
+  for (const c of d.companies.filter((x) => x.status === 'past_due')) needs.push({ tone: 'bad', href: `#/c/${c.slug}`, k: 'Card declined', t: `${c.name} couldn’t be charged`, s: `${c.failed_at ? `Declined ${ago(c.failed_at)}. ` : ''}Their tracking pauses if it isn’t fixed.` });
+  for (const c of d.companies.filter((x) => x.due_for_deletion)) needs.push({ tone: 'bad', href: `#/c/${c.slug}`, k: 'Past its keep date', t: `${c.name} can be removed`, s: 'Closed long enough that its data can go.' });
+  if (waiting) needs.push({ tone: 'acc', href: '#/requests', k: 'Requests', t: `${waiting} ${waiting === 1 ? 'company is' : 'companies are'} waiting to get in`, s: 'Nothing is created until you approve.' });
+  for (const c of d.companies.filter((x) => x.status === 'trial' && !x.demo && x.trial_ends_at && left(x.trial_ends_at) <= 7).sort((a, b) => Date.parse(a.trial_ends_at) - Date.parse(b.trial_ends_at))) {
+    const n = left(c.trial_ends_at), when = n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
+    needs.push({ tone: 'warn', href: `#/c/${c.slug}`, k: `Trial ends ${when}`, t: c.seats ? `${c.name}’s trial is ending` : `${c.name} has nobody tracking yet`, s: c.seats ? `${c.seats} ${c.seats === 1 ? 'person' : 'people'} on it. ${c.after_trial_cents ? `${usd(c.after_trial_cents)} a month after.` : ''}` : `No one has signed in since ${day(c.created_at)}. Worth a nudge to ${c.owner_name ? c.owner_name.split(' ')[0] : 'the owner'}.` });
+  }
+  for (const c of d.companies.filter((x) => x.demo && x.status === 'trial' && x.demo_left != null && x.demo_left <= 2)) needs.push({ tone: 'warn', href: `#/c/${c.slug}`, k: 'Demo ending', t: `${c.name}’s demo ${c.demo_left === 0 ? 'ends today' : c.demo_left === 1 ? 'ends tomorrow' : 'ends in 2 days'}`, s: 'Extend it, or make it a real account.' });
+  if (!keyBackedUp) needs.push({ tone: 'warn', href: '#/encryption', k: 'Encryption', t: 'Back up the master key', s: 'Older screenshots are secured once both copies are confirmed.' });
+  for (const r of earlyDesk.slice(0, 1)) needs.push({ tone: 'acc', href: '#/releases', k: 'Release', t: `Desktop ${r.version} is with early access`, s: 'Promote it to everyone once it has held up.' });
+  const card = (n, i) => `<a class="nd-c ${i === 0 ? 'lead' : ''} ${n.tone}" href="${n.href}" style="--i:${i}"><span class="nd-k">${esc(n.k)}</span><b>${esc(n.t)}</b><span class="nd-s">${esc(n.s)}</span><svg class="nd-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>`;
+  const needsHtml = needs.length ? `<section class="nd" aria-labelledby="nd-h"><h2 id="nd-h" class="sr">Needs you</h2>${needs.slice(0, 6).map(card).join('')}</section>`
+    : '<section class="nd calm" aria-label="Needs you"><div class="nd-c lead ok"><span class="nd-k">All clear</span><b>Nothing needs you right now</b><span class="nd-s">No declined cards, no trials ending this week and nobody waiting.</span></div></section>';
+  const people = d.companies.reduce((a, c) => a + (c.seats || 0), 0);
+  root.innerHTML = `${top()}<main class="cn-wrap">
+    <div class="cn-head rise" style="--i:0"><div><h1>${hello()}</h1><p>${d.companies.length === 1 ? 'One company' : `${d.companies.length} companies`}, ${people} ${people === 1 ? 'person' : 'people'} tracked. ${needs.length ? `${needs.length === 1 ? 'One thing needs' : `${needs.length} things need`} you.` : 'Nothing needs you.'}</p></div><span class="sp"></span>
+      <span class="cn-fresh"><i></i>Updated <span id="ago">just now</span></span><button class="cn-btn" type="button" id="reload">Refresh</button><a class="cn-btn pri" href="#/demo/new">${ic('demo')}New demo company</a></div>
+    <div class="rise" style="--i:1">${needsHtml}</div>
+    <div class="kp rise" style="--i:2">
+      <div><div class="kp-h">Money coming in each month</div><div class="money"><div><b class="num" data-count="${d.mrr_cents}" data-fmt="usd">${usd(d.mrr_cents)}</b>
+        <div class="kp-s">${diff ? `<span class="${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : '−'}${usd(Math.abs(diff))}</span> vs the 30 days before` : `${usd(d.paid_30d_cents)} paid in the last 30 days`}</div></div>${bars}</div></div>
+      <div><div class="kp-h">Paying companies</div><b class="num" data-count="${d.paying}">${d.paying}</b><span class="kp-s">${d.attention ? `<span class="down">${d.attention} need${d.attention === 1 ? 's' : ''} you</span>` : 'Nothing overdue'}</span></div>
+      <div><div class="kp-h">On a trial</div><b class="num" data-count="${d.trials}">${d.trials}</b><span class="kp-s">${d.trials_ending_week ? `${d.trials_ending_week} end${d.trials_ending_week === 1 ? 's' : ''} this week` : 'None end this week'}</span></div>
+      <div><div class="kp-h">People paid for</div><b class="num" data-count="${d.people}">${d.people}</b><span class="kp-s">${most ? `Most on ${PLAN[most[0]]}` : `${people} tracked in all`}</span></div>
     </div>
-    <section class="panel rise" style="--i:5">
+    <section class="panel rise" style="--i:3">
       <div class="pn-h"><h2>Companies</h2><div class="seg" role="group" aria-label="Show"><span class="ind" aria-hidden="true"></span>${[['all', 'All'], ['paying', 'Paying'], ['trial', 'Trial'], ['demos', 'Demos'], ['attention', 'Needs attention']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${filter === k}" class="${k === 'attention' && groups[k].length ? 'hot' : ''}">${t}<i>${groups[k].length}</i></button>`).join('')}</div>
-        <span class="sp"></span><a class="cn-btn pri" href="#/demo/new">${ic('demo')}New demo company</a><label class="cn-search">${ic('search')}<span class="sr">Find a company</span><input id="find" type="search" placeholder="Find a company or owner" value="${esc(find)}" autocomplete="off"></label></div>
+        <span class="sp"></span><label class="cn-search">${ic('search')}<span class="sr">Find a company</span><input id="find" type="search" placeholder="Find a company or owner" value="${esc(find)}" autocomplete="off"></label></div>
       <div class="tw" id="list"></div>
-      <p class="cn-note">You see each company’s account and billing only. Their people’s hours, screenshots and pay can’t be opened from here.</p>
+      <p class="cn-note">You see each company’s account and billing. Their people’s hours, screenshots and pay never open from here.</p>
     </section></main>`;
   wireOut();
   const main = $('.cn-wrap');
@@ -185,14 +237,14 @@ async function overview() {
     const list = groups[filter].filter((c) => !q || `${c.name} ${c.slug} ${c.owner_email} ${c.owner_name}`.toLowerCase().includes(q))
       .sort((a, b) => { const x = SORTS[sort.key](a), y = SORTS[sort.key](b); return (x > y ? 1 : x < y ? -1 : 0) * sort.dir; });
     const th = (k, t, cls = '') => `<th class="${cls}"><button type="button" data-sort="${k}"${sort.key === k ? ` aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${t}${sort.key === k ? `<em>${sort.dir > 0 ? '▲' : '▼'}</em>` : ''}</button></th>`;
-    $('#list').innerHTML = list.length ? `<table class="t"><thead><tr>${th('name', 'Company')}<th>Plan</th>${th('status', 'Status')}${th('people', 'People', 'r')}${th('month', 'A month', 'r')}${th('created', 'Signed up')}${th('used', 'Last used')}<th></th></tr></thead><tbody>${list.map((c, i) => {
+    $('#list').innerHTML = list.length ? `<table class="t"><thead><tr>${th('name', 'Company')}${th('status', 'Where they are')}${th('people', 'People', 'r')}${th('month', 'A month', 'r')}<th>Updates</th>${th('created', 'Signed up')}${th('used', 'Last used')}<th><span class="sr">Open</span></th></tr></thead><tbody>${list.map((c, i) => {
       const trialPct = c.status === 'trial' && c.trial_ends_at ? Math.min(100, Math.max(4, 100 - (left(c.trial_ends_at) / (c.trial_days || 7)) * 100)) : null;
       return `<tr class="go" data-slug="${esc(c.slug)}" tabindex="0" style="--i:${Math.min(i, 14)}">
       <td><div class="co"><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><div><b>${mark(c.name)}</b><span>${mark(c.address)}${c.owner_name ? `, ${mark(c.owner_name)}` : ''}</span></div></div></td>
-      <td><span class="plan ${c.plan}">${c.demo ? 'Demo' : c.comped ? 'Free' : PLAN[c.plan] || ''}${c.interval === 'month' && !c.comped && !c.demo ? ', monthly' : ''}</span></td>
-      <td><span class="cn-st">${statusPill(c)}${trialPct != null ? `<span class="tbar" aria-hidden="true"><i style="width:${trialPct}%"></i></span>` : ''}</span></td>
+      <td><span class="cn-st">${statusPill(c)}<span class="plan">${c.demo ? 'Demo' : c.comped ? 'Free' : PLAN[c.plan] || ''}${c.interval === 'month' && !c.comped && !c.demo ? ', monthly' : ''}</span>${trialPct != null ? `<span class="tbar" aria-hidden="true"><i style="width:${trialPct}%"></i></span>` : ''}</span></td>
       <td class="r num">${c.seats || 0}</td>
       <td class="r num">${c.demo ? '<span class="faint">nothing</span>' : c.monthly_cents ? usd(c.monthly_cents) : c.after_trial_cents ? `<span class="faint">${usd(c.after_trial_cents)} after trial</span>` : '<span class="faint">nothing</span>'}</td>
+      <td>${c.channel === 'early' ? '<span class="chip warm">Early access</span>' : '<span class="faint">Stable</span>'}</td>
       <td>${day(c.created_at)}</td><td>${esc(ago(c.last_used_at))}</td><td class="ch">${ic('chev')}</td></tr>`; }).join('')}</tbody></table>`
       : `<div class="empty"><b>${q ? `Nothing matches “${esc(find)}”` : filter === 'attention' ? 'Nothing needs you' : filter === 'paying' ? 'No paying companies yet' : filter === 'trial' ? 'No trials right now' : filter === 'demos' ? 'No demo companies' : 'No companies yet'}</b>${q ? 'Check the spelling, or clear the search.' : filter === 'all' ? 'Companies appear here as soon as they sign up.' : filter === 'demos' ? 'Make one with New demo company, for someone you’re showing Staffwarden to.' : ''}</div>`;
     // a new filter: only the rows settle in again; the rest of the page stays still
@@ -217,7 +269,7 @@ const EVENT = {
   created: ['Signed up', 'star', ''], 'checkout.started': ['Opened checkout', 'card', ''], 'card.added': ['Added a card', 'card', 'g'], active: ['Active', 'ok', 'g'], paused: ['Paused', 'pause', 'r'],
   past_due: ['Card declined', 'warn', 'r'], closed: ['Closed', 'out', 'r'], closing: ['Asked to close', 'out', 'a'], reopened: ['Kept the account', 'ok', 'g'], 'plan.chosen': ['Chose a plan', 'star', ''],
   'plan.scheduled': ['Moving plan at renewal', 'clock', 'a'], price: ['Price changed', 'money', 'g'], 'plan.changed': ['Changed plan', 'star', ''], seats: ['People paid for', 'ppl', ''], extended: ['Given more days', 'gift', 'a'],
-  approved: ['Approved', 'ok', 'g'], 'demo.created': ['Demo made', 'demo', ''], 'demo.password': ['New sign-in password', 'key', ''], 'demo.emailed': ['Sign-in emailed', 'mail', ''], 'demo.refreshed': ['Samples refreshed', 'redo', ''], 'demo.made_real': ['Made a real account', 'ok', 'g'], 'demo.ended': ['Demo ended', 'pause', 'r'], flags: ['Billing changed', 'bank', ''], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
+  approved: ['Approved', 'ok', 'g'], 'demo.created': ['Demo made', 'demo', ''], 'demo.password': ['New sign-in password', 'key', ''], 'demo.emailed': ['Sign-in emailed', 'mail', ''], 'demo.refreshed': ['Samples refreshed', 'redo', ''], 'demo.made_real': ['Made a real account', 'ok', 'g'], 'demo.ended': ['Demo ended', 'pause', 'r'], flags: ['Billing changed', 'bank', ''], channel: ['Update channel changed', 'redo', ''], 'capability.changed': ['Company rules changed', 'key', ''], payment: ['Payment', 'money', 'g'], removed: ['Removed', 'trash', 'r'], renamed: ['Renamed', 'co', ''], 'owner.changed': ['New owner', 'ppl', ''],
 };
 function lifecycle(c) {
   // the account's life on one line: signed up, the trial or what's paid, and when data would go
@@ -264,8 +316,8 @@ async function company(slug, again = false) {
     ${lifecycle(c)}
     <div class="cn-cols">
       <div class="cn-col">
-        ${c.demo || c.comped ? '' : priceBox(c)}
         <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
+        ${c.demo || c.comped ? '' : priceBox(c)}
         <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7"><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
@@ -296,17 +348,17 @@ async function company(slug, again = false) {
   root.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', async () => {
     const a = b.dataset.a;
     if (a === 'extend') return act(b, 'extend', { days: 7 }, `${c.name} has 7 more days`);
-    if (a === 'pw' && await confirmDlg({ title: `A new sign-in password for ${esc(first)}?`, text: `The old one stops working and anyone signed in as ${esc(first)} is signed out. ${esc(first)} chooses their own password again at the next sign-in.`, action: 'Make a new password' })) {
+    if (a === 'pw' && await confirmDlg({ title: `A new sign-in password for ${esc(first)}?`, text: `The old one stops working and anyone signed in as ${esc(first)} is signed out. ${esc(first)} chooses their own password again at the next sign-in.`, action: 'Make a new password', safe: true })) {
       b.disabled = true;
       try { demoReady = await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/demo-password`); demoReady.fresh = false; location.hash = '#/demo/ready'; }
       catch (e) { b.disabled = false; toast(e.message, true); }
       return;
     }
     if (a === 'samples') {
-      if (c.demo_samples && !await confirmDlg({ title: 'Refresh the sample data?', text: 'The sample people and their two weeks are made again, up to today. Anything else in the company stays as it is.', action: 'Refresh it' })) return;
+      if (c.demo_samples && !await confirmDlg({ title: 'Refresh the sample data?', text: 'The sample people and their two weeks are made again, up to today. Anything else in the company stays as it is.', action: 'Refresh it', safe: true })) return;
       return act(b, 'demo-refresh', {}, c.demo_samples ? 'The sample data is up to date again' : 'Sample data added');
     }
-    if (a === 'real' && await confirmDlg({ title: `Make ${esc(c.name)} a real account?`, text: `The sample people and their hours are taken out. What ${esc(first)} added stays. The demo banner goes, and a normal ${c.trial_days || 7}-day trial starts today.`, action: 'Make it real' })) return act(b, 'make-real', {}, `${c.name} is a real account now`);
+    if (a === 'real' && await confirmDlg({ title: `Make ${esc(c.name)} a real account?`, text: `The sample people and their hours are taken out. What ${esc(first)} added stays. The demo banner goes, and a normal ${c.trial_days || 7}-day trial starts today.`, action: 'Make it real', safe: true })) return act(b, 'make-real', {}, `${c.name} is a real account now`);
     if (a === 'comp') return act(b, 'flags', { comped: !c.comped }, c.comped ? `${c.name} pays again from its next bill` : `${c.name} is free now`);
     if (a === 'man') return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
     if (a === 'remove' && await confirmDlg({ title: `Remove ${c.name}?`, text: `${c.never_paid ? `${esc(c.name)} never paid, so it can go now. ` : ''}Its address stops working and everyone there is signed out. The folder moves out of the service, to <b>removed/</b> on the server; it isn’t erased, so it can still be restored by hand.`, word: c.slug, action: 'Remove the company' })) {
@@ -373,9 +425,9 @@ async function requests() {
   root.innerHTML = `${top(envChips() + signOut)}<main class="cn-wrap">
     <div class="cn-head"><div><h1>Requests</h1><p>Companies waiting to get in. Nothing is created until you approve.</p></div><span class="sp"></span>
       <div class="seg" role="group" aria-label="Show"><span class="ind" aria-hidden="true"></span>${[['waiting', 'Waiting'], ['approved', 'Approved'], ['closed', 'Declined']].map(([k, t]) => `<button type="button" data-rq="${k}" aria-pressed="${rqShow === k}">${t}${groups[k].length ? `<i>${groups[k].length}</i>` : ''}</button>`).join('')}</div></div>
-    <div class="rq">
+    <div class="rq">${list.length ? `
       <section class="panel rq-list" aria-label="Requests">${list.length ? `<ul>${list.map((x) => `<li><button type="button" data-id="${x.id}" aria-pressed="${x.id === rqPicked}"><span class="lg" style="background:${colorOf(x.company)}">${esc((x.company.trim()[0] || '?').toUpperCase())}</span><span class="t"><b>${esc(x.company)}</b><span>${esc(x.name)}${x.size_text ? `, ${esc(x.size_text)}` : ''}</span></span><span class="w"><span>${esc(ago(x.verified_at || x.created_at))}</span>${pill(x)}</span></button></li>`).join('')}</ul>` : '<div class="empty"><b>None</b></div>'}</section>
-      <section class="panel rq-d" aria-label="Request details" aria-live="polite">${detail}</section>
+      <section class="panel rq-d" aria-label="Request details" aria-live="polite">${detail}</section>` : `<section class="panel rq-empty" aria-live="polite">${detail}</section>`}
     </div></main>`;
   wireOut();
   const slide = () => { const on = root.querySelector('.seg [aria-pressed="true"]'), ind = root.querySelector('.seg .ind'); if (on && ind) { ind.style.left = `${on.offsetLeft}px`; ind.style.width = `${on.offsetWidth}px`; } };
@@ -399,7 +451,7 @@ async function requests() {
   }
   const undo = $('#undo');
   if (undo) undo.addEventListener('click', async () => {
-    const ok = await confirmDlg(r.status === 'approved' ? { title: 'Stop the setup link?', text: `The link in ${esc(r.name.split(' ')[0])}’s email stops working and ${esc(r.company)} goes back to waiting.`, action: 'Stop the link' } : { title: 'Move back to waiting?', text: `You can then approve ${esc(r.company)}. They were already told no, so email them yourself.`, action: 'Move back' });
+    const ok = await confirmDlg(r.status === 'approved' ? { title: 'Stop the setup link?', text: `The link in ${esc(r.name.split(' ')[0])}’s email stops working and ${esc(r.company)} goes back to waiting.`, action: 'Stop the link' } : { title: 'Move back to waiting?', text: `You can then approve ${esc(r.company)}. They were already told no, so email them yourself.`, action: 'Move back', safe: true });
     if (ok) act(undo, `/api/console/requests/${r.id}/reopen`, {}, () => 'Moved back to waiting');
   });
   const resend = $('#resend');
@@ -518,7 +570,7 @@ function demoDone() {
   history.replaceState(null, '', '#/demo/ready');
 }
 
-const opsApi = { call, top, get root() { return root; }, esc, toast, wireOut, get signOut() { return signOut; }, enter, skeleton };
+const opsApi = { call, top, get root() { return root; }, esc, toast, wireOut, get signOut() { return signOut; }, enter, skeleton, confirmDlg, rail, refreshRail, ago };
 function route() {
   if (!token) return signIn();
   const m = /^#\/c\/([a-z0-9-]+)/.exec(location.hash);

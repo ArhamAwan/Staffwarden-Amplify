@@ -65,7 +65,7 @@ function mountCapabilities({ on, consoleUser, store, iso, need, row, setRow, eve
     for (const k of KEYS) {
       if (body[k] === undefined) continue;
       const v = !!body[k];
-      if (v !== cur[k]) changed.push(`${v ? 'on' : 'off'} ${k}`);
+      if (v !== cur[k]) changed.push(`${FLAGS[k].label}: ${v ? 'on' : 'off'}`);
       next[k] = v;
     }
     // store only what differs from the default, so the bag stays empty for a normal company

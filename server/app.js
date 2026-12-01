@@ -723,7 +723,8 @@ function createApp(opts = {}) {
     if (u && u.update_channel === 'early') return { require: cfg.requireLatestApp !== false, offer: newest, cap: null };
     if (!st || !st.staged) return { require: cfg.requireLatestApp !== false, offer: newest, cap: null };
     // nobody signed in (the website's download buttons, a sign-in page): only the build released to everyone
-    if (!u) return { require: false, offer: st.stable || null, cap: st.stable || '0.0.0' };
+    // (at an early-access company's own address, what that company has)
+    if (!u) { const c = st.channel === 'early' ? st.cleared : st.stable; return { require: false, offer: c || null, cap: c || '0.0.0' }; }
     // cleared for the newest build -> require it; not cleared -> don't force, offer only what they're cleared for
     const cleared = st.cleared;
     const onNewest = cleared && newest && cmpVersion(cleared, newest) >= 0;
