@@ -350,8 +350,8 @@ async function company(slug, again = false) {
         <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
         ${limitBox(c)}
         ${c.demo || c.comped ? '' : priceBox(c)}
-        <section class="panel rise" style="--i:6"><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
-        <section class="panel rise" style="--i:7"><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
+        <section class="panel rise" style="--i:6" data-flow><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
+        <section class="panel rise" style="--i:7" data-flow><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
       <div class="cn-col">
         <section class="panel rise" style="--i:6"><h2>What happened</h2><ol class="tl">${c.events.map((e, i) => { const [label, icon, tone] = EVENT[e.kind] || [e.kind, 'star', '']; return `<li style="--i:${Math.min(i, 12)}"><span class="cn-ev ${tone}">${ic(icon)}</span><div><b>${esc(label)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div><time>${day(e.at)}</time></li>`; }).join('')}</ol></section>
@@ -415,6 +415,36 @@ async function company(slug, again = false) {
     }
   }));
   ops.mountCapabilities(opsApi, slug, c);
+  balanceCols(root);
+}
+
+// The company page has two columns of boxes of very different heights. Boxes marked data-flow (people
+// limit, price, payments, emails) go to whichever column leaves the least empty space, and move again when the window or a box
+// changes size. One column on a narrow screen: they stay in their reading order.
+let colsObs = null, colsTimer = 0;
+function balanceCols(root) {
+  const cols = root.querySelectorAll('.cn-cols > .cn-col');
+  if (cols.length !== 2) return;
+  const [a, b] = cols;
+  const run = () => {
+    if (!a.isConnected) { if (colsObs) colsObs.disconnect(); colsObs = null; return; }
+    const flow = [...root.querySelectorAll('[data-flow]')];
+    flow.forEach((p) => a.append(p));                       // home first, in order
+    if (Math.abs(a.offsetTop - b.offsetTop) > 4) return;     // stacked: nothing to balance
+    const gap = parseFloat(getComputedStyle(a).rowGap) || 20;
+    let first = null;
+    for (const p of flow.reverse()) {                        // the last box first, so the order is kept
+      const ha = a.offsetHeight, hb = b.offsetHeight, hp = p.offsetHeight + gap;
+      if (Math.abs((ha - hp) - (hb + hp)) >= Math.abs(ha - hb)) break;
+      b.insertBefore(p, first); first = p;
+    }
+  };
+  run();
+  if (colsObs) colsObs.disconnect();
+  colsObs = new ResizeObserver(() => { clearTimeout(colsTimer); colsTimer = setTimeout(run, 120); });
+  // the boxes that change size by themselves (company rules load after the page), and the page width
+  root.querySelectorAll('.cn-col > .panel:not([data-flow])').forEach((p) => colsObs.observe(p));
+  colsObs.observe(root.querySelector('.cn-cols'));
 }
 
 // the most people a company can have: what it bought. Empty means no limit.
@@ -424,13 +454,13 @@ function limitBox(c) {
   const tone = over ? ' over' : full ? ' full' : '';
   // one seat per place, filled for each person; a bar once there are too many seats to read
   const seats = !on ? '' : lim <= 60
-    ? `<div class="lim-seats${tone}" role="img" aria-label="${Math.min(used, lim)} of ${lim} places used">${Array.from({ length: Math.max(lim, used) }, (_, i) => `<i class="${i >= lim ? 'x' : i < used ? 'u' : ''}"></i>`).join('')}</div>`
+    ? `<div class="lim-seats${tone}" style="--n:${Math.min(Math.max(lim, used), 20)}" role="img" aria-label="${Math.min(used, lim)} of ${lim} places used">${Array.from({ length: Math.max(lim, used) }, (_, i) => `<i class="${i >= lim ? 'x' : i < used ? 'u' : ''}"></i>`).join('')}</div>`
     : `<div class="lim-m${tone}" role="meter" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${Math.min(used, lim)}" aria-label="Places used"><i style="width:${Math.min(100, Math.round((used / lim) * 100))}%"></i></div>`;
   const line = !on ? `No limit. ${used} ${used === 1 ? 'person' : 'people'} now; they can add as many as they like.`
     : over ? `${used - lim} over. Nobody was switched off; no one new can be added until there are fewer than ${lim}.`
     : full ? 'Every place is used. Adding someone is refused until one is archived or the limit goes up.'
     : `${lim - used} ${lim - used === 1 ? 'place' : 'places'} left.`;
-  return `<section class="panel rise lim${on ? '' : ' off'}" style="--i:6" id="lim-panel">
+  return `<section class="panel rise lim${on ? '' : ' off'}" style="--i:6" id="lim-panel" data-flow>
     <div class="lim-top"><div><h2>People limit</h2><p class="cn-note">How many people ${esc(c.name)} bought. The owner doesn’t count; everyone else switched on does, invited or not.</p></div>
       <div class="lim-big${tone}">${on ? `<b>${used}</b><span>of ${lim}</span>` : `<b>${used}</b><span>${used === 1 ? 'person' : 'people'}</span>`}</div></div>
     ${seats}
@@ -447,7 +477,7 @@ function limitBox(c) {
 function priceBox(c) {
   const custom = c.custom_cents != null;
   const next = c.pending_plan ? `<p class="cn-note">Moves to Staffwarden at ${usd(c.list_cents)} a person at its renewal${c.closing_at ? '' : ''}.</p>` : '';
-  return `<section class="panel rise" style="--i:6"><h2>Price</h2>
+  return `<section class="panel rise" style="--i:6" data-flow><h2>Price</h2>
     <form id="pr-f" class="rq-act" style="border-top:0;padding-top:12px">
       <div class="seg" role="group" aria-label="Price" style="align-self:flex-start"><button type="button" data-pm="list" aria-pressed="${!custom}">${c.legacy ? `List price, ${usd(c.list_cents)}` : `Standard, ${usd(c.list_cents)}`}</button><button type="button" data-pm="custom" aria-pressed="${custom}">Custom price</button></div>
       <div class="pr-cust rq-2"${custom ? '' : ' hidden'}><label>A person a month, in dollars<input name="price" inputmode="decimal" autocomplete="off" value="${custom ? (c.custom_cents / 100).toFixed(2) : ''}" placeholder="3.25"></label>

@@ -425,33 +425,42 @@ table.t th button { min-height: 32px; }
 .lim-big span { color: var(--muted); font-size: 15px; }
 .lim-big.full b { color: var(--warn); }
 .lim-big.over b { color: var(--bad); }
-.lim-seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(22px, 1fr)); gap: 6px; margin-top: 18px; }
-.lim-seats i { height: 22px; border-radius: 7px; background: var(--sunk); border: 1px solid var(--line2); transition: background-color .3s, border-color .3s; }
+.lim-seats { display: grid; grid-template-columns: repeat(var(--n, 12), minmax(0, 1fr)); gap: 6px; margin-top: 2px; }
+.lim-seats i { height: 24px; min-width: 0; border-radius: 7px; background: var(--sunk); border: 1px solid var(--line2); transition: background-color .3s, border-color .3s; }
 .lim-seats i.u { background: var(--acc); border-color: transparent; }
 .lim-seats.full i.u { background: var(--warn-dot); }
 .lim-seats i.x { background: var(--bad); border-color: transparent; opacity: .85; }
-.lim-m { height: 10px; margin-top: 18px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+.lim-m { height: 10px; margin-top: 2px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
 .lim-m i { display: block; height: 100%; border-radius: inherit; background: var(--acc); transition: width .5s var(--spring); }
 .lim-m.full i { background: var(--warn-dot); }
 .lim-m.over i { background: var(--bad); }
-.lim-l { margin: 10px 0 0; font-size: 14px; color: var(--ink2); }
+.lim-l { margin: -2px 0 0; font-size: 14px; color: var(--ink2); }
 .lim-l.full { color: var(--warn); }
 .lim-l.over { color: var(--bad); }
-.lim.off .lim-l { margin-top: 14px; }
-.lim-f { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 0; padding: 12px 12px 12px 16px; border-radius: 14px; background: var(--pane2); border: 1px solid var(--line2); }
+.lim.off .lim-l { margin-top: 0; }
+.lim-f { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 2px 0 0; padding: 12px 12px 12px 16px; border-radius: 14px; background: var(--pane2); border: 1px solid var(--line2); }
 .lim-on { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14.5px; }
-.lim-step { display: inline-flex; align-items: center; gap: 0; }
+.lim-step { display: flex; align-items: center; gap: 0; flex: 1 1 140px; min-width: 140px; max-width: 320px; }
 .lim-step[hidden] { display: none; }
-.lim-step button { width: 38px; height: 40px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.lim-step button { flex: none; width: 40px; height: 40px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
 .lim-step button:first-child { border-radius: 11px 0 0 11px; }
 .lim-step button:nth-of-type(2) { border-radius: 0 11px 11px 0; }
 .lim-step button:hover { background: var(--sunk); }
-.lim-step input { width: 64px; height: 40px; border: 1px solid var(--line); border-left: 0; border-right: 0; border-radius: 0; background: var(--pane); color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.lim-step input { flex: 1; min-width: 56px; width: 64px; height: 40px; border: 1px solid var(--line); border-left: 0; border-right: 0; border-radius: 0; background: var(--pane); color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
 .lim-step input::-webkit-outer-spin-button, .lim-step input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .lim-step input:focus-visible, .lim-step button:focus-visible { outline: 2px solid var(--acc); outline-offset: -1px; position: relative; }
 .lim-step span { margin-left: 10px; color: var(--muted); font-size: 14px; }
 .lim-f .cn-btn { margin-left: auto; }
 .lim-f .cn-btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
-.lim-foot { margin: 12px 0 0; }
-@media (max-width: 560px) { .lim-top { flex-direction: column; gap: 10px; } .lim-f .cn-btn { margin-left: 0; width: 100%; justify-content: center; } }
+.lim-foot { margin: 0; }
+/* the box sizes itself to its column, not the window: when it sits in a narrow column the counter and
+   Save each take a full row instead of leaving a gap */
+.lim { container-type: inline-size; }
+@container (max-width: 440px) {
+  .lim-on { flex: 1 1 auto; }
+  .lim-step { flex: 1 1 100%; max-width: none; order: 3; }
+  .lim-f .cn-btn { order: 4; flex: 1 1 100%; margin-left: 0; justify-content: center; }
+  .lim.off .lim-f .cn-btn { flex: 0 0 auto; margin-left: auto; }
+}
+@container (max-width: 380px) { .lim-top { flex-direction: column; gap: 10px; } .lim.off .lim-f .cn-btn { flex: 1 1 100%; } }
 @media (prefers-reduced-motion: reduce) { .lim-m i, .lim-seats i { transition: none; } }
