@@ -310,7 +310,8 @@ function build() {
       if (e.type === 'away-stopped') notify('Timer stopped', `Your computer went to sleep at ${ampmAt(e.atMs)}${e.why === 'long' ? ' and stayed asleep for hours' : e.why === 'off-shift' ? ', outside your shift' : ''}, so the timer was stopped then. Start it again when you're working.`, false);
       if (e.type === 'away-resumed') notify('Timer continued', `Your computer was asleep for ${mins(e.gapSecs)} min. That time counts as work and shows as idle. Your timer is running again.`, false);
       if (e.type === 'reconnected') notify('Timer reconnected', e.note, false);
-      if (e.type === 'stopped') autoStarted = false;   // lets auto_start try again next shift
+      // auto_start tries again only after the shift-end stop (the next shift). A stop the person chose stays stopped until the app is next opened or signed in.
+      if (e.type === 'stopped' && e.reason === 'shift_end') autoStarted = false;
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
       push();
     },
@@ -429,10 +430,16 @@ function shiftState(nowMs = Date.now()) {
   }
   return { over, endText: ampm(end), dayKey: local.toISOString().slice(0, 10) };
 }
-let lastShiftNudge = 0;
+let lastShiftNudge = 0, shiftStopping = false;
 function shiftNudge() {
   if (!tracker || !tracker.status().active) return;
   const sh = shiftState();
+  // a company where staff can't stop the timer: it ends by itself when the shift ends (this is what the app tells them)
+  if (sh.over && caps.no_stop && !shiftStopping) {
+    shiftStopping = true;
+    tracker.stop({ reason: 'shift_end' }).then(push).catch((e) => logError('shift-end stop', e)).finally(() => { shiftStopping = false; });
+    return;
+  }
   if (!sh.over || Date.now() - lastShiftNudge < 30 * 60000) return;
   lastShiftNudge = Date.now();
   if (!Notification.isSupported()) return;
