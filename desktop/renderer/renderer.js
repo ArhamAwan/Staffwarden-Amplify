@@ -830,8 +830,11 @@ function update(st) {
   $('shiftline').textContent = sh ? `Shift ${sh.startText} – ${sh.endText}` : (me && me.title) || '';
   if (st.paused && st.pause) {
     $('digits').textContent = mmss(st.pause.secs);
-    $('heroSub').textContent = `Not counted, no screenshots · ${hms(st.todayWorkedSecs)} worked today`;
+    const bg = st.breakGrace;
+    $('heroSub').textContent = bg ? `Break ended at ${bg.endText} · back to work by itself at ${bg.backText}` : `Not counted, no screenshots · ${hms(st.todayWorkedSecs)} worked today`;
+    $('heroSub').classList.toggle('late', !!bg);
   } else {
+    $('heroSub').classList.remove('late');
     $('digits').textContent = hms(st.todayWorkedSecs);
     $('heroSub').textContent = st.active ? `worked today · this session ${hms(st.sessionSecs)}` : st.screenPermission !== 'granted' ? 'worked today · the timer can’t start yet' : sh ? `worked today · ${left()}` : 'worked today';
   }

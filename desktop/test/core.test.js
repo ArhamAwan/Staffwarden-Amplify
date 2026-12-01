@@ -469,3 +469,24 @@ test('Tracker: a custom schedule, from 5 in 5 minutes to 1 an hour, spread so no
   assert.equal(r.shotsTaken, 2 + 10, 'two in the first 10 minutes, then 5 in each 5 minutes');
   assert.equal(r.tracker.status().shotsWindowMin, 5);
 });
+
+test('Tracker: back to work from an earlier moment (the break grace ran out while the computer slept)', async () => {
+  const r = rig();
+  await r.tracker.start(null);
+  await r.run(60);
+  await r.tracker.pause({ reason: 'lunch' });
+  const pausedAt = r.clock;
+  r.clock += 30 * 60000;                                           // asleep, half an hour later
+  const backAt = pausedAt + 20 * 60000;                            // the grace ran out 10 minutes ago
+  assert.equal(await r.tracker.resume({ atMs: backAt }), true);
+  assert.equal(r.tracker.status().running, true);
+  const ev = r.queue.items ? r.queue.items.filter((x) => x.type === 'resume') : [];
+  if (ev.length) assert.equal(ev[ev.length - 1].at, new Date(backAt).toISOString(), 'the resume is dated at the end of the grace');
+  const s = r.tracker.summary();
+  assert.equal(Math.round(s.break_secs / 60), 20, 'the break is 20 minutes, not 30');
+  // never before the break began
+  await r.tracker.pause({ reason: 'break' });
+  const p2 = r.clock; r.clock += 60000;
+  await r.tracker.resume({ atMs: p2 - 5 * 60000 });
+  assert.equal(Math.round(r.tracker.summary().break_secs / 60), 20, 'a moment before the break is clamped to its start');
+});

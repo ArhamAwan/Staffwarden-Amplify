@@ -330,15 +330,17 @@ class Tracker {
     return true;
   }
 
-  async resume() {
+  // atMs: back to work from an earlier moment (the break grace ran out while the computer slept)
+  async resume({ atMs } = {}) {
     if (this.mode !== 'paused') return false;
-    const t = this.now();
+    const now = this.now();
+    const t = atMs != null ? Math.min(now, Math.max(atMs, this.cur ? this.cur.s : now)) : now;
     this.closeCur(t);
     this.openCur('w', t);
     this.mode = 'running';
     this.meter.hold();
-    this.plan(t);
-    this.lastTickAt = t;
+    this.plan(now);
+    this.lastTickAt = now;
     this.queue.add({ type: 'resume', at: iso(t) });
     this.persist(true);
     this.onEvent({ type: 'resumed' });

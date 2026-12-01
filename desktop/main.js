@@ -385,7 +385,7 @@ async function installUpdate() {
 function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return [h, m, x].map((n) => String(n).padStart(2, '0')).join(':'); }
 function status() {
   const sh = shiftState();
-  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, shiftStart: user && user.shift_start ? ampm(hhmm(user.shift_start)) : null, caps: capsKnown ? caps : null };
+  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, shiftStart: user && user.shift_start ? ampm(hhmm(user.shift_start)) : null, caps: capsKnown ? caps : null, breakGrace: graceInfo() };
 }
 
 // ---------- the end of the shift ----------
@@ -562,11 +562,75 @@ function breakNudge() {
     breakNudged = key + 's';
     const n = popup({ title: 'Break time', body: `Your break is ${ampm(bs)} to ${ampm(be)}. Pause your timer if you're taking it.`, silent: false });
     n.on('click', showWin); n.show();
-  } else if (st.paused && since(be) >= 5 && since(be) < 8 && breakNudged !== key + 'e') {
+  } else if (st.paused && !user.break_grace && since(be) >= 5 && since(be) < 8 && breakNudged !== key + 'e') {
     breakNudged = key + 'e';
     const n = popup({ title: 'Break time is over', body: `Your break ended at ${ampm(be)}. Press Resume when you're back at work.`, silent: false });
     n.on('click', showWin); n.show();
   }
+}
+
+// ---------- break grace (early access) ----------
+// A break taken at the scheduled break time (or up to 10 minutes before it) gets 15 minutes after the break
+// ends. In those minutes the app reminds the person that they are still on break; when they run out it puts
+// the timer back on work by itself and says so. The server does the same as a backstop if the app was asleep.
+// These reminders show even where the company turned notifications off, since the timer changes because of them.
+const MANUAL_PAUSES = new Set(['break', 'lunch', 'dinner', 'prayer', 'personal', 'other']);
+let grace = null;          // { since, endMs, deadlineMs, endText, sent: Set } for the open break, or { since, none }
+let graceResuming = false;
+function graceWindow(sinceMs) {
+  const g = user && user.break_grace;
+  if (!g || !user.break_start || !user.break_end) return null;
+  const tz = user.tz_offset_min ?? -new Date().getTimezoneOffset();
+  const local = new Date(sinceMs + tz * 60000);
+  const m = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const bs = hhmm(user.break_start), be = hhmm(user.break_end);
+  const len = (be - bs + 1440) % 1440;
+  if (!len) return null;
+  const into = (m - bs + 1440) % 1440, early = (bs - m + 1440) % 1440;
+  if (!(into < len || early <= (g.early_min ?? 10))) return null;
+  const toEnd = into < len ? len - into : early + len;
+  const endMs = sinceMs - (local.getUTCSeconds() * 1000 + local.getUTCMilliseconds()) + toEnd * 60000;
+  return { endMs, deadlineMs: endMs + (g.minutes || 15) * 60000, endText: ampm(be), minutes: g.minutes || 15 };
+}
+function graceAlert(title, body) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, silent: false });
+  n.on('click', showWin); n.show();
+}
+function graceInfo() {
+  if (!grace || grace.none || Date.now() < grace.endMs) return null;
+  return { endText: grace.endText, deadlineMs: grace.deadlineMs, backText: ampmAt(grace.deadlineMs) };
+}
+function breakGraceTick() {
+  if (!tracker || !user || !user.break_grace) { grace = null; return; }
+  const st = tracker.status();
+  if (!st.paused || !st.pause || st.pause.auto || !MANUAL_PAUSES.has(st.pause.reason)) { grace = null; return; }
+  if (!grace || grace.since !== st.pause.sinceMs) {
+    const w = graceWindow(st.pause.sinceMs);
+    grace = w ? { since: st.pause.sinceMs, ...w, sent: new Set() } : { since: st.pause.sinceMs, none: true };
+  }
+  if (grace.none) return;
+  const now = Date.now();
+  if (now < grace.endMs) return;
+  if (now >= grace.deadlineMs) {
+    if (graceResuming) return;
+    graceResuming = true;
+    const g = grace;
+    tracker.resume({ atMs: g.deadlineMs }).then((ok) => {
+      if (ok) graceAlert('Back to work', `Your break ended at ${g.endText}. ${g.minutes} minutes later your timer went back to work by itself.`);
+      push();
+    }).catch((e) => logError('break grace resume', e)).finally(() => { graceResuming = false; grace = null; });
+    return;
+  }
+  // reminders: when the break ends, then 5 and 10 minutes later, and a minute before (only the latest one due)
+  const after = Math.floor((now - grace.endMs) / 60000);
+  const mark = [grace.minutes - 1, 10, 5, 0].find((x) => x <= after && x >= 0 && x < grace.minutes);
+  if (mark == null || grace.sent.has(mark)) return;
+  grace.sent.add(mark);
+  const left = Math.max(1, Math.ceil((grace.deadlineMs - now) / 60000));
+  if (mark === 0) graceAlert('Your break is over', `Your break ended at ${grace.endText}. Press Back to work when you're at your desk. At ${ampmAt(grace.deadlineMs)} your timer goes back to work by itself.`);
+  else graceAlert('You’re still on break', `Your break ended at ${grace.endText}. Your timer goes back to work by itself in ${left} minute${left === 1 ? '' : 's'}.`);
+  push();
 }
 
 let shuttingDown = false;
@@ -1014,6 +1078,7 @@ app.whenReady().then(() => {
   win.on('session-end', () => { onShutdown(); });   // Windows
   setInterval(shiftNudge, 60000);
   setInterval(breakNudge, 60000);
+  setInterval(breakGraceTick, 15000);
   setTimeout(() => { taskNudge().catch(() => {}); pollNotifications().catch(() => {}); }, 8000);
   setInterval(() => pollNotifications().catch(() => {}), 20000);
   live.baseUrl = config.serverUrl.replace(/\/+$/, ''); live.start();

@@ -17,7 +17,7 @@ const KINDS = {
   location_outside: 'account', location_alert: 'team',
   no_signal: 'team', policy: 'account', app_update: 'account', app_remind: 'account',
   note_added: 'explain', time_request: 'explain', ts_sent: 'explain', ts_waiting: 'explain', ts_remind: 'account', ts_decision: 'account',
-  changed: 'account', time_request_decision: 'account',   // about the person themself: always delivered
+  changed: 'account', time_request_decision: 'account', break_over: 'account',   // about the person themself: always delivered
   payslip: 'account', expense_decision: 'account', advance_decision: 'account', pay_answer: 'account',
   pay_question: 'pay', expense_request: 'pay', advance_request: 'pay', payroll_review: 'pay', hr_step: 'pay',
   client_message: 'clients', client_request: 'clients', client_approval: 'clients', client_visibility: 'account',

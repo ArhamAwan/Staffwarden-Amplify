@@ -121,7 +121,18 @@ function mountReleases({ on, consoleUser, store, iso, now, need, row, slugs, eve
     if (first && previous && cmp(previous, version) < 0) add(previous, 'everyone');
     add(version, 'nobody');
   }
+  // Features that ship in the code but start on early access only: their row is made the first time the
+  // service starts with them, for nobody but early-access companies; promote one from the Releases page.
+  for (const f of FEATURES) {
+    if (byKey(f.key)) continue;
+    store.prepare('INSERT INTO releases (key, title, note, kind, version, audience, companies, paused, created_at, released_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(f.key, f.title, f.note, 'web', null, 'nobody', '[]', 0, iso(), null);
+    rlog(f.key, 'system', 'added: early access only');
+  }
   return { list, has, releasedFeatures, desktopReleaseFor, desktopState, startingChannel, cmp, stableDesktop, recordBuild };
 }
+const FEATURES = [
+  { key: 'break-grace', title: 'Break grace period', note: 'A break taken at the scheduled break time gets 15 minutes after it ends. The app reminds the person during those minutes, then puts the timer back on work by itself. Needs desktop app 0.9.56.' },
+];
 
-module.exports = { mountReleases, DAY };
+module.exports = { FEATURES, mountReleases, DAY };

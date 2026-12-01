@@ -77,6 +77,7 @@ html.mac .top { padding-left: 84px; }
 .hero .shift { color: var(--ink2); }
 .big { font-size: 52px; line-height: 1; font-weight: 600; letter-spacing: -.02em; }
 .sub { font-size: 13px; color: var(--ink2); margin-top: 8px; }
+#heroSub.late { color: var(--amt); font-weight: 600; }
 
 /* the shift bar, the same one as the web app's Activity page */
 .sbar { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
