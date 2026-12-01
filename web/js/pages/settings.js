@@ -8,7 +8,7 @@ import { zoneOptions } from '../parts.js';
 import { companyBlock, companyAfter, loadCompany } from './company.js';
 import { billingBlock, accountBlock, loadBilling, account } from './billing.js';
 import { formatsBlock } from './formats.js';
-import { shotsPickers, shotsShort } from '../shots.js';
+import { shotsPickers, shotsShort, shotRuler } from '../shots.js';
 import { tsBlock } from './tsapproval.js';
 import { calBlock } from './calendar.js';
 
@@ -79,13 +79,6 @@ function shiftStrip(f) {
     <p class="ss-sum"><b>${dur(Math.max(0, work) * 60)}</b> of work${bs != null && be != null ? html`, with a <b>${dur(breakLen(f.break_start, f.break_end) * 60)}</b> break from ${short(f.break_start)} to ${short(f.break_end)}` : ', no fixed break'}${grace ? html`. Starting up to <b>${grace} min</b> late still counts as on time` : ''}.${(se < ss) ? html` The shift crosses midnight, so work until ${short(f.shift_end)} counts for the day it began.` : ''}</p>`;
 }
 // where screenshots can fall inside their stretch of minutes (each in the middle of its own part)
-function shotRuler(n, w = 10) {
-  if (!n) return html`<div class="shr off"><span>No screenshots. Time, activity and attendance are still tracked.</span></div>`;
-  const part = 1 / n;
-  return html`<div class="shr" aria-hidden="true"><div class="shr-bar">${Array.from({ length: n }, (_, i) => html`<i style="left:${(i * part + part * 0.2) * 100}%;width:${part * 0.6 * 100}%"></i>`)}</div>
-    <div class="shr-axis"><span>0 min</span><span>${w / 2}</span><span>${w}</span></div></div>
-    <p class="hint">${n === 1 ? 'One screenshot' : `${n} screenshots`} in every ${w} minutes, each at a random moment in its shaded part, so they can’t be predicted but are never seconds apart.</p>`;
-}
 
 // the sections, in the groups of the menu on the left; key -> [title, icon]
 const GROUPS = [

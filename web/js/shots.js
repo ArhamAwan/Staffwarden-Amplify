@@ -28,3 +28,12 @@ export function shotsPickers({ nName, wName, n, w, idPrefix = 'sp', withDefault 
       ${withDefault ? opt('', withDefault, w) : ''}${SHOT_WINDOWS.map((k) => opt(k, k === 60 ? '60 minutes (an hour)' : `${k} minutes`, w))}</select></label>
   </div>`;
 }
+
+// the stretch of minutes with a shaded part for each screenshot: one is taken somewhere in each part
+export function shotRuler(n, w = 10) {
+  if (!n) return html`<div class="shr off"><span>No screenshots. Time, activity and attendance are still tracked.</span></div>`;
+  const part = 1 / n;
+  return html`<div class="shr" aria-hidden="true"><div class="shr-bar">${Array.from({ length: n }, (_, i) => html`<i style="left:${(i * part + part * 0.2) * 100}%;width:${part * 0.6 * 100}%"></i>`)}</div>
+    <div class="shr-axis"><span>0 min</span><span>${w / 2}</span><span>${w}</span></div></div>
+    <p class="hint">${n === 1 ? 'One screenshot' : `${n} screenshots`} in every ${w} minutes, each at a random moment in its shaded part, so they can’t be predicted but are never seconds apart.</p>`;
+}

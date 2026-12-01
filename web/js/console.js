@@ -364,14 +364,17 @@ async function company(slug, again = false) {
   };
   const lf = $('#lim-f');
   if (lf) {
-    const seg = lf.querySelectorAll('[data-lm]'), box = lf.querySelector('.lim-n');
-    seg.forEach((x) => x.addEventListener('click', () => { seg.forEach((y) => y.setAttribute('aria-pressed', String(y === x))); box.hidden = x.dataset.lm !== 'cap'; if (!box.hidden) lf.limit.focus(); }));
+    const sw = lf.querySelector('#lim-sw'), step = lf.querySelector('.lim-step'), save = lf.querySelector('[type=submit]');
+    const want = () => (sw.getAttribute('aria-checked') === 'true' ? Number(lf.limit.value) : null);
+    const sync = () => { const w = want(); save.disabled = w === (c.people_limit ?? null) || (w !== null && !(Number.isInteger(w) && w >= 1)); };
+    sw.addEventListener('click', () => { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); step.hidden = !on; if (on) lf.limit.focus(); sync(); });
+    lf.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { lf.limit.value = Math.max(1, (Number(lf.limit.value) || 0) + Number(b.dataset.step)); sync(); }));
+    lf.limit.addEventListener('input', sync);
     lf.addEventListener('submit', (e) => {
       e.preventDefault();
-      const cap = lf.querySelector('[data-lm="cap"]').getAttribute('aria-pressed') === 'true';
-      const n = Number(lf.limit.value);
-      if (cap && !(Number.isInteger(n) && n >= 1)) { toast('Give a whole number of people, 1 or more', true); lf.limit.focus(); return; }
-      act(lf.querySelector('[type=submit]'), 'people-limit', { limit: cap ? n : null }, cap ? `${c.name} can have up to ${n} ${n === 1 ? 'person' : 'people'}` : `${c.name} has no people limit`);
+      const n = want();
+      if (n !== null && !(Number.isInteger(n) && n >= 1)) { toast('Give a whole number of people, 1 or more', true); lf.limit.focus(); return; }
+      act(save, 'people-limit', { limit: n }, n !== null ? `${c.name} can have up to ${n} ${n === 1 ? 'person' : 'people'}` : `${c.name} has no people limit`);
     });
   }
   const pf = $('#pr-f');
@@ -412,21 +415,27 @@ async function company(slug, again = false) {
 // the most people a company can have: what it bought. Empty means no limit.
 function limitBox(c) {
   const lim = c.people_limit, used = c.people_counted || 0, on = lim != null;
-  const pct = on ? Math.min(100, Math.round((used / lim) * 100)) : 0;
-  const tone = !on ? '' : used > lim ? ' over' : used === lim ? ' full' : '';
-  const line = !on ? `${used} ${used === 1 ? 'person' : 'people'} now. They can add as many as they like.`
-    : used > lim ? `${used} people, ${used - lim} over the limit. Nobody was switched off; no one new can be added until there are fewer than ${lim}.`
-    : used === lim ? `All ${lim} places are used. Adding someone is refused until one is archived or the limit goes up.`
-    : `${used} of ${lim} places used, ${lim - used} left.`;
-  return `<section class="panel rise" style="--i:6" id="lim-panel"><div class="pn-h"><h2>People limit</h2><span class="cn-note">How many people ${esc(c.name)} can have. The owner doesn’t count; everyone else switched on does, invited or not.</span></div>
-    ${on ? `<div class="lim-m${tone}" role="meter" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${Math.min(used, lim)}" aria-label="Places used"><i style="width:${pct}%"></i></div>` : ''}
+  const over = on && used > lim, full = on && used === lim;
+  const tone = over ? ' over' : full ? ' full' : '';
+  // one seat per place, filled for each person; a bar once there are too many seats to read
+  const seats = !on ? '' : lim <= 60
+    ? `<div class="lim-seats${tone}" role="img" aria-label="${Math.min(used, lim)} of ${lim} places used">${Array.from({ length: Math.max(lim, used) }, (_, i) => `<i class="${i >= lim ? 'x' : i < used ? 'u' : ''}"></i>`).join('')}</div>`
+    : `<div class="lim-m${tone}" role="meter" aria-valuemin="0" aria-valuemax="${lim}" aria-valuenow="${Math.min(used, lim)}" aria-label="Places used"><i style="width:${Math.min(100, Math.round((used / lim) * 100))}%"></i></div>`;
+  const line = !on ? `No limit. ${used} ${used === 1 ? 'person' : 'people'} now; they can add as many as they like.`
+    : over ? `${used - lim} over. Nobody was switched off; no one new can be added until there are fewer than ${lim}.`
+    : full ? 'Every place is used. Adding someone is refused until one is archived or the limit goes up.'
+    : `${lim - used} ${lim - used === 1 ? 'place' : 'places'} left.`;
+  return `<section class="panel rise lim${on ? '' : ' off'}" style="--i:6" id="lim-panel">
+    <div class="lim-top"><div><h2>People limit</h2><p class="cn-note">How many people ${esc(c.name)} bought. The owner doesn’t count; everyone else switched on does, invited or not.</p></div>
+      <div class="lim-big${tone}">${on ? `<b>${used}</b><span>of ${lim}</span>` : `<b>${used}</b><span>${used === 1 ? 'person' : 'people'}</span>`}</div></div>
+    ${seats}
     <p class="lim-l${tone}">${line}</p>
     <form id="lim-f" class="lim-f">
-      <div class="seg" role="group" aria-label="People limit"><button type="button" data-lm="none" aria-pressed="${!on}">No limit</button><button type="button" data-lm="cap" aria-pressed="${on}">Limit to</button></div>
-      <label class="lim-n"${on ? '' : ' hidden'}><span class="sr">Most people</span><input name="limit" type="number" min="1" max="100000" step="1" inputmode="numeric" value="${on ? lim : Math.max(used, 1)}"><span>people</span></label>
-      <button class="cn-btn pri" type="submit">${ic('ok')}Save limit</button>
+      <div class="lim-on"><button type="button" class="cx-sw" role="switch" aria-checked="${on}" aria-labelledby="lim-on-l" id="lim-sw"><i></i></button><span id="lim-on-l">Limit people</span></div>
+      <div class="lim-step"${on ? '' : ' hidden'}><button type="button" data-step="-1" aria-label="One fewer">−</button><input name="limit" type="number" min="1" max="100000" step="1" inputmode="numeric" aria-label="Most people allowed" value="${on ? lim : Math.max(used, 1)}"><button type="button" data-step="1" aria-label="One more">+</button></div>
+      <button class="cn-btn pri" type="submit" disabled>${ic('ok')}Save</button>
     </form>
-    <p class="cn-note" style="margin:0">They see the limit on their People page. Lowering it never switches anyone off; it only stops new people being added.</p></section>`;
+    <p class="cn-note lim-foot">They see what’s left on their People page. Lowering it never switches anyone off.</p></section>`;
 }
 
 // a company's price: the list price, or its own (from the next bill when it pays by card)

@@ -1,10 +1,10 @@
-// Screenshots, per person — the owner sees everyone's capture rate at a glance and sets it for one
-// person or many at once. The company default and blur live in Settings; this page is only the
-// per-person rates. Stays usable at 100+ people: search, team and frequency filters, and "show more".
+// Screenshots: the whole company's rate, set right here, then everyone's own rate at a glance, for one
+// person or many at once. Blur and how long screenshots are kept stay in Settings. Stays usable at 100+
+// people: search, team and frequency filters, and "show more".
 import { html, raw, esc, icon, plural } from '../util.js';
-import { get, post } from '../api.js';
-import { S, actions, toast, openModal, person, errMsg } from '../ui.js';
-import { SHOT_WINDOWS, shotsShort } from '../shots.js';
+import { get, post, put } from '../api.js';
+import { S, actions, toast, openModal, person, errMsg, confirmBox } from '../ui.js';
+import { SHOT_WINDOWS, shotsShort, shotsWords, shotsPickers, shotRuler } from '../shots.js';
 
 let data = { users: [], teams: [] };
 const sel = new Set();        // selected user ids
@@ -21,6 +21,15 @@ function effRate(u) {
   const w = (u.effective && u.effective.shots_window) || u.shots_window || defW();
   const src = u.effective ? u.effective.shots_source : (own ? 'person' : 'company');
   return { n, w, own, src };
+}
+
+// the company card's line: what everyone gets, and how many follow it
+function coLine() {
+  const ppl = managed(), follow = ppl.filter((u) => effRate(u).src === 'company').length;
+  const words = shotsWords(def(), defW());
+  const what = def() ? `${words[0].toUpperCase()}${words.slice(1)} while the timer runs.` : 'Off: no screenshots. Time and activity are still tracked.';
+  if (!ppl.length) return `${what} No one is tracked yet.`;
+  return `${what} ${follow === ppl.length ? 'Everyone follows it.' : `${follow} of ${plural(ppl.length, 'person', 'people')} follow it; the rest have a team or their own rate.`}`;
 }
 
 // people this page manages: everyone who is tracked, except the owner (who sets the rates)
@@ -46,28 +55,31 @@ export default {
   },
   after(view) { wire(view); paint(view); },
   render() {
-    const own = managed().filter((u) => u.shots_per_10 != null).length;
     const teamOpts = data.teams.map((t) => html`<option value="${t.id}">${t.name}</option>`);
     return html`
-      <div class="page-h"><div><h1>Screenshots</h1><p class="sub">How often each person’s screen is captured while their timer runs.</p></div>
-        <div class="tools"><a class="btn" href="#/settings?sec=shots">Company settings</a></div></div>
+      <div class="page-h"><div><h1>Screenshots</h1><p class="sub">How often screens are captured while the timer runs. Taken at random moments, at most 5 in 5 minutes.</p></div>
+        <div class="tools"><a class="btn" href="#/settings?sec=shots">Blur and keeping</a></div></div>
 
-      <section class="card shr-def">
-        <div class="shr-defrow"><div><b>Company default</b><span class="muted">Used for anyone without their own rate${S.settings && S.settings.blur_shots ? ', screens blurred' : ''}.</span></div>
-          <span class="shr-pill">${rateText(def(), defW())}</span></div>
-        <p class="shr-note">${icon('eye')}<span>Change the company default, blur and how long screenshots are kept in <a href="#/settings?sec=shots">Settings → Screenshots and activity</a>.</span></p>
+      <section class="shr-co" aria-labelledby="shr-co-h">
+        <div class="shr-co-t"><h2 id="shr-co-h">Whole company</h2>
+          <p id="shr-co-now">${coLine()}</p></div>
+        <form class="shr-co-f" id="shr-co-f" novalidate>
+          ${shotsPickers({ nName: 'n', wName: 'w', n: def(), w: defW(), idPrefix: 'shr-co' })}
+          <button type="submit" class="btn primary" id="shr-co-save" disabled>Save for everyone</button>
+        </form>
+        <div class="shr-co-r" id="shr-co-r">${shotRuler(def(), defW())}</div>
+        <div class="shr-co-x" id="shr-co-x"></div>
       </section>
 
-      <section class="card shr-ppl">
-        <div class="shr-h"><h3>Rate by person</h3><p class="muted">Give one person, a team or a group their own rate. Set rates start the next time that person’s app begins a session.</p></div>
+      <section class="shr-ppl" aria-labelledby="shr-ppl-h">
+        <div class="shr-h"><div><h2 id="shr-ppl-h">Rate by person</h2><p>A person’s own rate beats their team’s, which beats the company’s. It starts at their next session.</p></div></div>
         <div class="shr-tools">
           <label class="shr-find">${icon('search')}<input id="shr-find" type="search" placeholder="Search people" aria-label="Search people" autocomplete="off"></label>
           <select id="shr-team" class="shr-sel" aria-label="Team"><option value="">All teams</option>${teamOpts}</select>
-          <select id="shr-freq" class="shr-sel" aria-label="Frequency"><option value="">Any frequency</option><option value="own">Their own rate</option><option value="default">Company default</option><option value="0">Off</option>${[1, 2, 3, 4, 5].map((k) => html`<option value="${k}">${k} at a time</option>`)}</select>
-          <span class="shr-own muted" id="shr-own">${own} with their own rate</span>
+          <select id="shr-freq" class="shr-sel" aria-label="Frequency"><option value="">Any rate</option><option value="own">Their own rate</option><option value="default">Following the company</option><option value="0">Off</option>${[1, 2, 3, 4, 5].map((k) => html`<option value="${k}">${k === 1 ? '1 screenshot' : `${k} screenshots`}</option>`)}</select>
         </div>
         <div class="shr-selbar" id="shr-selbar" hidden></div>
-        <div class="shr-tablew"><table class="shr-t"><thead><tr><th class="shr-cbh"><span class="shr-cb" id="shr-all" role="checkbox" aria-checked="false" tabindex="0" aria-label="Select all shown"></span></th><th>Person</th><th>Team</th><th class="shr-fh">Frequency</th></tr></thead><tbody id="shr-body"></tbody></table></div>
+        <div class="shr-tablew"><table class="shr-t"><thead><tr><th class="shr-cbh"><span class="shr-cb" id="shr-all" role="checkbox" aria-checked="false" tabindex="0" aria-label="Select all shown"></span></th><th>Person</th><th>Team</th><th class="shr-fh">Rate</th></tr></thead><tbody id="shr-body"></tbody></table></div>
         <div class="shr-more" id="shr-more"></div>
       </section>`;
   },
@@ -75,6 +87,30 @@ export default {
 
 // ---- interactions (client-side; selection and filters never trigger a page reload) ----
 function wire(view) {
+  const cf = view.querySelector('#shr-co-f');
+  if (cf) {
+    const save = cf.querySelector('#shr-co-save');
+    const read = () => ({ n: Number(cf.querySelector('[name=n]').value), w: Number(cf.querySelector('[name=w]').value) });
+    cf.onchange = () => {
+      const v = read();
+      save.disabled = v.n === def() && v.w === defW();
+      view.querySelector('#shr-co-r').innerHTML = shotRuler(v.n, v.w).toString();
+    };
+    cf.onsubmit = async (e) => {
+      e.preventDefault();
+      const v = read();
+      if (v.n === def() && v.w === defW()) return;
+      save.disabled = true; save.textContent = 'Saving…';
+      try {
+        await put('/api/settings', { shots_per_10: v.n, shots_window: v.w });
+        S.settings.shots_per_10 = v.n; S.settings.shots_window = v.w;
+        for (const u of data.users) if (u.effective && u.effective.shots_source === 'company') { u.effective.shots_per_10 = v.n; u.effective.shots_window = v.w; }
+        toast(v.n ? `Everyone on the company rate: ${shotsWords(v.n, v.w)}.` : 'Screenshots are off for everyone on the company rate.');
+        paint(view);
+      } catch (err) { toast(errMsg(err), true); save.disabled = false; }
+      save.textContent = 'Save for everyone';
+    };
+  }
   const find = view.querySelector('#shr-find');
   if (find) { find.oninput = () => { q.find = find.value.trim(); shown = 25; paint(view); }; }
   const team = view.querySelector('#shr-team'); if (team) team.onchange = () => { q.team = team.value; shown = 25; paint(view); };
@@ -103,7 +139,7 @@ function paint(view) {
       <td><span class="shr-cb${on ? ' y' : ''}" data-pick="${u.id}" role="checkbox" aria-checked="${on}" tabindex="0" aria-label="Select ${esc(u.name)}">${on ? icon('check') : ''}</span></td>
       <td>${person(u, u.title || (u.role === 'manager' ? 'Manager' : ''))}</td>
       <td class="muted">${u.team ? esc(u.team) : '—'}</td>
-      <td><button type="button" class="shr-rate${r.own ? ' own' : ''}" data-rate="${u.id}">${rateText(r.n, r.w)}<small>${r.own ? 'Own' : r.src === 'team' ? 'Team' : 'Default'}</small>${icon('dn')}</button></td>`;
+      <td><button type="button" class="shr-rate${r.own ? ' own' : ''}" data-rate="${u.id}">${rateText(r.n, r.w)}<small>${r.own ? 'Own' : r.src === 'team' ? 'Team' : 'Company'}</small>${icon('dn')}</button></td>`;
     body.append(tr);
   }
   if (!slice.length) body.innerHTML = html`<tr><td colspan="4" class="shr-empty">${q.find || q.team || q.freq ? 'No one matches that.' : 'No tracked people yet.'}</td></tr>`;
@@ -120,9 +156,25 @@ function paint(view) {
   const all = view.querySelector('#shr-all');
   if (all) { const everyOn = slice.length && slice.every((u) => sel.has(u.id)); all.classList.toggle('y', !!everyOn); all.setAttribute('aria-checked', String(!!everyOn)); all.innerHTML = everyOn ? icon('check').toString() : ''; }
 
-  // count + selection bar + "show more"
-  const own = managed().filter((u) => u.shots_per_10 != null).length;
-  const ownEl = view.querySelector('#shr-own'); if (ownEl) ownEl.textContent = `${own} with their own rate`;
+  // the company card: who follows it, and anyone with their own rate can be put back on it
+  const now = view.querySelector('#shr-co-now'); if (now) now.textContent = coLine();
+  const ownPpl = managed().filter((u) => u.shots_per_10 != null);
+  const x = view.querySelector('#shr-co-x');
+  if (x) {
+    if (ownPpl.length) {
+      x.innerHTML = html`<span>${plural(ownPpl.length, 'person has', 'people have')} their own rate.</span><button type="button" class="btn sm" id="shr-back">Put ${ownPpl.length === 1 ? 'them' : 'all of them'} on the company rate</button>`.toString();
+      x.querySelector('#shr-back').onclick = async () => {
+        if (!await confirmBox({ title: 'Put everyone on the company rate?', message: `${plural(ownPpl.length, 'person', 'people')} lose their own rate and follow the company (or their team): ${shotsWords(def(), defW())}.`, confirm: 'Put them back' })) return;
+        const ids = ownPpl.map((u) => u.id);
+        try { await post('/api/users/screenshot-rates', { ids, shots_per_10: null }); }
+        catch (err) { toast(errMsg(err), true); return; }
+        for (const u of data.users) if (ids.includes(u.id)) { u.shots_per_10 = null; u.shots_window = null; if (u.effective) { u.effective.shots_per_10 = def(); u.effective.shots_window = defW(); u.effective.shots_source = 'company'; } }
+        toast(`${plural(ids.length, 'person', 'people')} back on the company rate.`);
+        paint(view);
+      };
+    } else x.innerHTML = '';
+  }
+
 
   const bar = view.querySelector('#shr-selbar');
   if (bar) {
@@ -161,7 +213,7 @@ function setRate(view, ids) {
     sub: 'Taken at random moments while their timer runs. The most is 5 in 5 minutes.',
     submit: 'Set rate',
     body: html`<div class="shr-opts">
-      ${opt('', 'Company default', `Follow the company (${rateText(def(), defW())}) or their team.`)}
+      ${opt('', 'Company rate', `Follow the company (${rateText(def(), defW())}) or their team.`)}
       ${opt('0', 'Off', 'No screenshots. Time and activity are still tracked.')}
       <div class="shr-cust">
         <div class="shr-nums" role="radiogroup" aria-label="How many">${[1, 2, 3, 4, 5].map((k) => html`<label class="shr-num"><input type="radio" name="rate" value="${k}" ${cur === String(k) ? raw('checked') : ''}><span>${k}</span></label>`)}</div>
