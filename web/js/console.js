@@ -531,10 +531,10 @@ async function demoNew() {
     timer = setTimeout(async () => {
       if (!v && !fromName) { hint.textContent = 'Filled in from the company name. You can change it.'; hint.classList.remove('bad'); return; }
       try {
-        const r = await call('GET', `/api/console/demos/suggest?company=${encodeURIComponent(v)}`);
+        const r = await call('GET', `/api/console/demos/suggest?${fromName ? 'company' : 'slug'}=${encodeURIComponent(v)}`);
         if (n !== seq) return;
         if (fromName && !typed) slug.value = r.slug;
-        const bad = fromName ? r.problem : (r.slug !== v ? 'Use lowercase letters, numbers and dashes' : r.problem);
+        const bad = r.problem;
         hint.textContent = bad || 'Free'; hint.classList.toggle('bad', !!bad); hint.classList.toggle('good', !bad);
       } catch { /* the create call checks again */ }
     }, 250);

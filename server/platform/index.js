@@ -1151,6 +1151,9 @@ function createPlatform(opts) {
   });
   on('GET', '/api/console/demos/suggest', ({ req, query }) => {
     consoleUser(req);
+    // an address the owner typed is checked exactly as typed; a company name gets the nearest free address
+    const typed = query.get('slug');
+    if (typed != null) { const v = String(typed).slice(0, 40); return { slug: v, problem: v ? validSlug(v) : null }; }
     const name = String(query.get('company') || '').slice(0, 80);
     const slug = name ? suggestSlug(name) : '';
     return { slug, problem: slug ? validSlug(slug) : null };

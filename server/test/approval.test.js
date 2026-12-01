@@ -243,6 +243,11 @@ test('a demo company: made in one step, sample people and their work, then made 
   const ct = await consoleToken();
   assert.equal((await req(at('admin'), 'POST', '/api/console/demos', { body: { name: 'Richard Hale', email: 'richard@halefreight.test', company: 'Hale Freight' } })).status, 401);
   const sug = await ok(at('admin'), 'GET', '/api/console/demos/suggest?company=Hale%20Freight', { token: ct });
+  // an address the owner types is checked as typed: one that's taken says so (it isn't swapped for a free one)
+  const taken = await ok(at('admin'), 'GET', `/api/console/demos/suggest?slug=${encodeURIComponent(sug.slug === 'hale-freight' ? 'admin' : 'admin')}`, { token: ct });
+  assert.equal(taken.slug, 'admin'); assert.ok(taken.problem, 'a reserved or taken address is flagged');
+  const bad = await ok(at('admin'), 'GET', '/api/console/demos/suggest?slug=Bad%20Name', { token: ct });
+  assert.match(bad.problem, /letters, numbers and dashes/);
   assert.equal(sug.slug, 'hale-freight');
   const d = await ok(at('admin'), 'POST', '/api/console/demos', { token: ct, body: { name: 'Richard Hale', email: 'richard@halefreight.test', company: 'Hale Freight', country: 'US', days: 14 } });
   assert.equal(d.slug, 'hale-freight'); assert.equal(d.demo, true); assert.ok(/^[A-Z2-9]{3}-[A-Z2-9]{4}-[A-Z2-9]{2}$/.test(d.password));
