@@ -777,7 +777,16 @@ function update(st) {
   if (!st.active && (overlay === 'stop' || overlay === 'reasons')) closeOverlay(false);
   if (!st.running && overlay === 'reasons') closeOverlay(false);
   if (st.active) { selectedTask = st.taskId ? String(st.taskId) : ''; selectedProject = st.projectId ? String(st.projectId) : ''; }
-  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}`;
+  // the company's switches (no stop, no breaks, hidden screenshots) arrive with every status, so a change in the console shows up here without a restart
+  if (st.caps && me) me.capabilities = st.caps;
+  const cp = (me && me.capabilities) || {};
+  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}`;
+  { // screenshot tile and card: shown unless the company keeps screenshots from its staff
+    const hs = !!cp.hide_shots, t = $('t-shots'), pv = $('privtext'), grid = document.querySelector('.tiles');
+    if (t && t.closest('.tile')) t.closest('.tile').style.display = hs ? 'none' : '';
+    if (pv && pv.closest('.card')) pv.closest('.card').style.display = hs ? 'none' : '';
+    if (grid) grid.style.gridTemplateColumns = hs ? 'repeat(2, minmax(0, 1fr))' : '';
+  }
   if (key !== bodyKey) { bodyKey = key; buildTask(st); buildActs(st); buildMyTasks(st); }
   const mode = st.paused ? 'brk' : st.running ? (st.idle ? 'idl' : 'run') : 'off';
   $('hero').className = `card hero ${mode}`;

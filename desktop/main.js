@@ -383,7 +383,7 @@ async function installUpdate() {
 function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return [h, m, x].map((n) => String(n).padStart(2, '0')).join(':'); }
 function status() {
   const sh = shiftState();
-  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText };
+  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, caps };
 }
 
 // ---------- the end of the shift ----------
@@ -1014,7 +1014,7 @@ app.whenReady().then(() => {
   setInterval(() => { if (config.token) tracker.sync().catch(() => {}); }, 30000);
   // settings a manager changed (screenshots, works on another device) reach the app within a few minutes
   // the account and the settings (a team's private windows may change mid-shift)
-  setInterval(() => { if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); } }, 3 * 60000);
+  setInterval(() => { if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); } }, 60000);   // a company switch changed in the console reaches the app within a minute
   app.on('second-instance', (_e, _argv, _cwd, data) => {
     const theirs = data && data.version;
     if (theirs && cmpVersion(theirs, app.getVersion()) > 0) {
