@@ -103,7 +103,8 @@ module.exports = (ctx) => {
     return { dash_layout: all };
   });
   // installers for the desktop app (public, so the sign-in page can offer them)
-  route('GET', '/api/downloads', () => ctx.listDownloads());
+  // public: signed out it lists the build released to everyone; signed in, the newest this person is cleared for
+  route('GET', '/api/downloads', ({ req }) => (ctx.downloadsFor ? ctx.downloadsFor(ctx.tryUser ? ctx.tryUser(req) : null) : ctx.listDownloads()));
   // what the asking computer is offered: signed in, it is the newest build its person may have (their channel, their company's staged releases)
   route('GET', '/api/app/latest', ({ req, query }) => { const u = ctx.tryUser ? ctx.tryUser(req) : null; const g = u && ctx.desktopGate ? ctx.desktopGate(u) : null; return ctx.latestApp(query.get('platform'), query.get('arch'), g ? g.cap : null); });
   // the person's own update channel: 'early' gets the newest app the moment it exists, 'stable' only builds their company has been given

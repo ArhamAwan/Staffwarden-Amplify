@@ -339,6 +339,8 @@ module.exports = (ctx) => {
     if (notes) fs.writeFileSync(path.join(dlDir(), 'release-notes.txt'), notes + '\n');
     fs.rmSync(u.dir, { recursive: true, force: true });
     uploads.delete(params.id);
+    // the new build reaches early access first; promote it to everyone from the console's Releases page
+    if (ctx.tenant && ctx.tenant.recordBuild) { try { ctx.tenant.recordBuild(u.version, prev, user.email || user.name); } catch (e) { console.error('record build', e); } }
     audit(user, 'dev.release_published', null, `${u.version} (${u.files.map((f) => f.name).join(', ')})${prev ? `; ${prev} kept for going back` : ''}`);
     return { version: u.version, previous: prev };
   });

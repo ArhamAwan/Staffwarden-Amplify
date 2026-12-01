@@ -604,7 +604,7 @@ function createApp(opts = {}) {
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
     POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
     isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, hideShotsFrom,
-    saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), latestApp: (p, a, c) => latestApp(p, a, c), desktopGate: (u) => desktopGate(u), tryUser: (req) => { try { const x = authUser(req); return x && x.kind !== 'client' ? x : null; } catch { return null; } },
+    saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), downloadsFor: (u) => downloadsFor(u), latestApp: (p, a, c) => latestApp(p, a, c), desktopGate: (u) => desktopGate(u), tryUser: (req) => { try { const x = authUser(req); return x && x.kind !== 'client' ? x : null; } catch { return null; } },
     // set when this company runs on the shared Staffwarden service (one app per company): its account and
     // email. Without it (one company on its own server) everything works as before and nothing is billed.
     tenant: opts.tenant || null, mail: opts.mail ? (kind, to, ...rest) => (String(to || '').includes('@') ? opts.mail(kind, to, ...rest) : Promise.resolve({ sent: false, skipped: 'no email' })) : null,
@@ -680,6 +680,24 @@ function createApp(opts = {}) {
   ctx.emitAll = (type) => { const msg = `data: ${JSON.stringify({ type, at: nowIso() })}\n\n`; for (const c of sseClients) { try { c.res.write(msg); } catch { sseClients.delete(c); } } };
   const KIND = (f) => (/\.sig$/i.test(f) ? null : /\.exe$/i.test(f) ? 'windows' : /mac.*(arm|apple)/i.test(f) ? 'mac-arm' : /mac.*(intel|x64)/i.test(f) || /\.(dmg|zip)$/i.test(f) ? 'mac-intel' : null);
   const VERSION = (f) => { const m = /(\d{1,4})\.(\d{1,4})\.(\d{1,4})/.exec(f); return m ? `${+m[1]}.${+m[2]}.${+m[3]}` : null; };
+  // Every installer on hand: the current ones, then the archived previous versions (kept so a company on the
+  // stable channel can still be offered the build it was given while a newer one sits with early access).
+  // `rel` is the path under /downloads/; `dir` is where its .sig and release notes live.
+  function installers(cap) {
+    const one = (dir, rel) => { let fs_ = []; try { fs_ = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && KIND(f)); } catch { return []; }
+      return fs_.map((f) => { const st = fs.statSync(path.join(dir, f)); return { file: f, rel: rel + f, dir, kind: KIND(f), version: VERSION(f), size: st.size, updated_at: st.mtime.toISOString() }; }); };
+    let all = one(dlDir, '');
+    let vs = []; try { vs = fs.readdirSync(path.join(dlDir, 'archive')).filter((v) => /^\d+\.\d+\.\d+$/.test(v)); } catch { /* none kept */ }
+    for (const v of vs) all = all.concat(one(path.join(dlDir, 'archive', v), `archive/${v}/`));
+    return all.filter((d) => d.version && (!cap || cmpVersion(d.version, cap) <= 0))
+      .sort((a, b) => cmpVersion(b.version, a.version) || (a.updated_at < b.updated_at ? 1 : -1));
+  }
+  // the installers someone may download from the website: the newest of each kind they are cleared for
+  function downloadsFor(u) {
+    const cap = desktopGate(u).cap, seen = new Set(), out = [];
+    for (const d of installers(cap)) { if (seen.has(d.kind)) continue; seen.add(d.kind); out.push({ file: d.rel, kind: d.kind, version: d.version, size: d.size, updated_at: d.updated_at }); }
+    return out;
+  }
   function listDownloads() {
     let files = [];
     try { files = fs.readdirSync(dlDir).filter((f) => !f.startsWith('.') && KIND(f)); } catch { return []; }
@@ -704,6 +722,8 @@ function createApp(opts = {}) {
     const st = opts.tenant && opts.tenant.desktopRelease ? opts.tenant.desktopRelease() : null;
     if (u && u.update_channel === 'early') return { require: cfg.requireLatestApp !== false, offer: newest, cap: null };
     if (!st || !st.staged) return { require: cfg.requireLatestApp !== false, offer: newest, cap: null };
+    // nobody signed in (the website's download buttons, a sign-in page): only the build released to everyone
+    if (!u) return { require: false, offer: st.stable || null, cap: st.stable || '0.0.0' };
     // cleared for the newest build -> require it; not cleared -> don't force, offer only what they're cleared for
     const cleared = st.cleared;
     const onNewest = cleared && newest && cmpVersion(cleared, newest) >= 0;
@@ -712,10 +732,10 @@ function createApp(opts = {}) {
   function latestApp(platform, arch, cap) {
     const kind = platform === 'win32' ? 'windows' : platform === 'darwin' ? (arch === 'arm64' ? 'mac-arm' : 'mac-intel') : null;
     if (!kind) return { version: null };
-    const f = listDownloads().find((d) => d.kind === kind && d.version && (!cap || cmpVersion(d.version, cap) <= 0) && (kind === 'windows' ? /\.exe$/i.test(d.file) : /\.zip$/i.test(d.file)));
+    const f = installers(cap).find((d) => d.kind === kind && (kind === 'windows' ? /\.exe$/i.test(d.file) : /\.zip$/i.test(d.file)));
     if (!f) return { version: null };
     let notes = '';
-    try { notes = fs.readFileSync(path.join(dlDir, 'release-notes.txt'), 'utf8').trim().slice(0, 1500); } catch { /* optional */ }
+    try { notes = fs.readFileSync(path.join(f.dir, 'release-notes.txt'), 'utf8').trim().slice(0, 1500); } catch { /* optional */ }
     // With a public address set (the Cloudflare Worker), downloads always go through it, so even apps that
     // still talk to the old address fetch the big installer over the fast route.
     // On the shared service the installers are the same for every company, so the link is the main address
@@ -724,12 +744,15 @@ function createApp(opts = {}) {
     const base = /^https:\/\//.test(pub) ? pub.replace(/\/+$/, '') : '';
     // the publisher's signature over the file (made offline with the release key): the app checks it before installing
     let sig = null;
-    try { sig = fs.readFileSync(path.join(dlDir, `${f.file}.sig`), 'utf8').trim().slice(0, 400) || null; } catch { /* unsigned */ }
-    return { version: f.version, file: f.file, url: base + '/downloads/' + encodeURIComponent(f.file), size: f.size, sha256: sha256Of(path.join(dlDir, f.file)), sig, notes };
+    try { sig = fs.readFileSync(path.join(f.dir, `${f.file}.sig`), 'utf8').trim().slice(0, 400) || null; } catch { /* unsigned */ }
+    return { version: f.version, file: f.file, url: base + '/downloads/' + f.rel.split('/').map(encodeURIComponent).join('/'), size: f.size, sha256: sha256Of(path.join(f.dir, f.file)), sig, notes };
   }
   function serveDownload(req, res, pathname) {
-    let name; try { name = path.basename(decodeURIComponent(pathname.slice('/downloads/'.length))); } catch { name = ''; }
-    const file = path.join(dlDir, name);
+    let rest; try { rest = decodeURIComponent(pathname.slice('/downloads/'.length)); } catch { rest = ''; }
+    // an archived previous version: /downloads/archive/<version>/<installer>
+    const am = /^archive\/(\d{1,4}\.\d{1,4}\.\d{1,4})\/([^/]+)$/.exec(rest);
+    const name = path.basename(am ? am[2] : rest);
+    const file = am ? path.join(dlDir, 'archive', am[1], name) : path.join(dlDir, name);
     if (!name || name.startsWith('.') || !KIND(name) || !fs.existsSync(file)) { res.writeHead(404, { 'Content-Type': 'text/plain', ...SEC_HEADERS }); res.end('Not found'); return; }
     const st = fs.statSync(file);
     // installers have the version in their name: Cloudflare keeps a copy near each person for an hour

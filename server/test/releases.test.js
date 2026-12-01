@@ -74,7 +74,7 @@ test('a desktop release is not forced on a company it was not released to', asyn
   const dl = path.join(dataDir, 'downloads'); fs.mkdirSync(dl, { recursive: true });
   fs.writeFileSync(path.join(dl, 'Staffwarden-2.6.0-mac.zip'), 'zip');
   // before any desktop release row exists, behaviour is as today (require latest)
-  const gate = (slug) => P.tenantApp(slug).ctx.desktopGate();
+  const gate = (slug) => P.tenantApp(slug).ctx.desktopGate({});   // a signed-in person (signed out sees only what everyone has)
   assert.equal(gate('haram').require, true, 'no staged desktop releases: latest required as today');
   // stage a desktop release to haram only
   await call('POST', '/api/console/releases/desk26', { title: 'Desktop 2.6', kind: 'desktop', version: '2.6.0', audience: 'chosen', companies: ['haram'] });

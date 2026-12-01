@@ -123,7 +123,7 @@ export async function releasesPage(api, again = false) {
   document.title = 'Releases · Owner console';
   const notEveryone = d.releases.filter((r) => r.audience !== 'everyone').length;
   const shown = d.releases.filter((r) => relFilter === 'all' || (relFilter === 'web' && r.kind === 'web') || (relFilter === 'desktop' && r.kind === 'desktop') || (relFilter === 'partial' && r.audience !== 'everyone'));
-  const aud = (r) => r.audience === 'everyone' ? '<span class="pill green"><i></i>Everyone</span>' : r.audience === 'nobody' ? '<span class="pill idle"><i></i>Nobody yet</span>' : `<span class="pill amber"><i></i>${r.reach} ${r.reach === 1 ? 'company' : 'companies'}</span>`;
+  const aud = (r) => r.audience === 'everyone' ? '<span class="pill green"><i></i>Everyone</span>' : r.audience === 'nobody' ? '<span class="pill idle"><i></i>Early access only</span>' : `<span class="pill amber"><i></i>${r.reach} ${r.reach === 1 ? 'company' : 'companies'}</span>`;
   root.innerHTML = `${top(signOut)}<main class="cn-wrap cx">
     <header class="cx-h"><h1>Releases</h1><p>Every update to the website and the desktop app. A release only reaches a company once you choose it.</p></header>
     <section class="panel cx-p"><div class="cx-row" style="border-top:0;padding-top:0"><div><b>New companies start on</b><small>What a company gets the day it signs up, before you give it anything early.</small></div>
@@ -157,7 +157,7 @@ export async function releaseDetail(api, key, again = false) {
       <a class="cn-back" href="#/releases">${rel_back()}Releases</a>
       <header class="cx-h" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div><h1>${esc(r.title)}</h1><p>${esc(r.note || '')} <span class="chip">${r.kind === 'desktop' ? 'Desktop' : 'Web'}${r.version ? ` ${esc(r.version)}` : ''}</span></p></div></header>
       <section class="panel cx-p"><h2>Who gets this release</h2><p class="cn-note">Anyone not chosen keeps what they have now.</p>
-        <div class="seg" role="group" aria-label="Audience" style="align-self:flex-start">${[['nobody', 'Nobody'], ['chosen', 'Chosen companies'], ['everyone', 'Everyone']].map(([k, l]) => `<button type="button" data-aud="${k}" aria-pressed="${audience === k}">${l}</button>`).join('')}</div>
+        <div class="seg" role="group" aria-label="Audience" style="align-self:flex-start">${[['nobody', 'Early access only'], ['chosen', 'Chosen companies'], ['everyone', 'Everyone']].map(([k, l]) => `<button type="button" data-aud="${k}" aria-pressed="${audience === k}">${l}</button>`).join('')}</div>
         <div class="cx-pick" ${audience === 'chosen' ? '' : 'hidden'}>
           <div class="cx-tags">${companies.map(chip).join('')}<select id="rel-add"><option value="">Add a company…</option>${allSlugs.filter((s) => !companies.includes(s)).map((s) => `<option value="${esc(s)}">${esc(names[s] || s)}</option>`).join('')}</select></div>
           <p class="cn-note">${companies.length} of ${allSlugs.length} chosen. Early-access companies also get it automatically.</p></div>

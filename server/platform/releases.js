@@ -99,9 +99,29 @@ function mountReleases({ on, consoleUser, store, iso, now, need, row, slugs, eve
   // whether staged desktop releases are in use at all, and the version this company is cleared for
   function desktopState(slug) {
     const staged = list().some((r) => r.kind === 'desktop');
-    return { staged, cleared: desktopReleaseFor(slug), channel: channelOf(slug) };
+    return { staged, cleared: desktopReleaseFor(slug), channel: channelOf(slug), stable: stableDesktop() };
   }
-  return { list, has, releasedFeatures, desktopReleaseFor, desktopState, startingChannel, cmp };
+  // the newest desktop build released to everyone (what the public download buttons offer)
+  function stableDesktop() {
+    const ds = list().filter((r) => r.kind === 'desktop' && !r.paused && r.audience === 'everyone' && r.version);
+    return ds.length ? ds.map((r) => r.version).sort(cmp).pop() : null;
+  }
+  // A new desktop build was published: it goes to early access only (a row with audience 'nobody'), until
+  // it is promoted to everyone. The first time, the build it replaced is recorded as the one everyone has.
+  function recordBuild(version, previous, who) {
+    if (!version) return;
+    const first = !list().some((r) => r.kind === 'desktop');
+    const add = (v, audience) => {
+      const key = `desktop-${v}`;
+      if (byKey(key)) return;
+      store.prepare('INSERT INTO releases (key, title, note, kind, version, audience, companies, paused, created_at, released_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(key, `Desktop ${v}`, null, 'desktop', v, audience, '[]', 0, iso(), audience === 'nobody' ? null : iso());
+      rlog(key, who || 'publish', audience === 'everyone' ? 'recorded as the stable build everyone has' : 'published: early access only');
+    };
+    if (first && previous && cmp(previous, version) < 0) add(previous, 'everyone');
+    add(version, 'nobody');
+  }
+  return { list, has, releasedFeatures, desktopReleaseFor, desktopState, startingChannel, cmp, stableDesktop, recordBuild };
 }
 
 module.exports = { mountReleases, DAY };

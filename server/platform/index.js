@@ -114,6 +114,7 @@ function createPlatform(opts) {
       capabilities: () => require('./capabilities').read((row(slug) || {}).capabilities),
       releasedFeatures: () => releases.releasedFeatures(slug),
       desktopRelease: () => releases.desktopState(slug),
+      recordBuild: (v, prev, who) => releases.recordBuild(v, prev, who),
       paused: () => paused(row(slug)),
       // installers are shared by every company on the server: only the operator's own company publishes them
       releases: () => !!defaultSlug && slug === defaultSlug,
