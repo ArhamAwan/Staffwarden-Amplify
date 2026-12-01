@@ -142,7 +142,7 @@ function createPlatform(opts) {
         const r = row(slug);
         if (!r) return null;
         const t = now();
-        const out = { slug, address: hostOf(slug), url: urlOf(slug), status: r.status, paused: paused(r), plan: effectivePlan(r), features: P.featuresOf(effectivePlan(r)), demo: !!r.demo, demo_ends_at: r.demo ? r.trial_ends_at : null };
+        const out = { slug, name: r.name, address: hostOf(slug), url: urlOf(slug), status: r.status, paused: paused(r), plan: effectivePlan(r), features: P.featuresOf(effectivePlan(r)), demo: !!r.demo, demo_ends_at: r.demo ? r.trial_ends_at : null };
         if (u && u.role === 'owner' && !u.dev_owner) {
           Object.assign(out, {
             billing: true, chosen_plan: r.plan, interval: r.interval, comped: !!r.comped,

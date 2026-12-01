@@ -384,6 +384,13 @@ function mainView(st) {
     el('div', { class: 'queued', id: 'queued' }));
   const w = el('div', { class: 'win', id: 'win' }, topBar(true), body, el('div', { id: 'ov' }));
   root.append(w);
+  // a company that keeps screenshots from its staff: the main screen doesn't talk about them (Settings says what is monitored)
+  if (me && me.capabilities && me.capabilities.hide_shots) {
+    const t = $('t-shots'), pv = $('privtext');
+    if (t && t.closest('.tile')) t.closest('.tile').style.display = 'none';
+    if (pv && pv.closest('.card')) pv.closest('.card').style.display = 'none';
+    const grid = w.querySelector('.tiles'); if (grid) grid.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+  }
   bar = window.WhBar.create($('barhost'));
   update(st);
   renderUpdate();
@@ -508,7 +515,7 @@ function renderOverlay() {
     const mi = (icon, label, on, extra = {}) => el('button', { class: 'mi', role: 'menuitem', ...extra, onclick: on }, ico(icon), label, extra.hint ? el('small', {}, extra.hint) : null);
     const pop = el('div', { class: 'pop menu', role: 'menu', 'aria-label': 'Menu' },
       mi('chart', 'Your day so far', () => { closeOverlay(false); showSummary(); }),
-      mi('camera', 'Test a screenshot', () => { closeOverlay(false); testCapture(); }, { disabled: st.screenPermission !== 'granted' }),
+      me && me.capabilities && me.capabilities.hide_shots ? null : mi('camera', 'Test a screenshot', () => { closeOverlay(false); testCapture(); }, { disabled: st.screenPermission !== 'granted' }),
       mi('help', 'How it works', () => { closeOverlay(false); policyView(true); }),
       mi('gear', 'Settings', () => { openOverlay('settings', $('menubtn')); }),
       el('div', { class: 'sepl', role: 'separator' }),
