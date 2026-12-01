@@ -310,11 +310,8 @@ function staffRules() {
     r.quiet && ['bell', 'No notifications for staff', 'Staff get no pop-ups from the app and aren’t asked to turn notifications on.'],
   ].filter(Boolean);
   if (!on.length) return '';
-  return html`<section class="sx-rules" aria-labelledby="sx-rules-h">
-    <div class="sx-rules-h"><div><h2 id="sx-rules-h">Rules for your staff</h2><p>Set for your company by Staffwarden. They apply to employees only: you and your managers keep every control.</p></div>
-      <span class="sx-rules-n">${on.length} on</span></div>
-    <ul>${on.map(([ic, t, d]) => html`<li><span class="sx-rules-ic">${icon(ic)}</span><div><b>${t}</b><small>${d}</small></div></li>`)}</ul>
-    <p class="sx-rules-f">To change a rule, contact Staffwarden.</p></section>`;
+  return html`<section class="panel sx-rules" aria-labelledby="sx-rules-h"><header><h2 id="sx-rules-h">Rules for your staff</h2><p>Set for your company by Staffwarden. You and your managers keep every control. To change them, contact Staffwarden.</p></header>
+    <ul>${on.map(([ic, t, d]) => html`<li>${icon(ic)}<div><b>${t}</b><small>${d}</small></div></li>`)}</ul></section>`;
 }
 function needsYou({ s, mail, co, acct }) {
   const items = [];
