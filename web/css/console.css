@@ -45,7 +45,8 @@ body.cn-body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15
 .cn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------------- the rail ---------------- */
-.cn-rail { flex: 0 0 248px; box-sizing: border-box; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 26px; padding: 24px 16px 18px; border-right: 1px solid var(--line); background: var(--bg); animation: cnSlide .5s var(--ease) both; z-index: 5; }
+.cn-rail { flex: 0 0 248px; box-sizing: border-box; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 26px; padding: 24px 16px 18px; border-right: 1px solid var(--line); background: var(--bg); z-index: 5; }
+.cn.boot .cn-rail { animation: cnSlide .45s var(--ease) both; }
 .cn-rail-h { display: flex; flex-direction: column; gap: 10px; padding: 0 8px; }
 .cn-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink) !important; text-decoration: none; }
 .cn-brand .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--acc); display: grid; place-items: center; overflow: hidden; }
@@ -102,7 +103,8 @@ body.cn-body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15
 
 /* ---------------- what needs you ---------------- */
 .nd { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-.nd-c { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 152px; box-sizing: border-box; padding: 20px 22px 18px; border-radius: 18px; background: var(--pane); border: 1px solid var(--line); color: var(--ink) !important; text-decoration: none; transition: transform .3s var(--ease), box-shadow .3s, border-color .2s; animation: cnRise .6s var(--ease) both; animation-delay: calc(var(--i, 0) * 70ms + 120ms); }
+.nd-c { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 152px; box-sizing: border-box; padding: 20px 22px 18px; border-radius: 18px; background: var(--pane); border: 1px solid var(--line); color: var(--ink) !important; text-decoration: none; transition: transform .3s var(--ease), box-shadow .3s, border-color .2s; }
+.cn-in .nd-c { animation: cnRise .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms + 80ms); }
 a.nd-c:hover { transform: translateY(-4px); box-shadow: var(--lift); }
 .nd-c b { font-size: 19px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; padding-right: 22px; }
 .nd-k { font-size: 13px; font-weight: 600; }
@@ -352,12 +354,14 @@ tr.go:hover .lg { transform: scale(1.08) rotate(-4deg); }
 .cn-signcard .link:hover { text-decoration: underline; }
 
 /* ---------------- entrances ---------------- */
-.cn-in .rise { animation: cnRise .6s var(--ease) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.cn-in .rise { animation: cnRise .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms); }
+.cn-quick { animation: cnQuick .18s ease-out both; }
+@keyframes cnQuick { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .cn-in .bars i { animation: cnGrowY .8s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms + 300ms); }
-.cn-in tr.go, .rows-in tr.go { animation: cnRise .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 35ms + 250ms); }
-.rows-in tr.go { animation-delay: calc(var(--i, 0) * 30ms); }
-.cn-in .tbar i, .rows-in .tbar i, .cn-in .life-fill { animation: cnGrowX 1s var(--ease) .45s both; }
-.cn-in .tl li { animation: cnRise .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 45ms + 300ms); }
+.cn-in tr.go, .rows-in tr.go { animation: cnRise .35s var(--ease) both; animation-delay: calc(min(var(--i, 0), 8) * 25ms + 180ms); }
+.rows-in tr.go { animation-delay: calc(min(var(--i, 0), 8) * 20ms); }
+.cn-in .tbar i, .rows-in .tbar i, .cn-in .life-fill { animation: cnGrowX .7s var(--ease) .3s both; }
+.cn-in .tl li { animation: cnRise .35s var(--ease) both; animation-delay: calc(min(var(--i, 0), 8) * 30ms + 200ms); }
 .rows-in .empty { animation: cnFade .3s ease both; }
 @keyframes cnRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes cnSlide { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }

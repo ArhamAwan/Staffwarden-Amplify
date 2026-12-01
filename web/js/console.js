@@ -129,7 +129,14 @@ function countUp(scope) {
     el.textContent = fmt(0); requestAnimationFrame(step);
   }
 }
-function enter(main) { main.classList.remove('cn-in'); void main.offsetWidth; main.classList.add('cn-in'); setTimeout(() => main.classList.remove('cn-in'), 2200); countUp(main); }
+let introduced = false;
+function enter(main) {
+  if (!main) return;
+  if (introduced) { main.classList.remove('cn-quick'); void main.offsetWidth; main.classList.add('cn-quick'); return; }
+  introduced = true;
+  main.classList.add('cn-in'); setTimeout(() => main.classList.remove('cn-in'), 1600); countUp(main);
+  setTimeout(() => document.getElementById('st').classList.remove('boot'), 1200);
+}
 function toast(msg, bad = false) {
   document.querySelectorAll('.cn-toast').forEach((t) => t.remove());
   const t = document.createElement('div'); t.className = `cn-toast${bad ? ' bad' : ''}`; t.setAttribute('role', 'status'); t.innerHTML = `<i></i>${esc(msg)}`;
@@ -157,13 +164,19 @@ const envChips = () => (env ? `<ul class="cn-envs" aria-label="Service"><li clas
 const signOut = '<button class="cn-btn ghost" type="button" id="out">' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/></svg><span>Sign out</span></button>';
 // signing out ends the session on the server too, not just in this tab
 function wireOut() {
+  if (!root.querySelector('[aria-busy="true"]')) clearTimeout(skelTimer);
   const b = $('#out'); if (b) b.addEventListener('click', () => { const t = token; setToken(null); if (t) fetch('/api/console/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}` }, keepalive: true }).catch(() => {}); signIn(); });
   const th = $('#theme'); if (th) th.addEventListener('click', () => { setTheme(themeNow() === 'dark' ? 'light' : 'dark'); const n = root.querySelector('.cn-rail'); if (n) { const tmp = document.createElement('div'); tmp.innerHTML = top(); n.replaceWith(tmp.firstElementChild); wireOut(); root.querySelector('#theme').focus(); } });
 }
 // light or dark, remembered on this computer; the computer's own setting until you choose
 function setTheme(t) { document.documentElement.dataset.cnTheme = t; try { localStorage.setItem('sw-console-theme', t); } catch { /* fine */ } const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#121513' : '#EDEFEA'; }
 { let t = null; try { t = localStorage.getItem('sw-console-theme'); } catch { /* fine */ } setTheme(t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')); }
+let skelTimer = null;
 function skeleton(detail) {
+  clearTimeout(skelTimer);
+  skelTimer = setTimeout(() => drawSkeleton(detail), 220);
+}
+function drawSkeleton(detail) {
   root.innerHTML = `${top()}<main class="cn-wrap" aria-busy="true"><span class="sr">Loading</span>${detail ? '<div class="sk" style="height:118px"></div>' : '<div class="sk" style="height:64px;width:min(420px,100%)"></div><div class="nd">' + '<div class="sk" style="height:150px"></div>'.repeat(3) + '</div>'}
     <div class="sk" style="height:112px"></div><div class="sk" style="height:${detail ? 160 : 380}px"></div></main>`;
   wireOut();
@@ -177,11 +190,21 @@ const SORTS = {
   name: (c) => c.name.toLowerCase(), status: (c) => (c.due_for_deletion ? 0 : c.status === 'past_due' ? 1 : c.status === 'trial' ? 2 : c.status === 'active' ? 3 : 4),
   people: (c) => c.seats || 0, month: (c) => c.monthly_cents || c.after_trial_cents || 0, created: (c) => c.created_at || '', used: (c) => c.last_used_at || '',
 };
-async function overview() {
-  if (!lastOverview) skeleton(false);
+let extras = { rel: null, enc: null, at: 0 };
+function freshenExtras() {
+  if (Date.now() - extras.at < 60000) return;
+  extras.at = Date.now();
+  Promise.all([call('GET', '/api/console/releases').catch(() => null), call('GET', '/api/console/encryption').catch(() => null)]).then(([rel, enc]) => {
+    extras = { rel, enc, at: Date.now() };
+    if (here() === 'companies' && !/^#\/(c|demo)\//.test(location.hash) && document.activeElement?.id !== 'find') overview(true); else refreshRail();
+  });
+}
+async function overview(quiet = false) {
+  if (!lastOverview && !quiet) skeleton(false);
   let d;
-  let rel = null, enc = null;
-  try { [d, rel, enc] = await Promise.all([call('GET', '/api/console/overview'), call('GET', '/api/console/releases').catch(() => null), call('GET', '/api/console/encryption').catch(() => null)]); } catch { return; }
+  try { d = await call('GET', '/api/console/overview'); } catch { return; }
+  const { rel, enc } = extras;
+  freshenExtras();
   const first = !lastOverview; lastOverview = d; env = { mail: d.mail, payments: d.payments }; waiting = d.requests_waiting || 0;
   rail.companies = d.companies.length;
   const earlyDesk = rel ? rel.releases.filter((r) => r.kind === 'desktop' && r.audience !== 'everyone' && !r.paused && r.version) : [];
@@ -252,7 +275,7 @@ async function overview() {
   };
   const slide = () => { const on = root.querySelector('.seg [aria-pressed="true"]'), ind = root.querySelector('.seg .ind'); if (on && ind) { ind.style.left = `${on.offsetLeft}px`; ind.style.width = `${on.offsetWidth}px`; } };
   draw(false); slide();
-  if (first) enter(main); else countUp(main);
+  if (!quiet) enter(main);
   root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; root.querySelectorAll('[data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); slide(); draw(true); }));
   $('#find').addEventListener('input', (e) => { find = e.target.value; draw(false); });
   $('#list').addEventListener('click', (e) => {
@@ -329,7 +352,7 @@ async function company(slug, again = false) {
     </div></main>`;
   wireOut();
   const main = $('.cn-wrap');
-  if (!again) enter(main); else countUp(main);
+  if (!again) enter(main);
   const act = async (btn, path, body, done) => {
     btn.disabled = true;
     try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/${path}`, body); toast(done); lastOverview = null; await company(slug, true); }
@@ -573,6 +596,7 @@ function demoDone() {
 const opsApi = { call, top, get root() { return root; }, esc, toast, wireOut, get signOut() { return signOut; }, enter, skeleton, confirmDlg, rail, refreshRail, ago };
 function route() {
   if (!token) return signIn();
+  const on = here(); root.querySelectorAll('.cn-nav a').forEach((a, i) => { if (NAV[i] && NAV[i][0] === on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const m = /^#\/c\/([a-z0-9-]+)/.exec(location.hash);
   window.scrollTo(0, 0);
   if (/^#\/requests/.test(location.hash)) return requests();
@@ -584,5 +608,5 @@ function route() {
   return m ? company(m[1]) : overview();
 }
 window.addEventListener('hashchange', route);
-document.getElementById('st').classList.add('cn');
+document.getElementById('st').classList.add('cn', 'boot');
 route();

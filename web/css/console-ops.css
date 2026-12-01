@@ -53,7 +53,8 @@
 .rl-arrow svg { width: 26px; height: 26px; stroke-width: 1.8; animation: rlNudge 1.8s ease-in-out 1.2s infinite; }
 .rl-b { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 16px; border: 1px solid var(--line); transition: transform .3s var(--ease), box-shadow .3s; }
 .rl-b:hover { transform: translateY(-3px); box-shadow: var(--lift); }
-.rl-b.early { border: 2px solid var(--warn-line); background: color-mix(in srgb, var(--warn-soft) 45%, var(--pane)); animation: cnRise .6s var(--ease) both, rlGlow 2.6s ease-out 1.2s 3; animation-delay: calc(var(--i, 0) * 80ms + 200ms), 1.2s; }
+.rl-b.early { border: 2px solid var(--warn-line); background: color-mix(in srgb, var(--warn-soft) 45%, var(--pane)); }
+.cn-in .rl-b.early { animation: cnRise .45s var(--ease) both, rlGlow 2.6s ease-out 1s 2; animation-delay: calc(var(--i, 0) * 60ms + 120ms), 1s; }
 .rl-bh { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rl-bh h3 { margin: 0; font-size: 30px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .rl-note { margin: 0; color: var(--ink2); font-size: 14px; }
