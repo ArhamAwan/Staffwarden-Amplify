@@ -858,7 +858,7 @@ async function boot() {
   if (!s.user) { if (shown) return; return loginView(s.serverUrl, 'Cannot reach the server. Check your internet connection.', s.fixedServer); }
   me = s.user; settings = s.settings || settings; tz = s.user.tz_offset_min ?? tz;
   if (!s.user.consented) { const pc = s.user.policy_changes; return pc && pc.reaccept && ((pc.news || []).length || (pc.settings || []).length) ? changesView(pc) : policyView(); }
-  if (shown) { refreshLists(true); return; }
+  if (shown) { bodyKey = null; if (lastStatus) update(lastStatus); refreshLists(true); return; }
   const [p] = await (early || Promise.all([API.projects(), loadTasks()]));
   projects = Array.isArray(p) ? p : [];
   mainView(s.status);

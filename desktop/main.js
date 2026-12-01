@@ -831,7 +831,7 @@ handle('quick-state', async () => {
   if (!config.token) return { loggedIn: false, serverUrl: config.serverUrl, fixedServer: FIXED_SERVER };
   const b = bootCache && bootCache.server === String(config.serverUrl || '') ? bootCache : null;
   const u = user || (b && b.user);
-  if (!u || !b || !Array.isArray(b.projects)) return { loggedIn: true, cached: false };
+  if (!u || !u.capabilities || !b || !Array.isArray(b.projects)) return { loggedIn: true, cached: false };   // a copy from before the switches existed is not shown: it would draw every control, then change
   return { loggedIn: true, cached: true, user: u, settings: settings || b.settings || null, projects: b.projects, tasks: b.tasks || [], serverUrl: config.serverUrl, status: status() };
 });
 
@@ -994,7 +994,7 @@ app.whenReady().then(() => {
   loadConfig();
   loadBoot();
   // Start from the switches this person had last time, so the first screen is already right and the app never flashes the full set.
-  if (config.token && bootCache && bootCache.server === String(config.serverUrl || '') && bootCache.user) { caps = bootCache.user.capabilities || {}; capsKnown = true; }
+  if (config.token && bootCache && bootCache.server === String(config.serverUrl || '') && bootCache.user && bootCache.user.capabilities) { caps = bootCache.user.capabilities; capsKnown = true; }
   build();
   // Start with the computer, so a timer that was running before a restart carries on by itself.
   // Starting with the computer is the person's choice (it is their computer): off unless they turn it on.
