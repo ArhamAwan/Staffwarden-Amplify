@@ -432,6 +432,9 @@ function buildActs(st) {
   const err = $('err');
   if (!st.active) {
     const paused = me && me.account && me.account.paused;
+    const cpx = (me && me.capabilities) || {};
+    // can't stop the timer and the shift is over: nothing to start until the next shift
+    if (cpx.no_stop && st.shiftOver) { box.append(el('div', { class: 'note', id: 'shiftdone', role: 'status' }, ico('clock'), el('span', {}, `Your shift is over. The timer can start again from ${st.shiftStart || 'your next shift'}.`))); return; }
     box.append(el('button', { class: 'btn go wide big', id: 'start', disabled: !allowed || paused, title: !allowed ? 'Allow screen recording first' : null, onclick: async (e) => {
       err.textContent = ''; e.currentTarget.disabled = true;
       const r = await API.start(selectedProject ? Number(selectedProject) : null, selectedTask ? Number(selectedTask) : null);
@@ -802,12 +805,17 @@ function update(st) {
   // the company's switches (no stop, no breaks, hidden screenshots) arrive with every status, so a change in the console shows up here without a restart
   if (st.caps && me) me.capabilities = st.caps;
   const cp = (me && me.capabilities) || {};
-  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}`;
+  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${st.shiftOver ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}`;
   { // screenshot tile and card: shown unless the company keeps screenshots from its staff
     const hs = !!cp.hide_shots, t = $('t-shots'), pv = $('privtext'), grid = document.querySelector('.tiles');
     if (t && t.closest('.tile')) t.closest('.tile').style.display = hs ? 'none' : '';
     if (pv && pv.closest('.card')) pv.closest('.card').style.display = hs ? 'none' : '';
-    if (grid) grid.style.gridTemplateColumns = hs ? 'repeat(2, minmax(0, 1fr))' : '';
+    // no breaks on this account: no break tile or break colour to explain
+    const nb = !!cp.no_breaks, bt = $('t-break');
+    if (bt && bt.closest('.tile')) bt.closest('.tile').style.display = nb ? 'none' : '';
+    document.querySelectorAll('.legend i.b').forEach((i) => { if (i.parentElement) i.parentElement.style.display = nb ? 'none' : ''; });
+    const shown = 3 - (hs ? 1 : 0) - (nb ? 1 : 0);
+    if (grid) grid.style.gridTemplateColumns = shown < 3 ? `repeat(${shown}, minmax(0, 1fr))` : '';
   }
   if (key !== bodyKey) { bodyKey = key; buildTask(st); buildActs(st); buildMyTasks(st); }
   const mode = st.paused ? 'brk' : st.running ? (st.idle ? 'idl' : 'run') : 'off';

@@ -385,7 +385,7 @@ async function installUpdate() {
 function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return [h, m, x].map((n) => String(n).padStart(2, '0')).join(':'); }
 function status() {
   const sh = shiftState();
-  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, caps: capsKnown ? caps : null };
+  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, shiftStart: user && user.shift_start ? ampm(hhmm(user.shift_start)) : null, caps: capsKnown ? caps : null };
 }
 
 // ---------- the end of the shift ----------
@@ -903,6 +903,8 @@ handle('relaunch', async () => {
 });
 
 handle('start', async (projectId, taskId) => {
+  // staff who can't stop the timer don't start it after their shift: it would only stop again a minute later
+  { const sh = shiftState(); if (caps.no_stop && sh.over) return { error: `Your shift ended at ${sh.endText}. The timer can start again from ${ampm(hhmm(user && user.shift_start))}.`, code: 'shift-over' }; }
   if (screenPermission() !== 'granted') {
     await requestScreenAccess();
     push();
