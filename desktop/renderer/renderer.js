@@ -284,9 +284,17 @@ function wizardSteps(review) {
   if (!review && me && me.policy_updated) list[0].points.unshift(['warn', 'Some details changed', 'Some details changed since you last agreed. Please read it and agree again.']);
   return list;
 }
+// which company this app is signed in to: its colour and first letter (the same ones the sign-in screen showed), then its name
+function companyChip() {
+  const a = me && me.account, name = a && a.name;
+  if (!name) return null;
+  return el('span', { class: 'co', title: `Signed in to ${name}` },
+    el('i', { class: 'cl', style: `background:${colorOf(a.slug || name)}`, 'aria-hidden': 'true' }, (name.trim()[0] || '?').toUpperCase()),
+    el('span', { class: 'cn' }, name));
+}
 function topBar(menu = true) {
   return el('header', { class: 'top' }, owl(), el('span', { class: 'wm' }, 'Staffwarden'),
-    el('span', { class: 'co', title: (me && me.account && me.account.name) || '' }, (me && me.account && me.account.name) || ''), el('span', { class: 'sp' }),
+    companyChip(), el('span', { class: 'sp' }),
     menu ? el('button', { class: 'ib', id: 'menubtn', 'aria-label': 'Menu', title: 'Menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('menu', e.currentTarget) }, ico('more')) : null);
 }
 function factsCard(points) {
