@@ -77,6 +77,8 @@ const EMP_NAV = [
   ['attendance', 'Attendance', 'cal'], ['timeoff', 'Time off', 'sun'], ['remote', 'Remote work', 'home'], ['profile', 'Profile', 'user'],
 ];
 const isMgr = () => S.me && (S.me.role === 'owner' || S.me.role === 'manager');
+// a company can keep staff from seeing their own screenshots; the server already returns nothing, so the page goes too
+const shotsHidden = () => !!(S.me && !isMgr() && S.me.capabilities && S.me.capabilities.hide_shots);
 // HR (and the owner) also get payroll and people's records; everyone who is paid gets their own Pay page
 const isHR = () => S.me && (S.me.role === 'owner' || !!S.me.hr);
 const HR_PAGES = { payroll, hr: hrPage, expenses, 'hr-import': importPage };
@@ -87,6 +89,7 @@ const routes = () => {
   const base = isMgr()
     ? { ...MGR, team: teamPage, expenses, ...(S.me.role === 'owner' ? { settings: settingsPage, locations: locationsPage, shotrates } : {}), ...(S.me.role !== 'owner' || S.me.dev_owner ? { pay } : {}), ...(isHR() ? HR_PAGES : {}) }
     : { ...EMP, pay, ...(isHR() ? HR_PAGES : {}) };
+  if (shotsHidden()) delete base.screenshots;
   const lb = S.me.leaderboard ? { leaderboard } : {};
   const dev = S.me.is_dev ? { dev: devHome, 'dev-apps': devApps, 'dev-errors': devErrors, 'dev-tools': devTools } : {};
   const all = god() ? { ...base, ...lb, ...dev, '': godHome } : { ...base, ...lb, ...dev };
@@ -336,7 +339,7 @@ function navHtml() {
       + grp('Time', pick(MGR_NAV, ['timesheets', 'attendance', 'timeoff', 'remote', 'requests', 'reports', 'shift-report'])) + grp(isHR() ? 'HR' : 'Money', [...money, ...(S.me.role === 'owner' && !S.me.dev_owner ? [] : [payNav])])
       + grp('Manage', [['announcements', 'Announcements', 'mega'], ...MGR_NAV2.filter((n) => (n[0] !== 'settings' && n[0] !== 'locations') || S.me.role === 'owner'), ...DEV_NAV()]);
   }
-  return grp('Today', [...(god() ? [['', 'Home', 'dash'], ['me', 'Your shift', 'user']] : pick(EMP_NAV, [''])), CHAT_NAV, ...(S.me.tracks_time ? [['checkin', 'Check-in', 'checkin']] : []), ...LB_NAV(), ...pick(EMP_NAV, ['timeline', 'screenshots'])]) + grp('Work', [...pick(EMP_NAV, ['tasks', 'projects']), ...(hasClients ? [['inbox', 'Clients', 'building']] : []), ['notes', 'Notes', 'note'], ...pick(EMP_NAV, ['performance'])])
+  return grp('Today', [...(god() ? [['', 'Home', 'dash'], ['me', 'Your shift', 'user']] : pick(EMP_NAV, [''])), CHAT_NAV, ...(S.me.tracks_time ? [['checkin', 'Check-in', 'checkin']] : []), ...LB_NAV(), ...pick(EMP_NAV, shotsHidden() ? ['timeline'] : ['timeline', 'screenshots'])]) + grp('Work', [...pick(EMP_NAV, ['tasks', 'projects']), ...(hasClients ? [['inbox', 'Clients', 'building']] : []), ['notes', 'Notes', 'note'], ...pick(EMP_NAV, ['performance'])])
     + grp('Time', pick(EMP_NAV, ['timesheets', 'attendance', 'timeoff', 'remote'])) + (isHR() ? grp('HR', HR_NAV) : '') + grp('You', [['announcements', 'Announcements', 'mega'], payNav, ...pick(EMP_NAV, ['profile'])]) + (S.me.is_dev ? grp('Build', DEV_NAV()) : '');
 }
 function buildShell() {

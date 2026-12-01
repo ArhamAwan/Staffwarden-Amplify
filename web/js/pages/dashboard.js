@@ -592,7 +592,7 @@ const ME_SECS_ALL = [
   { k: 'team', t: 'Everyone, right now', s: 'Who else is working' },
   { k: 'myshots', t: 'Your screenshots', s: 'The latest from today' },
 ];
-const meSecs = () => ME_SECS_ALL.filter((d) => !d.hr || (S.me && S.me.hr));
+const meSecs = () => ME_SECS_ALL.filter((d) => (!d.hr || (S.me && S.me.hr)) && !(d.k === 'myshots' && S.me && S.me.capabilities && S.me.capabilities.hide_shots && S.me.role !== 'owner' && S.me.role !== 'manager'));
 let meHere = null;
 function meRedraw() {
   if (!meHere || !meHere.root.isConnected) return;
