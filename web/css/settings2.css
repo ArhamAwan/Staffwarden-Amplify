@@ -283,13 +283,20 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
 @media (prefers-reduced-motion: reduce) { .sx-prog i { transition: none; } }
 
 /* the timer rules set for this company's staff (read-only) */
-.sx-rules header p { margin: 4px 0 0; color: var(--ink2); font-size: 13.5px; }
-.sx-rules ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-.sx-rules li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--pane2, rgba(127,127,127,.08)); }
-.sx-rules li svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--lilac, #8B7CF6); }
-.sx-rules li div { display: flex; flex-direction: column; gap: 2px; }
-.sx-rules li b { font-weight: 600; font-size: 14px; }
-.sx-rules li small { color: var(--ink2); font-size: 13px; }
+.sx-rules { margin: 0 0 18px; padding: 20px 22px 16px; background: var(--p3-card); border: 1px solid var(--p3-edge); border-radius: 14px; }
+.sx-rules-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.sx-rules-h h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--p3-ink); }
+.sx-rules-h p { margin: 4px 0 0; max-width: 62ch; font-size: 13.5px; line-height: 1.5; color: var(--p3-ink2); }
+.sx-rules-n { flex: none; padding: 4px 10px; border-radius: 99px; background: var(--p3-pris); border: 1px solid var(--p3-prie); color: var(--p3-prit); font-size: 12.5px; font-weight: 600; }
+.sx-rules ul { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; border-top: 1px solid var(--p3-edge); }
+.sx-rules li { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid var(--p3-edge); }
+.sx-rules-ic { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--p3-pris); color: var(--p3-prit); }
+.sx-rules-ic svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; }
+.sx-rules li div { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-top: 1px; }
+.sx-rules li b { font-weight: 600; font-size: 14px; color: var(--p3-ink); }
+.sx-rules li small { color: var(--p3-ink2); font-size: 13px; line-height: 1.45; }
+.sx-rules-f { margin: 12px 0 0; font-size: 12.5px; color: var(--p3-faint); }
+@media (max-width: 760px) { .sx-rules ul { grid-template-columns: 1fr; } .sx-rules { padding: 16px; } }
 
 /* the account note (trial, demo, payment) above Settings lines up with the content column, never under the settings menu */
 @media (min-width: 1081px) {
