@@ -646,6 +646,20 @@ function settingsSheet() {
   const drawTheme = () => themeRow.replaceChildren(el('span', { class: 'tt full' }, el('b', {}, 'Appearance'), el('small', {}, 'Match your computer, or pick one')),
     seg('Appearance', [['auto', 'Match computer'], ['light', 'Light'], ['dark', 'Dark']], themePref(), (v) => { try { localStorage.setItem('sw-theme', v); } catch { /* fine */ } applyTheme(); drawTheme(); }));
   drawTheme();
+  // which builds this person is offered: stable (only what the company has released to them) or early (the newest, right away)
+  const chRow = el('div', { class: 'set' });
+  const companyEarly = !!(me && me.update_channel_company === 'early');
+  const drawChannel = () => {
+    const cur = companyEarly ? 'early' : (me && me.update_channel) || 'stable';
+    chRow.replaceChildren(el('span', { class: 'tt full' }, el('b', {}, 'Updates'),
+      el('small', { style: 'white-space:normal;overflow:visible;text-overflow:clip' }, companyEarly ? 'Your company gets every new version as soon as it exists.' : cur === 'early' ? 'You get new versions as soon as they exist. They may have rough edges.' : 'You get versions your company has tested and released.')),
+      companyEarly ? null : seg('Updates', [['stable', 'Stable'], ['early', 'Early access']], cur, async (v) => {
+        const r = await API.setUpdateChannel(v);
+        if (r && !r.error && me) { me.update_channel = r.update_channel; const u = await API.checkUpdate(); if (u && u.answer === 'available') { updLater = null; renderUpdate(u); } }
+        drawChannel();
+      }));
+  };
+  drawChannel();
   const verMsg = el('small', { role: 'status' }, upd && upd.status === 'available' ? `Version ${upd.latest} is ready` : 'You have the latest version');
   const chk = el('button', { class: 'btn sm sec', onclick: async () => {
     chk.disabled = true; chk.textContent = 'Checking…';
@@ -670,7 +684,7 @@ function settingsSheet() {
     el('div', { class: 'scroller' },
       monitorRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, cap.auto_start ? 'Your company requires this' : 'So the timer is ready when your shift begins')), login),
-      boostRow, themeRow,
+      boostRow, themeRow, chRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, `Version ${(upd && upd.current) || ''}`), verMsg), chk)));
 }
 

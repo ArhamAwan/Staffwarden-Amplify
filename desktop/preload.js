@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('tracker', {
   boostMouse: (over) => ipcRenderer.invoke('boost-mouse', over),
   boostAnswer: (id, answer) => ipcRenderer.invoke('boost-answer', id, answer),
   boostClose: () => ipcRenderer.invoke('boost-close'),
+  setUpdateChannel: (c) => ipcRenderer.invoke('set-update-channel', c),
   boostPrefs: () => ipcRenderer.invoke('boost-prefs'),
   setBoostPrefs: (p) => ipcRenderer.invoke('set-boost-prefs', p),
 });

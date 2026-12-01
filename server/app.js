@@ -375,6 +375,9 @@ function createApp(opts = {}) {
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
       capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: !!c.no_breaks, no_stop: !!c.no_stop, auto_start: !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet }; })(),
+      // which app builds they are offered: their own pick (stable, or early = the newest right away), and whether their company already gets everything
+      update_channel: u.update_channel === 'early' ? 'early' : 'stable',
+      update_channel_company: opts.tenant && opts.tenant.desktopRelease && opts.tenant.desktopRelease().channel === 'early' ? 'early' : 'stable',
       // how they arranged their dashboard: { page: [[section, shown], ...] }
       dash_layout: (() => { try { return u.dash_layout ? JSON.parse(u.dash_layout) : {}; } catch { return {}; } })(),
     };
@@ -534,12 +537,12 @@ function createApp(opts = {}) {
     }
     // A newer desktop app on the server: everyone whose app is older hears about it once per version
     // (bell, browser and desktop pop-ups; older apps without the in-app updater included).
-    for (const u of db.prepare("SELECT id, app_version, app_platform FROM users WHERE active = 1 AND app_version IS NOT NULL AND app_platform IS NOT NULL").all()) {
+    for (const u of db.prepare("SELECT id, app_version, app_platform, update_channel FROM users WHERE active = 1 AND app_version IS NOT NULL AND app_platform IS NOT NULL").all()) {
       const [platform, arch] = u.app_platform.split(' ');
       const latest = latestApp(platform, arch);
       if (!latest.version) continue;
       // only nudge toward a build this company is cleared for (a staged release may hold it on an older one)
-      const offer = desktopGate().offer;
+      const offer = desktopGate(u).offer;
       const target = offer ? (cmpVersion(offer, latest.version) < 0 ? offer : latest.version) : null;
       if (!target || cmpVersion(target, u.app_version) <= 0) continue;
       const canSelfUpdate = cmpVersion(u.app_version, '0.9.4') >= 0;
@@ -601,7 +604,7 @@ function createApp(opts = {}) {
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
     POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
     isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, hideShotsFrom,
-    saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), latestApp: (p, a) => latestApp(p, a), desktopGate: () => desktopGate(),
+    saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), latestApp: (p, a, c) => latestApp(p, a, c), desktopGate: (u) => desktopGate(u), tryUser: (req) => { try { const x = authUser(req); return x && x.kind !== 'client' ? x : null; } catch { return null; } },
     // set when this company runs on the shared Staffwarden service (one app per company): its account and
     // email. Without it (one company on its own server) everything works as before and nothing is billed.
     tenant: opts.tenant || null, mail: opts.mail ? (kind, to, ...rest) => (String(to || '').includes('@') ? opts.mail(kind, to, ...rest) : Promise.resolve({ sent: false, skipped: 'no email' })) : null,
@@ -694,19 +697,22 @@ function createApp(opts = {}) {
   // Staged desktop releases: a company is only required onto (and nudged toward) a build that has been
   // released to it. With no staged desktop releases, this is today's behaviour (newest is required).
   function newestBuild() { const d = listDownloads().find((x) => x.version); return d ? d.version : null; }
-  function desktopGate() {
+  // `cap` is the newest build this person may be offered (null = no limit). A person on the early channel
+  // (their own choice) is always offered the newest build; a staged company's other people only what it is cleared for.
+  function desktopGate(u) {
     const newest = newestBuild();
     const st = opts.tenant && opts.tenant.desktopRelease ? opts.tenant.desktopRelease() : null;
-    if (!st || !st.staged) return { require: cfg.requireLatestApp !== false, offer: newest };
+    if (u && u.update_channel === 'early') return { require: cfg.requireLatestApp !== false, offer: newest, cap: null };
+    if (!st || !st.staged) return { require: cfg.requireLatestApp !== false, offer: newest, cap: null };
     // cleared for the newest build -> require it; not cleared -> don't force, offer only what they're cleared for
     const cleared = st.cleared;
     const onNewest = cleared && newest && cmpVersion(cleared, newest) >= 0;
-    return { require: cfg.requireLatestApp !== false && !!onNewest, offer: cleared || null };
+    return { require: cfg.requireLatestApp !== false && !!onNewest, offer: cleared || null, cap: cleared || '0.0.0' };
   }
-  function latestApp(platform, arch) {
+  function latestApp(platform, arch, cap) {
     const kind = platform === 'win32' ? 'windows' : platform === 'darwin' ? (arch === 'arm64' ? 'mac-arm' : 'mac-intel') : null;
     if (!kind) return { version: null };
-    const f = listDownloads().find((d) => d.kind === kind && d.version && (kind === 'windows' ? /\.exe$/i.test(d.file) : /\.zip$/i.test(d.file)));
+    const f = listDownloads().find((d) => d.kind === kind && d.version && (!cap || cmpVersion(d.version, cap) <= 0) && (kind === 'windows' ? /\.exe$/i.test(d.file) : /\.zip$/i.test(d.file)));
     if (!f) return { version: null };
     let notes = '';
     try { notes = fs.readFileSync(path.join(dlDir, 'release-notes.txt'), 'utf8').trim().slice(0, 1500); } catch { /* optional */ }

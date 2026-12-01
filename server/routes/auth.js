@@ -104,7 +104,15 @@ module.exports = (ctx) => {
   });
   // installers for the desktop app (public, so the sign-in page can offer them)
   route('GET', '/api/downloads', () => ctx.listDownloads());
-  route('GET', '/api/app/latest', ({ query }) => ctx.latestApp(query.get('platform'), query.get('arch')));
+  // what the asking computer is offered: signed in, it is the newest build its person may have (their channel, their company's staged releases)
+  route('GET', '/api/app/latest', ({ req, query }) => { const u = ctx.tryUser ? ctx.tryUser(req) : null; const g = u && ctx.desktopGate ? ctx.desktopGate(u) : null; return ctx.latestApp(query.get('platform'), query.get('arch'), g ? g.cap : null); });
+  // the person's own update channel: 'early' gets the newest app the moment it exists, 'stable' only builds their company has been given
+  route('POST', '/api/me/update-channel', ({ user, body }) => {
+    need(body && ['stable', 'early'].includes(body.channel), 400, 'Choose stable or early');
+    db.prepare('UPDATE users SET update_channel = ? WHERE id = ?').run(body.channel === 'early' ? 'early' : null, user.id);
+    audit(user, 'user.update_channel', user.id, body.channel);
+    return { update_channel: body.channel };
+  });
 
   // ?for=me: what applies to the person asking (their team's settings over the company's); the desktop app
   // asks this way. Without it, the company's settings (the Settings page).
@@ -153,7 +161,7 @@ module.exports = (ctx) => {
     if (!want || user.kind === 'client') return s;
     const e = ctx.effective(user);
     return { ...s, blur_shots: e.blur_shots, capture_screens: e.capture_screens, employees_can_delete_shots: e.employees_can_delete_shots,
-      idle_limit_min: e.idle_limit_min, active_window_secs: e.active_window_secs, blackout_categories: e.blackout_categories, mine: true };
+      require_latest_app: ctx.desktopGate ? ctx.desktopGate(user).require : s.require_latest_app, idle_limit_min: e.idle_limit_min, active_window_secs: e.active_window_secs, blackout_categories: e.blackout_categories, mine: true };
   }
 
   route('GET', '/api/events', () => ({ sse: true }), { client: true });

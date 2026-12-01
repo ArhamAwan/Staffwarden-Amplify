@@ -291,7 +291,7 @@ function build() {
   // whose work is queued: kept with the sign-in, so even an offline start tags new work correctly
   if (config.token && config.owner) queue.setOwner(config.owner);
   client = makeClient();
-  updater = new Updater({ baseUrl: config.serverUrl, version: app.getVersion(), dir: updDir(), onChange: onUpdateChange, fetchImpl: netFetch, updateKey: UPDATE_KEY });
+  updater = new Updater({ baseUrl: config.serverUrl, version: app.getVersion(), dir: updDir(), onChange: onUpdateChange, fetchImpl: netFetch, updateKey: UPDATE_KEY, getToken: () => config.token });
   tracker = new Tracker({
     client, queue, capture: captureScreens, idleSecs: () => powerMonitor.getSystemIdleTime(), endOnWake: (a, b) => endOnWake(a, b),
     store: new FileStore(path.join(app.getPath('userData'), 'tracker-state.json')),
@@ -752,6 +752,7 @@ handle('boost-data', () => boostNow);
 handle('boost-mouse', (over) => { if (boostWin && !boostWin.isDestroyed()) boostWin.setIgnoreMouseEvents(!over, { forward: true }); return { ok: true }; });
 handle('boost-answer', (id, answer) => client.req('POST', `/api/boost/${Number(id)}/answer`, { answer: answer === 'chai' ? 'chai' : 'boosted' }));
 handle('boost-close', () => { if (boostWin && !boostWin.isDestroyed()) boostWin.close(); return { ok: true }; });
+handle('set-update-channel', async (ch) => { const r = await client.req('POST', '/api/me/update-channel', { channel: ch === 'early' ? 'early' : 'stable' }); if (r && !r.error) { if (user) user.update_channel = r.update_channel; checkForUpdate(); } return r; });
 handle('boost-prefs', () => client.req('GET', '/api/me/boost-prefs'));
 handle('set-boost-prefs', (p) => client.req('PUT', '/api/me/boost-prefs', { ...(p && 'popup' in p ? { popup: p.popup } : {}), ...(p && 'corner' in p ? { corner: p.corner } : {}) }));
 handle('panel-info', () => panelInfo());

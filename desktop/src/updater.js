@@ -29,7 +29,8 @@ function signedBy(key, file, sha256, sig) {
 }
 
 class Updater {
-  constructor({ baseUrl, version, platform = process.platform, arch = process.arch, dir, fetchImpl = globalThis.fetch, onChange = () => {}, updateKey = null }) {
+  constructor({ baseUrl, version, platform = process.platform, arch = process.arch, dir, fetchImpl = globalThis.fetch, onChange = () => {}, updateKey = null, getToken = () => null }) {
+    this.getToken = getToken;
     Object.assign(this, { baseUrl: String(baseUrl || '').replace(/\/+$/, ''), version, platform, arch, dir, fetch: fetchImpl, onChange });
     // With a release key built in, only installers signed with it are offered or installed.
     this.key = null;
@@ -46,7 +47,7 @@ class Updater {
     if (['downloading', 'installing'].includes(this.state.status)) return this.state;
     let info;
     try {
-      const res = await this.fetch(`${this.baseUrl}/api/app/latest?platform=${this.platform}&arch=${this.arch}`, { signal: AbortSignal.timeout(20000) });
+      const res = await this.fetch(`${this.baseUrl}/api/app/latest?platform=${this.platform}&arch=${this.arch}`, { signal: AbortSignal.timeout(20000), headers: this.getToken() ? { Authorization: 'Bearer ' + this.getToken() } : {} });
       if (!res.ok) throw new Error(`the server answered ${res.status}`);
       info = await res.json();
     } catch (e) {

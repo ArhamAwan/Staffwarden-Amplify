@@ -134,11 +134,13 @@ module.exports = (ctx) => {
 
   // The timer only starts from the newest desktop app the server offers for that computer. A session that
   // is already running carries on; pausing, resuming and stopping always work.
-  function needLatestApp(req) {
+  function needLatestApp(req, user) {
     if (cfg.requireLatestApp === false) return;
+    const gate = ctx.desktopGate ? ctx.desktopGate(user) : null;
+    if (gate && !gate.require) return;
     const m = /^(\d{1,4}\.\d{1,4}\.\d{1,4}) (darwin|win32|linux) (x64|arm64|ia32)$/.exec(String(req.headers['x-workhelm-app'] || ''));
     if (!m) return;
-    const latest = ctx.latestApp(m[2], m[3]);
+    const latest = ctx.latestApp(m[2], m[3], gate ? gate.cap : null);
     if (!latest.version || ctx.cmpVersion(latest.version, m[1]) <= 0) return;
     const self = ctx.cmpVersion(m[1], '0.9.4') >= 0;
     need(false, 426, `Update Staffwarden to ${latest.version} to start your timer. ${self ? 'Press Update in the app; it takes about a minute.' : 'Download it from the Staffwarden website and install it over this one.'}`);
@@ -146,7 +148,7 @@ module.exports = (ctx) => {
 
   route('POST', '/api/timer/start', ({ user, body, req }) => {
     needConsentNow(user);
-    needLatestApp(req);
+    needLatestApp(req, user);
     const loc = ctx.geofence.onStart(user, req);   // in "stop the timer" mode, refuses a start away from a work location
     let projectId = null, taskId = null;
     if (body.project_id != null) {

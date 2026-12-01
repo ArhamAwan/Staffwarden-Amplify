@@ -90,3 +90,15 @@ test('a desktop release is not forced on a company it was not released to', asyn
   const listing = await call('GET', '/api/console/releases');
   assert.ok(listing.releases.find((r) => r.key === 'desk26' && r.reach === listing.company_count));
 });
+
+test('a person can opt into early access for themselves, and only themselves', async () => {
+  const dl = path.join(dataDir, 'downloads');
+  fs.writeFileSync(path.join(dl, 'Staffwarden-2.7.0-mac.zip'), 'zip2');
+  await call('POST', '/api/console/releases/desk27', { title: 'Desktop 2.7', kind: 'desktop', version: '2.7.0', audience: 'chosen', companies: ['haram'] });
+  const g = P.tenantApp('other').ctx.desktopGate;
+  assert.equal(g({}).offer, '2.6.0', 'stable person at a company not given 2.7: still offered only 2.6');
+  assert.equal(g({}).cap, '2.6.0');
+  const early = g({ update_channel: 'early' });
+  assert.equal(early.offer, '2.7.0', 'early person is offered the newest build');
+  assert.equal(early.cap, null, 'and is not capped');
+});

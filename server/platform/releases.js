@@ -99,7 +99,7 @@ function mountReleases({ on, consoleUser, store, iso, now, need, row, slugs, eve
   // whether staged desktop releases are in use at all, and the version this company is cleared for
   function desktopState(slug) {
     const staged = list().some((r) => r.kind === 'desktop');
-    return { staged, cleared: desktopReleaseFor(slug) };
+    return { staged, cleared: desktopReleaseFor(slug), channel: channelOf(slug) };
   }
   return { list, has, releasedFeatures, desktopReleaseFor, desktopState, startingChannel, cmp };
 }

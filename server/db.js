@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 42;
+const SCHEMA_VERSION = 43;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -83,6 +83,7 @@ function openDb(file = ':memory:') {
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
+  if (version === 42) return migrateV43(db);
   if (version === 41) return migrateV42(db);
   if (version === 40) return migrateV41(db);
   if (version === 39) return migrateV40(db);
@@ -1427,6 +1428,20 @@ function migrateV42(db) {
   db.exec('BEGIN');
   try {
     addColumn(db, 'users', 'dash_layout', 'TEXT');
+    db.exec('PRAGMA user_version = 42');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV43(db);
+}
+
+// v43: each person's own choice of update channel: 'early' (the newest app the moment it exists) or empty (stable)
+function migrateV43(db) {
+  db.exec('BEGIN');
+  try {
+    addColumn(db, 'users', 'update_channel', 'TEXT');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {
