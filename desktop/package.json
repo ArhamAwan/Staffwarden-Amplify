@@ -1,7 +1,7 @@
 {
   "name": "workhelm-desktop",
   "productName": "Staffwarden",
-  "version": "0.9.51",
+  "version": "0.9.52",
   "private": true,
   "description": "Staffwarden desktop app: visible, consent-based time tracking.",
   "author": "Staffwarden",

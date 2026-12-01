@@ -106,6 +106,7 @@ let win, tray, panel, tracker, queue, client, updater, user = null, settings = n
 // suppresses the local "Screenshot captured" pop-up below); auto_start, no_stop and no_breaks change
 // what this app shows and allows.
 let caps = {};
+let capsKnown = false;   // false until this sign-in's company switches are known (from the last run or the server), so the screen never guesses them
 // Every request says which app version this is, so the owner can see on the People page who needs to update.
 // the version, and the computer's own time zone (offered to managers as a suggestion for this person's zone)
 const APP_HEADERS = { 'X-Workhelm-App': `${app.getVersion()} ${process.platform} ${process.arch}`, ...(() => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return z ? { 'X-Workhelm-Tz': z } : {}; } catch { return {}; } })() };
@@ -384,7 +385,7 @@ async function installUpdate() {
 function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return [h, m, x].map((n) => String(n).padStart(2, '0')).join(':'); }
 function status() {
   const sh = shiftState();
-  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, caps };
+  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, caps: capsKnown ? caps : null };
 }
 
 // ---------- the end of the shift ----------
@@ -775,6 +776,7 @@ async function loadSettings() {
 function applyUser(u) {
   user = u;
   caps = (u && u.capabilities) || {};
+  capsKnown = !!u;
   // auto_start is a company policy, not a personal preference: forced on, and the tray/settings toggle
   // is replaced with an informational line (see trayMenu and the renderer's Settings sheet). It also
   // starts the timer itself, once per shift, rather than waiting for the person to press Start.
@@ -991,6 +993,8 @@ app.whenReady().then(() => {
   }           // another Staffwarden is running; this one hands over or closes (above)
   loadConfig();
   loadBoot();
+  // Start from the switches this person had last time, so the first screen is already right and the app never flashes the full set.
+  if (config.token && bootCache && bootCache.server === String(config.serverUrl || '') && bootCache.user) { caps = bootCache.user.capabilities || {}; capsKnown = true; }
   build();
   // Start with the computer, so a timer that was running before a restart carries on by itself.
   // Starting with the computer is the person's choice (it is their computer): off unless they turn it on.
