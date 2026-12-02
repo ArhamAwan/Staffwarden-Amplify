@@ -77,6 +77,7 @@ export async function mountCapabilities(api, slug, c) {
     no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift.',
     no_breaks: 'Staff can’t start or end a break themselves. The scheduled break happens by itself, and the timer starts again when they’re back (or 15 minutes after the break ends).',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
+    shots_on_break: 'Screenshots keep being taken while staff are on a break, on the usual schedule. Never while idle or with the computer asleep. Staff are told, and asked to agree again when this is switched on.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;

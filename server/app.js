@@ -398,12 +398,12 @@ function createApp(opts = {}) {
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       // The timer rules (no stop, no breaks, auto-start) are for staff: a manager's or owner's own app and timer keep every control.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: mine && !!c.no_breaks, no_stop: mine && !!c.no_stop, auto_start: mine && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro }; })(),
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: mine && !!c.no_breaks, no_stop: mine && !!c.no_stop, auto_start: mine && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, shots_on_break: mine && !!c.shots_on_break }; })(),
       // for managers and the owner: the timer rules their staff work under (set for the company by Staffwarden)
       // early access: a break taken at the scheduled time gets 15 minutes after it ends, then the timer goes back to work
       break_grace: ctx.breakGrace ? ctx.breakGrace.forUser(u) : null,
       people_limit: isManager(u) && peopleLimit() != null ? { max: peopleLimit(), used: peopleCount() } : null,
-      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro }; })() : undefined,
+      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro, shots_on_break: !!c.shots_on_break }; })() : undefined,
       // which app builds they are offered: their own pick (stable, or early = the newest right away), and whether their company already gets everything
       update_channel: u.update_channel === 'early' ? 'early' : 'stable',
       update_channel_company: opts.tenant && opts.tenant.desktopRelease && opts.tenant.desktopRelease().channel === 'early' ? 'early' : 'stable',

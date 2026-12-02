@@ -890,6 +890,7 @@ function applyUser(u) {
     if (config.dayTzMin !== dayTz || JSON.stringify(config.shift) !== JSON.stringify(shift)) { config.dayTzMin = dayTz; config.shift = shift; try { saveConfig(); } catch { /* next time */ } }
   }
   if (u && u.shots_per_10 != null) tracker.configure({ shotsPer10: u.shots_per_10, shotsWindowMin: u.shots_window });
+  if (tracker) tracker.configure({ shotsOnBreak: !!(u && u.capabilities && u.capabilities.shots_on_break) });
   if (u && 'other_device' in u) {
     tracker.configure({ otherDevice: !!u.other_device });
     if (config.otherDevice !== !!u.other_device) { config.otherDevice = !!u.other_device; try { saveConfig(); } catch { /* next time */ } }

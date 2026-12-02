@@ -48,6 +48,7 @@ class Tracker {
     this.sessionMs = 0;
     this.log = { segs: [], days: {} };
     this.shotSlot = null; this.shotTimes = []; this.lastShotSlot = null;
+    this.shotsOnBreak = false;   // a company rule: screenshots carry on during a break (never idle or asleep)
     this.lastTickAt = null; this.lastUploadAt = 0; this.lastPingAt = 0; this.lastSavedAt = 0;
     this.recovered = null;
     this.pendingStart = null;   // a start made offline, waiting for the server to give it an entry id
@@ -63,7 +64,13 @@ class Tracker {
   // Applies server-provided settings. Never changes the schedule in the middle of a session.
   // screenshots are spread over their own stretch of minutes (5 to 60); activity stays in 10-minute blocks
   shotWinMs() { return Math.max(5, Math.min(60, Number(this.shotsWindowMin) || 10)) * 60000; }
-  configure({ slotMs, idleLimitSecs, tzOffsetMin, shotsPer10, shotsWindowMin, otherDevice, activeWindowSecs } = {}) {
+  // on a break, and the company keeps screenshots on breaks (a break chosen or scheduled; never idle or asleep)
+  breakShots() { return this.mode === 'paused' && this.shotsOnBreak && this.shotsPer10 > 0 && !!this.cur && !this.cur.auto && !['idle', 'away'].includes(this.cur.reason); }
+  configure({ slotMs, idleLimitSecs, tzOffsetMin, shotsPer10, shotsWindowMin, otherDevice, activeWindowSecs, shotsOnBreak } = {}) {
+    if (shotsOnBreak != null && !!shotsOnBreak !== this.shotsOnBreak) {
+      this.shotsOnBreak = !!shotsOnBreak;
+      if (this.mode === 'paused') { if (this.breakShots()) { this.shotSlot = null; this.plan(this.now()); } else this.shotTimes = []; }
+    }
     if (activeWindowSecs >= 2 && activeWindowSecs <= 120) { this.activeWindowSecs = activeWindowSecs; this.meter.activeIdleSecs = activeWindowSecs; }
     if (tzOffsetMin != null) this.tzOffsetMin = tzOffsetMin;
     if (otherDevice != null && !!otherDevice !== this.otherDevice) {
@@ -324,6 +331,7 @@ class Tracker {
     this.shotTimes = [];
     this.queue.add({ type: 'pause', reason, at: iso(at) });
     this.mode = 'paused';
+    if (this.breakShots()) this.plan(t);                     // the company keeps screenshots on breaks
     this.persist(true);
     this.onEvent({ type: 'paused', reason, auto, atMs: at });
     this.kick();
@@ -419,6 +427,11 @@ class Tracker {
         if (snap) this.addActivity(snap);
         this.kick();
       }
+    } else if (this.breakShots()) {
+      // on a break at a company that keeps screenshots on breaks: the same schedule, nothing else counted
+      if (slotStart(t, this.shotWinMs()) !== this.shotSlot) this.plan(t);
+      const due = this.shotTimes.filter((x) => x <= t);
+      if (due.length) { this.shotTimes = this.shotTimes.filter((x) => x > t); for (let i = 0; i < due.length; i++) await this.shoot(t); }
     }
 
     if (t - this.lastPingAt >= this.pingEveryMs) { this.lastPingAt = t; this.heartbeat().catch(() => {}); }
@@ -428,7 +441,7 @@ class Tracker {
   async shoot(t) {
     try {
       const shots = await this.capture();
-      if (this.mode !== 'running' || this.idleSince != null) return; // paused, stopped or idle while the capture was in flight: discard it
+      if (!(this.mode === 'running' && this.idleSince == null) && !this.breakShots()) return; // paused, stopped or idle while the capture was in flight: discard it
       for (const s of shots) {
         this.queue.addScreenshot({ slot_start: iso(slotStart(t, this.slotMs)), taken_at: iso(t), buf: s.buf, thumb: s.thumb, privacy: s.privacy || null });
       }

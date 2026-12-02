@@ -490,3 +490,40 @@ test('Tracker: back to work from an earlier moment (the break grace ran out whil
   await r.tracker.resume({ atMs: p2 - 5 * 60000 });
   assert.equal(Math.round(r.tracker.summary().break_secs / 60), 20, 'a moment before the break is clamped to its start');
 });
+
+test('Tracker: screenshots during breaks (a company rule) keep the schedule on a break, never idle', async () => {
+  // without the rule: a 20-minute break takes none
+  const a = rig({ shotsPer10: 2 });
+  await a.tracker.start(null);
+  await a.tracker.pause({ reason: 'lunch' });
+  const before = a.shotsTaken;
+  await a.run(20 * 60);
+  assert.equal(a.shotsTaken - before, 0, 'no screenshots on a break by default');
+
+  // with the rule: 2 every 10 minutes carry on through a 20-minute break
+  const b = rig({ shotsPer10: 2 });
+  b.tracker.configure({ shotsOnBreak: true });
+  await b.tracker.start(null);
+  await b.tracker.pause({ reason: 'lunch' });
+  const b0 = b.shotsTaken;
+  await b.run(20 * 60);
+  const onBreak = b.shotsTaken - b0;
+  assert.ok(onBreak >= 3 && onBreak <= 4, `about 4 screenshots in a 20-minute break, got ${onBreak}`);
+  assert.equal(b.tracker.status().paused, true, 'still a break: nothing else changes');
+  assert.equal(b.tracker.summary().worked_secs != null, true);
+
+  // the rule switched off mid-break: they stop straight away
+  b.tracker.configure({ shotsOnBreak: false });
+  const b1 = b.shotsTaken;
+  await b.run(10 * 60);
+  assert.equal(b.shotsTaken - b1, 0, 'switched off: none');
+
+  // an automatic pause (the computer asleep / away) never gets them, even with the rule
+  const c = rig({ shotsPer10: 2 });
+  c.tracker.configure({ shotsOnBreak: true });
+  await c.tracker.start(null);
+  await c.tracker.pause({ reason: 'away', auto: true });
+  const c0 = c.shotsTaken;
+  await c.run(15 * 60);
+  assert.equal(c.shotsTaken - c0, 0, 'never while away');
+});
