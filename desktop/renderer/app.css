@@ -135,6 +135,8 @@ html.mac .top { padding-left: 84px; }
 .btn.wide { width: 100%; }
 .btn.big { height: 52px; font-size: 15px; }
 .ctl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; position: relative; }
+/* the buttons and the notes under the timer (no Stop, scheduled break, shift over) keep the cards' spacing */
+#acts { display: flex; flex-direction: column; gap: 12px; }
 .linkbtn { color: var(--prit); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; padding: 4px 0; }
 .err { color: var(--bad); font-size: 13px; }
 .err:empty { display: none; }

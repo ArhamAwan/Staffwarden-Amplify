@@ -484,7 +484,7 @@ function buildActs(st) {
   const cap = (me && me.capabilities) || {};
   const ctl = el('div', { class: 'ctl', id: 'ctl' });
   if (st.running) { if (!cap.no_breaks) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break')); }
-  else if (st.pause && st.pause.reason === 'scheduled') box.append(el('div', { class: 'note', id: 'sched-note', role: 'status' }, ico('cup'), el('span', {}, st.breakGrace ? 'Your break is over. The timer starts again as soon as you use your computer.' : `Your scheduled break${st.schedUntil ? ` until ${st.schedUntil}` : ''}. The timer starts again by itself when you’re back.`)));
+  else if (st.pause && st.pause.reason === 'scheduled') box.append(el('div', { class: 'note', id: 'sched-note', role: 'status' }, ico('cup'), el('span', {}, st.breakGrace ? 'Nothing to press: type or move your mouse and the timer starts again.' : 'Nothing to press: the timer starts again by itself when you’re back.')));
   else ctl.append(el('button', { class: 'btn go', id: 'resume', onclick: async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; } }, ico('play'), 'Back to work'));
   if (!cap.no_stop) ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
   if (ctl.children.length) box.append(ctl);
