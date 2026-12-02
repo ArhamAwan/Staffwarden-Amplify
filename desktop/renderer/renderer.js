@@ -874,9 +874,9 @@ function update(st) {
     $('digits').textContent = hms(st.todayWorkedSecs);
     $('heroSub').textContent = st.active ? `worked today · this session ${hms(st.sessionSecs)}` : st.screenPermission !== 'granted' ? 'worked today · the timer can’t start yet' : sh ? `worked today · ${left()}` : 'worked today';
   }
-  if (bar) bar.update(st, { tz });
-  $('planleg').hidden = !(sh && sh.breakText);
-  if (sh && sh.breakText) $('plantext').textContent = `Planned break ${sh.breakText.split(/\s*[–-]\s*/)[0]}`;
+  if (bar) bar.update(st, { tz, noBreak: !!cp.no_breaks });
+  $('planleg').hidden = !(sh && sh.breakText) || !!cp.no_breaks;
+  if (sh && sh.breakText && !cp.no_breaks) $('plantext').textContent = `Planned break ${sh.breakText.split(/\s*[–-]\s*/)[0]}`;
   $('t-break').textContent = dur(st.todayBreakSecs);
   $('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
   $('t-shots').textContent = String(st.todayShots || 0);

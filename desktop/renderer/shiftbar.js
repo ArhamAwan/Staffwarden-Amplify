@@ -24,7 +24,7 @@
     let tickKey = '';
     const segEls = [];
 
-    function update(st, { tz = 0, nowMs = Date.now() } = {}) {
+    function update(st, { tz = 0, nowMs = Date.now(), noBreak = false } = {}) {
       const segs = (st && st.segments) || [];
       let a = st && st.shift ? st.shift.startMs : null, b = st && st.shift ? st.shift.endMs : null;
       if (!a || !(b > a)) { a = segs.length ? Date.parse(segs[0].s) : nowMs - 2 * H; b = Math.max(a + 9 * H, nowMs + H); }
@@ -32,7 +32,7 @@
       const pct = (ms) => `${((Math.max(a, Math.min(b, ms)) - a) / span * 100).toFixed(2)}%`;
       const width = (s, e) => `${Math.max(0.5, (Math.max(a, Math.min(b, e)) - Math.max(a, Math.min(b, s))) / span * 100).toFixed(2)}%`;
       const sh = st && st.shift;
-      if (sh && sh.breakStartMs && sh.breakEndMs > sh.breakStartMs) { plan.hidden = false; plan.style.left = pct(sh.breakStartMs); plan.style.width = width(sh.breakStartMs, sh.breakEndMs); } else plan.hidden = true;
+      if (!noBreak && sh && sh.breakStartMs && sh.breakEndMs > sh.breakStartMs) { plan.hidden = false; plan.style.left = pct(sh.breakStartMs); plan.style.width = width(sh.breakStartMs, sh.breakEndMs); } else plan.hidden = true;
       const shown = segs.map((g) => ({ t: g.t, s: Date.parse(g.s), e: Date.parse(g.e) })).filter((g) => g.e > a && g.s < b && g.e > g.s);
       shown.forEach((g, i) => {
         let n = segEls[i];
