@@ -100,8 +100,8 @@ module.exports = (ctx) => {
       for (const m of rows) out.push(event({ uid: `call-${m.id}`, start: Date.parse(m.starts_at), end: Date.parse(m.starts_at) + (m.minutes || 30) * 60000, title: `${m.title} · ${m.project}`, desc: 'A call booked with a client in Staffwarden', url: m.link || null }));
     }
     if (c.tasks) {
-      for (const t of db.prepare("SELECT id, name, due_day FROM tasks WHERE assignee_id = ? AND due_day IS NOT NULL AND due_day >= ? AND due_day <= ? AND status NOT IN ('done')").all(u.id, from, to)) {
-        out.push(event({ uid: `task-${t.id}`, day: t.due_day, title: `Due: ${t.name}`, free: true }));
+      for (const t of db.prepare("SELECT id, title, due_day FROM tasks WHERE assignee_id = ? AND due_day IS NOT NULL AND due_day >= ? AND due_day <= ? AND status NOT IN ('done')").all(u.id, from, to)) {
+        out.push(event({ uid: `task-${t.id}`, day: t.due_day, title: `Due: ${t.title}`, free: true }));
       }
     }
     return out;

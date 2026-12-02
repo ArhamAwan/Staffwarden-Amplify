@@ -46,3 +46,22 @@ test('calendar link: off until the owner turns it on; shifts across midnight, le
   assert.equal((await fetch(e.base + new URL(again.me.url).pathname)).status, 404);
   await e.close();
 });
+
+test('calendar link with tasks on: a task due in the range shows, a done one does not (the feed answers, not a 500)', async () => {
+  const start = Date.UTC(2026, 11, 7, 4, 0);
+  const e = await makeEnv({ start, app: { publicUrl: 'https://acme.example.test' } });
+  const { ok, tokens } = e;
+  await ok('PUT', '/api/settings', { token: tokens.owner, body: { tz_name: 'Asia/Karachi', tz_offset_min: 300, cal_feed: { on: true, tasks: true } } });
+  const ava = await e.person('ava', 'Ava Price');
+  const p = await ok('POST', '/api/projects', { token: tokens.owner, body: { name: 'Website' } });
+  await ok('POST', '/api/tasks', { token: tokens.owner, body: { project_id: p.id, title: 'Send the April invoices', assignee_id: ava.id, due_day: '2026-12-09' } });
+  const done = await ok('POST', '/api/tasks', { token: tokens.owner, body: { project_id: p.id, title: 'Old thing', assignee_id: ava.id, due_day: '2026-12-09' } });
+  e.app.db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(done.id);
+  const mine = await ok('POST', '/api/me/calendar', { token: tokens.ava, body: {} });
+  const res = await fetch(e.base + new URL(mine.me.url).pathname);
+  assert.equal(res.status, 200);
+  const ics = await res.text();
+  assert.match(ics, /SUMMARY:Due: Send the April invoices/);
+  assert.ok(!/Old thing/.test(ics));
+  await e.close();
+});
