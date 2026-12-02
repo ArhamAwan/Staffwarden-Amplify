@@ -292,8 +292,10 @@ html[data-mode="light"] .sx-bar { box-shadow: 0 16px 40px -14px rgba(30, 24, 80,
 .sx-rules li b { font-weight: 600; font-size: 14px; }
 .sx-rules li small { color: var(--ink2); font-size: 13px; }
 
-/* the account note (trial, demo, payment) above Settings lines up with the content column, never under the settings menu */
+/* the account note (trial, demo, payment) above Settings lines up with the content column. The settings menu
+   always sits above it: the folded menu widens over the page when you point at it and must not open underneath */
 @media (min-width: 1081px) {
-  main:has(.sx) > .acct-note { margin-left: 272px; position: relative; z-index: 41; }
+  main:has(.sx) > .acct-note { margin-left: 272px; }
+  .sx-navw { z-index: 40; }
   main:has(.sx.sx-folded) > .acct-note { margin-left: 92px; }
 }
