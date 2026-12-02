@@ -22,6 +22,10 @@
 //   quiet            desktop app (every OS notification is suppressed — one guard on the popup funnel; the
 //                     owner's boost cheer is a window, not a notification, so it still shows) + web (the
 //                     "turn on notifications" gate and push sign-up are skipped). Managers are never quiet.
+//   short_intro      desktop app only: the one-time first-run consent is a single short screen instead of
+//                    the step-by-step walkthrough. It still names what is recorded and still records the
+//                    person's agreement; the full "How it works" stays one tap away on that screen, in the
+//                    menu and in Settings. It never removes disclosure or consent, only shortens the gate.
 // Monitoring is disclosed to every employee through the one-time consent screen they accept before tracking
 // can start (POLICY_VERSION), and through an always-visible note in the desktop app's Settings. There is no
 // per-start acknowledgment step.
@@ -35,6 +39,7 @@ const FLAGS = {
   no_stop: { def: false, owner: true, label: 'Staff can’t stop the timer' },
   no_breaks: { def: false, owner: true, label: 'No breaks' },
   quiet: { def: false, owner: true, label: 'No notifications' },
+  short_intro: { def: false, owner: true, label: 'Shorter welcome screen' },
 };
 const KEYS = Object.keys(FLAGS);
 

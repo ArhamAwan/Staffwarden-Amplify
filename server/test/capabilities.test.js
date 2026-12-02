@@ -15,7 +15,7 @@ const { hashPassword } = require('../auth');
 const caps = require('../platform/capabilities');
 
 test('a normal company (empty bag) reads exactly as today', () => {
-  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false });
+  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false });
   assert.equal(caps.anyOn('{}'), false);
   assert.equal(caps.anyOn('{"hide_from_staff":true}'), true);
 });
@@ -157,7 +157,7 @@ test('the console writes one company only, logs it, and never touches another co
     assert.equal(upd.flags.hide_from_staff, true); assert.equal(upd.flags.no_breaks, false); assert.equal(upd.any_on, true);
     // beta is byte-for-byte untouched
     assert.equal((await call('GET', '/api/console/companies/beta/capabilities')).any_on, false);
-    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false });
+    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false });
     // alpha's own app reads it, and the change is in alpha's event log
     assert.equal(P.tenantApp('alpha').ctx.capabilities().hide_from_staff, true);
     const d = await call('GET', '/api/console/companies/alpha');

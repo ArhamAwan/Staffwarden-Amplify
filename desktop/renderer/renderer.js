@@ -343,6 +343,42 @@ function policyView(review = false) {
   });
   render();
 }
+// A one-screen version of the first-run consent, for companies that turn the long walkthrough off
+// (capabilities.short_intro). It still names what is recorded and still records the person's agreement;
+// the full step-by-step "How it works" is one tap away here, in the menu and in Settings. It shortens the
+// gate, it never removes the disclosure or the consent.
+function shortPolicyView() {
+  clear(); bodyKey = null; permKey = null; overlay = 'none';
+  const first = me && me.name ? me.name.split(' ')[0] : '';
+  const co = (me && me.account && me.account.name) || 'your company';
+  const cap = (me && me.capabilities) || {};
+  const shots = shotsN() > 0;
+  const points = [
+    ['clock', 'Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
+    shots
+      ? ['screen', 'Screenshots while you work', `A screenshot is taken ${everyText()}, at random moments. Private and banking windows are blacked out first, on this computer, and it never records what you type.`]
+      : ['eye', 'Time and activity', 'Your working time and keyboard and mouse activity level are recorded — never what you type.'],
+    ['shield', `Only for ${co}`, 'Your data goes only to your company’s Staffwarden account. It isn’t sold or shared. The full details are a tap away and in Settings.'],
+  ];
+  const w = el('div', { class: 'win' }, topBar(false));
+  const box = el('div', { class: 'solo', role: 'dialog', 'aria-labelledby': 'wz-t' });
+  const err = el('div', { class: 'err', role: 'alert' });
+  const agree = el('button', { class: 'btn pri', id: 'wz-accept', onclick: async () => {
+    agree.disabled = true; agree.textContent = 'Saving…'; err.textContent = '';
+    const r = await API.acceptPolicy();
+    if (r && r.error) { err.textContent = r.error; agree.disabled = false; agree.textContent = 'Agree and continue'; } else boot();
+  } }, 'Agree and continue');
+  box.append(enter(el('div', { class: 'step stack', style: 'gap:16px' },
+    el('div', {}, el('h1', { id: 'wz-t' }, first ? `Welcome, ${first}` : 'Welcome to Staffwarden'),
+      el('p', {}, `${co} uses Staffwarden to record your working time while your timer runs. Here is the short version.`)),
+    factsCard(points),
+    el('button', { type: 'button', class: 'linkbtn', id: 'wz-full', onclick: () => policyView(true) }, 'See exactly how it works, step by step'),
+    el('p', { class: 'fine' }, 'By continuing you agree to how your work is tracked, shown above and in full under Settings → How it works.'),
+    err,
+    el('div', { class: 'nav2' }, el('button', { class: 'btn ghost', onclick: async () => { await API.logout(); boot(); } }, 'Sign out'), el('span', { class: 'sp' }), agree))));
+  w.append(box); root.append(w);
+  agree.focus({ preventScroll: true });
+}
 // When the policy or what is captured changed: exactly what changed, before agreeing again.
 function changesView(pc) {
   clear(); bodyKey = null; permKey = null; overlay = 'none';
@@ -884,7 +920,7 @@ async function boot() {
   if (!s.loggedIn) return loginView(s.serverUrl, '', s.fixedServer);
   if (!s.user) { if (shown) return; return loginView(s.serverUrl, 'Cannot reach the server. Check your internet connection.', s.fixedServer); }
   me = s.user; settings = s.settings || settings; tz = s.user.tz_offset_min ?? tz;
-  if (!s.user.consented) { const pc = s.user.policy_changes; return pc && pc.reaccept && ((pc.news || []).length || (pc.settings || []).length) ? changesView(pc) : policyView(); }
+  if (!s.user.consented) { const pc = s.user.policy_changes; if (pc && pc.reaccept && ((pc.news || []).length || (pc.settings || []).length)) return changesView(pc); return (me.capabilities && me.capabilities.short_intro) ? shortPolicyView() : policyView(); }
   if (shown) { bodyKey = null; if (lastStatus) update(lastStatus); refreshLists(true); return; }
   const [p] = await (early || Promise.all([API.projects(), loadTasks()]));
   projects = Array.isArray(p) ? p : [];

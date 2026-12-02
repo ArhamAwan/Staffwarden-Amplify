@@ -77,6 +77,7 @@ export async function mountCapabilities(api, slug, c) {
     no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift.',
     no_breaks: 'Break buttons and break rules are removed for this company.',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
+    short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
   const rowFor = (k) => `<div class="cx-cap"><div><b id="cap-${k}">${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c">${sw(k)}</div></div>`;
