@@ -337,6 +337,7 @@ function drawer(M, d) {
   const p = M.P.find((x) => x.m.user_id === ui.sel);
   if (!p) return '';
   const m = p.m, f = first(m.name), tz = m.tz_offset_min ?? 0;
+  const pday = m.day || d.day;   // their own work day (a night shift after midnight is still yesterday's)
   const brk = p.segs.filter((s) => s[2] === 'b').reduce((a, [x, y]) => a + y - x, 0);
   const idle = p.segs.filter((s) => s[2] === 'i').reduce((a, [x, y]) => a + y - x, 0);
   const startAt = m.first_start ? tod(m.first_start, tz) : null;
@@ -351,7 +352,7 @@ function drawer(M, d) {
   // the person's own axis: their planned shift, stretched to take in their work
   const win = axisWin([p.segs], p.plan, M.ds), nowIn = M.isToday && M.nowRel >= win[0] && M.nowRel <= win[1];
   const wk = m.week_target_secs ? Math.round((100 * m.week_secs) / m.week_target_secs) : null;
-  const det = detail.get(`${m.user_id}|${d.day}`);
+  const det = detail.get(`${m.user_id}|${pday}`);
   const ok = det && typeof det === 'object';
   // what the time went on, biggest first
   const on = new Map();
@@ -377,9 +378,9 @@ function drawer(M, d) {
     </dl>
     ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-don"><h3 id="sh-don">Worked on</h3>${!det || det === 'loading' ? loading : work.length ? html`<ul class="sh-on">${work.slice(0, 5).map((x) => html`<li><span><b>${x.l}</b>${x.sub ? html`<small>${x.sub}</small>` : ''}</span><em>${dur(x.secs)}</em><i style="width:${Math.round((100 * x.secs) / wmax)}%"></i></li>`)}</ul>` : html`<p class="sh-dnone">No project or task chosen.</p>`}</section>` : ''}
     ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-dbr"><h3 id="sh-dbr">Breaks and pauses</h3>${!det || det === 'loading' ? loading : pauses.length ? html`<ul class="sh-pz">${pauses.map((b) => html`<li class="t-${b.type}"><i></i><span>${b.type === 'break' ? brkName(b.reason) : PAUSE[b.type] || 'Pause'}</span><small>${tod(b.started_at, tz)}${b.open ? ', still going' : ` to ${tod(b.ended_at, tz)}`}</small><em>${dur(b.secs)}</em></li>`)}</ul>` : html`<p class="sh-dnone">No breaks taken.</p>`}</section>` : ''}
-    ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-dsh"><h3 id="sh-dsh">Screenshots<a href="#/screenshots?user=${m.user_id}&day=${d.day}">${ok && det.shots_list.length ? `See all ${det.shots_list.length}` : 'Open'}</a></h3>${!det || det === 'loading' ? loading : shots.length ? html`<div class="sh-dshots">${shots.map((s) => html`<a href="#/screenshots?user=${m.user_id}&day=${d.day}" title="${tod(s.taken_at, tz)}">${s.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}</span>` : html`<img data-shot="${s.id}" alt="Screenshot by ${m.name} at ${tod(s.taken_at, tz)}" decoding="async">`}<span>${tod(s.taken_at, tz)}</span></a>`)}</div>` : html`<p class="sh-dnone">None ${M.isToday ? 'yet' : 'that day'}.</p>`}</section>` : ''}
+    ${tracked ? html`<section class="sh-ds" aria-labelledby="sh-dsh"><h3 id="sh-dsh">Screenshots<a href="#/screenshots?user=${m.user_id}&day=${pday}">${ok && det.shots_list.length ? `See all ${det.shots_list.length}` : 'Open'}</a></h3>${!det || det === 'loading' ? loading : shots.length ? html`<div class="sh-dshots">${shots.map((s) => html`<a href="#/screenshots?user=${m.user_id}&day=${pday}" title="${tod(s.taken_at, tz)}">${s.privacy === 'full' ? html`<span class="sh-priv">${icon('lock')}</span>` : html`<img data-shot="${s.id}" alt="Screenshot by ${m.name} at ${tod(s.taken_at, tz)}" decoding="async">`}<span>${tod(s.taken_at, tz)}</span></a>`)}</div>` : html`<p class="sh-dnone">None ${M.isToday ? 'yet' : 'that day'}.</p>`}</section>` : ''}
     ${det === 'failed' ? html`<p class="sh-dnone">Couldn’t load the details. <button type="button" class="btn sm" data-act="sh-person" data-id="${m.user_id}">Try again</button></p>` : ''}
-    <footer>${M.isToday && m.user_id !== S.me.id ? html`<button type="button" class="btn primary" data-act="ci-reply" data-id="${m.user_id}">Message ${f}</button>` : ''}<a class="btn" href="#/timeline?user=${m.user_id}&day=${d.day}">Their full day</a></footer>
+    <footer>${M.isToday && m.user_id !== S.me.id ? html`<button type="button" class="btn primary" data-act="ci-reply" data-id="${m.user_id}">Message ${f}</button>` : ''}<a class="btn" href="#/timeline?user=${m.user_id}&day=${pday}">Their full day</a></footer>
   </aside></div>`;
 }
 
@@ -541,7 +542,7 @@ actions['sh-evall'] = () => { ui.evAll = true; redraw(); };
 actions['sh-evn'] = () => { ui.evN += 10; redraw(); };
 actions['sh-evclear'] = () => { ui.evKind = null; ui.evWin = null; ui.evFind = ''; redraw(); };
 actions['sh-f'] = (el) => { ui.filter = el.dataset.f; ui.picked = true; redraw(); };
-actions['sh-person'] = (el) => { if (closing) { clearTimeout(closing); closing = null; const w = here && here.root.querySelector('.sh-dwrap'); if (w) w.classList.remove('closing'); } if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) loadDetail(ui.sel, here.data.day); };
+actions['sh-person'] = (el) => { if (closing) { clearTimeout(closing); closing = null; const w = here && here.root.querySelector('.sh-dwrap'); if (w) w.classList.remove('closing'); } if (!el.closest('.sh-drawer')) opener = el; ui.sel = Number(el.dataset.id); redraw('.sh-drawer'); if (here) { const mm = (here.data.members || []).find((x) => x.user_id === ui.sel); loadDetail(ui.sel, (mm && mm.day) || here.data.day); } };
 // the drawer leaves the way it came in: slides back out to the right while the page behind fades back
 let closing = null;
 actions['sh-close'] = () => {
