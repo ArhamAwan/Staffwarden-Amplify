@@ -304,9 +304,11 @@ function needGroups(needs, day) {
     if (!n0.id) return html`<div class="sh-ngr one t-${n0.tone}"><span class="sh-ngk"><i></i>${n0.kind}<b>${n0.who}</b></span>${n0.href ? html`<a class="btn sm" href="${n0.href}">${n0.go}</a>` : ''}<span class="sh-ngt wrap">${n0.people ? n0.text.replace(/^[^:]*:\s*/, '') : n0.text}</span></div>`;
     const open = ui.needOpen === k;
     const num = (n) => n.when ? n.when.replace(/^due /, '') : ((n.text || '').match(/\d+h(\s*\d+m)?|\d+m\b/) || [''])[0];
-    const names = list.slice(0, 3).map((n) => `${first(n.who)}${num(n) ? ` ${num(n)}` : ''}`).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
+    // the same time after every name (everyone's shift started at 6 PM) says nothing: leave it out
+    const same = list.length > 1 && list.every((n) => num(n) === num(list[0]));
+    const names = list.slice(0, 3).map((n) => `${first(n.who)}${num(n) && !same ? ` ${num(n)}` : ''}`).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
     return html`<div class="sh-ngg${open ? ' open' : ''}" data-k="ng${k}">
-      <button type="button" class="sh-ngr t-${n0.tone}" data-act="sh-needopen" data-k="${k}" aria-expanded="${open ? 'true' : 'false'}"><span class="sh-ngk"><i></i>${k}<b>${plural(list.length, 'person', 'people')}</b></span><span class="sh-ngt">${names}</span><span class="stack">${list.slice(0, 3).map(face)}</span><span class="sh-ngc">${icon('right')}</span></button>
+      <button type="button" class="sh-ngr t-${n0.tone}" data-act="sh-needopen" data-k="${k}" aria-expanded="${open ? 'true' : 'false'}"><span class="sh-ngm"><span class="sh-ngk"><i></i><span class="sh-ngl">${k}</span></span><span class="sh-ngt"><b>${plural(list.length, 'person', 'people')}</b> · ${names}</span></span><span class="stack">${list.slice(0, 3).map(face)}</span><span class="sh-ngc">${icon('right')}</span></button>
       ${open ? html`<div class="sh-nlist">${list.slice(0, ui.needN).map((x) => needCard(x, day))}</div>${list.length > ui.needN ? html`<button type="button" class="btn sm sh-ngmore" data-act="sh-needmore">Show ${Math.min(12, list.length - ui.needN)} more</button>` : ''}` : ''}</div>`;
   })}</div>`;
 }

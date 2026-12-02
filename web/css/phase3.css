@@ -866,3 +866,17 @@ div.sh-ngr.one { grid-template-columns: minmax(0, 1fr) auto; }
 .pp-limnote > .ic, .pp-limnote > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--p3-amt); fill: none; stroke: currentColor; stroke-width: 2; }
 .pp-limnote span { display: flex; flex-direction: column; gap: 2px; }
 .pp-limnote small { color: var(--p3-ink2); font-size: 12.5px; line-height: 1.4; }
+/* Needs you, grouped: the reason on one line, who on the line under it, faces and the arrow on the right.
+   The faces' overlap stays inside their own column so it never covers the names. */
+button.sh-ngr { grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; padding: 11px 12px 11px 14px; }
+.sh-ngm { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sh-ngm .sh-ngk { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sh-ngm .sh-ngk i { flex: none; }
+.sh-ngl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-ngm .sh-ngk b { flex: none; }
+.sh-ngm .sh-ngt { padding-left: 15px; font-size: 12.5px; }
+button.sh-ngr .stack { padding-left: 6px; }
+.sh-ngm .sh-ngt b { color: var(--ink-2, var(--ink)); font-weight: 600; }
+/* faces just touch, so two-letter initials stay readable */
+button.sh-ngr .stack .avatar { margin-left: -3px; }
+button.sh-ngr .stack .avatar:first-child { margin-left: 0; }
