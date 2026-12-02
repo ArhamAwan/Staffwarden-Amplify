@@ -27,6 +27,9 @@ export const isMgr = () => S.me.role === 'owner' || S.me.role === 'manager';
 // "Today" as a work day: with a night shift, 1 AM still belongs to the shift that began the evening before.
 export const companyToday = () => todayIn(S.settings.tz_offset_min - (S.settings.day_start_min || 0));
 export const myToday = () => todayIn((S.me.tz_offset_min ?? S.settings.tz_offset_min) - (S.me.day_start_min || 0));
+// a person's own current work day (from the people list): someone on a night shift is still on yesterday's
+// work day after midnight, so their page opens there instead of on an empty new day
+export const personToday = (p) => { const e = (p && p.effective) || {}; return todayIn((e.tz_offset_min ?? S.settings.tz_offset_min) - (e.day_start_min || 0)); };
 
 // The people list changes rarely: pages use the copy already here and refresh it in the background
 // (at most once a minute, or straight away after someone is added or changed).

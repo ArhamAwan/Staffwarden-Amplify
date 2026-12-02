@@ -329,10 +329,10 @@ function createCalc(ctx) {
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : null);
 
   // Attendance numbers for a set of members on one day (used by the team KPI band and the trend).
-  function dayRollup(members, day, range) {
+  function dayRollup(members, day, range, dayFor = () => day) {
     let worked = 0, tracked = 0, activeSecs = 0, expected = 0, attended = 0, onTime = 0, late = 0, breaks = 0, breakers = 0, idle = 0, shots = 0, onLeave = 0;
     for (const u of members) {
-      const m = range.get(u, day);
+      const m = range.get(u, dayFor(u));
       worked += m.worked_secs; idle += m.idle_secs; shots += m.shots;
       tracked += m.tracked_secs; activeSecs += m.tracked_secs ? Math.round((m.activity_pct / 100) * m.tracked_secs) : 0;
       const s = m.att.status;
@@ -358,8 +358,14 @@ function createCalc(ctx) {
     const live = liveStates(members);
     const teams = new Map(db.prepare('SELECT id, name FROM teams').all().map((t) => [t.id, t.name]));
 
+    // "Today" is each person's own work day: someone on a night shift is still on yesterday's work day after
+    // midnight (until the middle of the gap between their shifts), so their hours, screenshots and segments
+    // that night show here instead of an empty new day.
+    const isToday = day === companyToday();
+    const dayFor = (u) => { if (!isToday) return day; const t = todayOf(u); return t < day && t >= T.addDays(day, -1) ? t : day; };
     const rows = members.map((u) => {
-      const m = range.get(u, day);
+      const dU = dayFor(u);
+      const m = range.get(u, dU);
       const lv = live.get(u.id);
       let week = 0, weekExpected = 0;
       const todayU = todayOf(u);
@@ -371,16 +377,16 @@ function createCalc(ctx) {
       }
       return {
         user_id: u.id, name: u.name, title: u.title, team: u.team_id ? teams.get(u.team_id) || null : null, team_id: u.team_id,
-        tz_offset_min: tzOn(u, day), tz_name: zoneOf(u), day_start_min: dayStart(u), ...lv,
+        day: dU, tz_offset_min: tzOn(u, dU), tz_name: zoneOf(u), day_start_min: dayStart(u), ...lv,
         worked_secs: m.worked_secs, break_secs: m.break_secs, break_count: m.break_count, idle_secs: m.idle_secs,
         activity_pct: m.activity_pct, shots: m.shots, last_shot_at: m.last_shot_at, first_start: m.first_start,
         segs: m.segs, attendance: m.att.status, late_by_min: m.att.late_by_min, expected_secs: m.att.expected_secs,
         week_secs: week, week_target_secs: weeklyTargetMin(u) * 60, week_expected_secs: weekExpected,
-        shift_start: hoursOn(u, day).shift_start, shift_end: hoursOn(u, day).shift_end,
+        shift_start: hoursOn(u, dU).shift_start, shift_end: hoursOn(u, dU).shift_end,
       };
     });
 
-    const today = dayRollup(members, day, range);
+    const today = dayRollup(members, day, range, dayFor);
     const states = { working: 0, break: 0, idle: 0, no_signal: 0, offline: 0 };
     for (const r of rows) states[r.state] = (states[r.state] || 0) + 1;
     const weekSecs = rows.reduce((n, r) => n + r.week_secs, 0);
@@ -390,7 +396,7 @@ function createCalc(ctx) {
     const trend = [];
     for (let i = 6; i >= 0; i--) {
       const d = T.addDays(day, -i);
-      const r = dayRollup(members, d, range);
+      const r = dayRollup(members, d, range, i === 0 ? dayFor : undefined);
       trend.push({ day: d, worked_secs: r.worked_secs, activity_pct: r.activity_pct, attendance_rate: r.attendance_rate });
     }
 
@@ -400,7 +406,7 @@ function createCalc(ctx) {
       : 0;
 
     return {
-      day, generated_at: T.iso(nowMs()),
+      day, generated_at: T.iso(nowMs()), dayFor,
       kpis: {
         members: members.length,
         working: states.working, on_break: states.break, idle: states.idle, no_signal: states.no_signal,

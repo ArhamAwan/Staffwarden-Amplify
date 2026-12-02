@@ -76,7 +76,9 @@ function redraw(focus) {
 function model(d) {
   const k = d.kpis, isToday = d.day === companyToday();
   const ds = S.settings.day_start_min || 0, clock = clockOf(ds);
-  const off = (m) => (m.day_start_min || 0) - ds;
+  // each person's minutes are counted from the start of their own work day; on the company's axis that is
+  // shifted by the difference, and by a whole day for a night shift still on yesterday's work day
+  const off = (m) => (m.day_start_min || 0) - ds - (m.day && m.day < d.day ? 1440 : 0);
   const P = d.members.map((m) => {
     const o = off(m), segs = o ? m.segs.map(([s, e, t]) => [s + o, e + o, t]) : m.segs;
     const r = ['leave', 'holiday', 'off'].includes(m.attendance) || (!isToday && m.attendance === 'upcoming') ? null : relRange(m.shift_start, m.shift_end, m.day_start_min || 0);

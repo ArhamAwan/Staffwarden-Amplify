@@ -56,7 +56,9 @@ module.exports = (ctx) => {
     // the latest few screenshots of the day, for the little preview on the dashboard
     // one query for everyone (each person's own day window is applied after), not one per person
     const names = new Map(list.map((u) => [u.id, u.name]));
-    const win = new Map(list.map((u) => [u.id, T.dayWindow(day, calc.dayTz(u, day)).map((x) => T.iso(x))]));
+    // each person's own work day (a night shift after midnight is still on yesterday's), as the rows above
+    const dayFor = d.dayFor; delete d.dayFor;
+    const win = new Map(list.map((u) => { const dd = dayFor(u); return [u.id, T.dayWindow(dd, calc.dayTz(u, dd)).map((x) => T.iso(x))]; }));
     const shots = [];
     if (list.length) {
       const lo = [...win.values()].reduce((a, w) => (w[0] < a ? w[0] : a), '9999'), hi = [...win.values()].reduce((a, w) => (w[1] > a ? w[1] : a), '');

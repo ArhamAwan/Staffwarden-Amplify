@@ -2,7 +2,7 @@ import { html, dayLong, plural, shiftText } from '../util.js';
 import { get, qs } from '../api.js';
 import { S, actions, empty, shotGroups, setShots, findPeople, findBox, noMatch, qAttr } from '../ui.js';
 import { raw } from '../util.js';
-import { isMgr, loadPeople, dayNav, select, teamSelect, companyToday, myToday } from '../parts.js';
+import { isMgr, loadPeople, dayNav, select, teamSelect, companyToday, myToday, personToday } from '../parts.js';
 
 // how much keyboard and mouse there was in the 10 minutes around a screenshot
 const ACT = [['', 'Any activity'], ['low', 'Under 30% active'], ['mid', '30 to 60% active'], ['high', 'Over 60% active']];
@@ -11,14 +11,17 @@ const PAGE = 10;   // people per page: a big company's day is fetched a page of 
 export default {
   title: 'Screenshots',
   async load(q) {
-    const day = q.get('day') || (isMgr() ? companyToday() : myToday());
+    let day = q.get('day') || (isMgr() ? companyToday() : myToday());
     let who = 'me';
     if (!isMgr()) return { day, who, list: await get(`/api/screenshots${qs({ day, user_id: who })}`) };
     who = q.get('user') || 'all';
     const f = { team_id: q.get('team') || '', project_id: q.get('project') || '', act: q.get('act') || '' };
     const [, teams, projects] = await Promise.all([loadPeople(), get('/api/teams').catch(() => []), get('/api/projects').catch(() => [])]);
     S.teams = teams;
-    if (who !== 'all') return { day, who, f, projects, list: await get(`/api/screenshots${qs({ day, user_id: who, ...f })}`) };
+    // one person and no day picked: their own work day (a night shift after midnight is still yesterday's)
+    const person = who !== 'all' ? (S.people || []).find((p) => String(p.id) === String(who)) : null;
+    if (person && !q.get('day')) day = personToday(person);
+    if (who !== 'all') return { day, who, f, projects, person, list: await get(`/api/screenshots${qs({ day, user_id: who, ...f })}`) };
     // everyone: the matching people first (small), then the pictures of the people on this page only
     const people = await get(`/api/screenshots/people${qs({ day, user_id: 'all', ...f })}`);
     const found = findPeople(people, q, (p) => p.name);
@@ -32,7 +35,9 @@ export default {
     // grouped by person on screen, so the viewer's next/previous follows the same order
     const list = all ? [...d.list].sort((a, b) => a.user_name.localeCompare(b.user_name) || (a.taken_at < b.taken_at ? -1 : 1)) : d.list;
     setShots(list);
-    const today = mgr ? companyToday() : myToday();
+    const today = d.person ? personToday(d.person) : mgr ? companyToday() : myToday();
+    // the shift shown is the person's own when one is picked, else the company's
+    const sh = d.person && d.person.effective ? d.person.effective : mgr ? S.settings : (S.me.shift_start ? S.me : S.settings);
     const f = d.f || {}, filtered = !!(f.team_id || f.project_id || f.act);
     const total = all ? d.people.reduce((a, p) => a + p.count, 0) : list.length;
     const nPeople = all ? d.people.length : 1;
@@ -50,7 +55,7 @@ export default {
         : html`<section class="panel">${filtered ? empty('No screenshots match', 'Try another team, project or activity level, or clear the filters.') : empty('No screenshots for this day', 'They appear here within a minute of being taken.')}</section>`;
     } else body = all ? html`${shotGroups(list, { byPerson: true, day, rows: true })}${more}` : html`<section class="panel"><div class="body">${shotGroups(list, { day })}</div></section>`;
     return html`
-      <div class="page-h"><div><h1>Screenshots</h1><p class="sub">Work day ${dayLong(day)}${S.settings.shift_start ? ` · shift ${shiftText(S.settings.shift_start, S.settings.shift_end)}` : ''} · ${plural(total, 'screenshot')}${all && nPeople > 1 ? `, ${plural(nPeople, 'person', 'people')}` : ''}${filtered ? ' match' : ''}</p></div>
+      <div class="page-h"><div><h1>Screenshots</h1><p class="sub">Work day ${dayLong(day)}${sh.shift_start ? ` · shift ${shiftText(sh.shift_start, sh.shift_end)}` : ''} · ${plural(total, 'screenshot')}${all && nPeople > 1 ? `, ${plural(nPeople, 'person', 'people')}` : ''}${filtered ? ' match' : ''}</p></div>
         <div class="tools">${dayNav(day, today)}</div></div>
       ${filters}
       <div class="banner info"><span>${mgr ? `By default ${S.settings.shots_per_10 === 0 ? 'screenshots are off' : `${S.settings.shots_per_10 === 1 ? 'one screenshot is' : S.settings.shots_per_10 + ' screenshots are'} taken at random moments in every ${S.settings.shots_window || 10} minutes`} while a timer runs (each team or person can differ). Nothing is captured while paused or idle, and private windows are blacked out on the employee's computer. Activity is keyboard and mouse use in those 10 minutes, not a measure of how productive someone was.` : 'These are your screenshots. Only you and your managers can see them, and you can delete any of them. Nothing is captured while your timer is paused or stopped.'}</span></div>
