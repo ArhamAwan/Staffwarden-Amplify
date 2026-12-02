@@ -1,0 +1,16 @@
+/* The break cover: a solid screen shown on every display while someone is on a break, so nothing
+   sensitive stays visible on an unattended computer. Opaque on purpose — it hides the desktop behind it. */
+html.sw-cover, html.sw-cover body { height: 100%; margin: 0; }
+#cover {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; text-align: center; padding: 40px; box-sizing: border-box;
+  background: var(--bg); color: var(--ink);
+  -webkit-app-region: drag; user-select: none;
+}
+#cover .cv-mark { width: 56px; height: 56px; border-radius: 16px; background: var(--pri); opacity: .9; }
+#cover h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
+#cover #cv-sub { margin: 0; font-size: 16px; color: var(--ink2); max-width: 32ch; line-height: 1.5; }
+#cover .btn { -webkit-app-region: no-drag; margin-top: 8px; }
+#cover .btn[hidden] { display: none; }
+.cv-note { margin: 4px 0 0; font-size: 13px; color: var(--faint); max-width: 34ch; line-height: 1.5; }
+.cv-note:empty { display: none; }

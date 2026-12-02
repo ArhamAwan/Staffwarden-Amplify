@@ -74,3 +74,10 @@
 @keyframes rlNudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(5px); } }
 @keyframes rlGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(226,144,47,.35); } 50% { box-shadow: 0 0 0 8px rgba(226,144,47,0); } }
 @media (max-width: 760px) { .rl-arrow { flex-basis: 100%; height: 24px; } .rl-arrow svg { transform: rotate(90deg); animation: none; } }
+
+/* the per-company blacked-out apps and sites */
+.blk-f { margin-top: 14px; }
+.blk-f input[type=text] { width: 100%; height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane2); color: var(--ink); font: inherit; font-size: 14.5px; box-sizing: border-box; }
+.blk-f input[type=text]:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.blk-bar { display: flex; align-items: center; margin-top: 12px; }
+.blk-f .cn-btn:disabled { opacity: .45; cursor: default; box-shadow: none; }

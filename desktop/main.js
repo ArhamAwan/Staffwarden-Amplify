@@ -313,6 +313,11 @@ function build() {
       if (e.type === 'reconnected') notify('Timer reconnected', e.note, false);
       // auto_start tries again only after the shift-end stop (the next shift). A stop the person chose stays stopped until the app is next opened or signed in.
       if (e.type === 'stopped' && e.reason === 'shift_end') autoStarted = false;
+      // the screen cover on a break (the lock_on_break rule), removed when the break ends
+      if (caps && caps.lock_on_break) {
+        if (e.type === 'paused' && !e.auto && !['idle', 'away'].includes(e.reason)) showBreakCover();
+        else if (e.type === 'resumed' || e.type === 'stopped') hideBreakCover();
+      }
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
       push();
     },
@@ -762,6 +767,51 @@ function panelInfo() {
 }
 
 // ---------- window & tray ----------
+// ---------- lock the screen on breaks (the lock_on_break company rule) ----------
+// When a break starts, a solid cover is shown on every display and the computer is locked, so nothing
+// sensitive is left visible while the person is away. It is a protection, not monitoring: it captures
+// nothing. The cover is removed when the break ends.
+let coverWins = [];
+function coverInfo() {
+  const st = tracker ? tracker.status() : null;
+  const sched = !!(st && st.pause && st.pause.reason === 'scheduled');
+  const noButton = !!(caps && caps.no_breaks);
+  return {
+    company: (user && user.account && user.account.name) || null,
+    scheduled: sched,
+    endsItself: sched || noButton,
+    until: sched && user && user.break_end ? ampm(hhmm(user.break_end)) : null,
+  };
+}
+function lockOS() {
+  try {
+    const cp = require('child_process');
+    if (process.platform === 'darwin') cp.execFile('/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession', ['-suspend'], () => {});
+    else if (process.platform === 'win32') cp.execFile('rundll32.exe', ['user32.dll,LockWorkStation'], () => {});
+    // Linux desktops vary; the cover still hides the screen there.
+  } catch { /* the cover still hides the screen */ }
+}
+function showBreakCover() {
+  if (coverWins.length) { sendCoverInfo(); return; }
+  const info = coverInfo();
+  for (const d of screen.getAllDisplays()) {
+    const w = new BrowserWindow({
+      x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+      frame: false, resizable: false, movable: false, minimizable: false, maximizable: false, closable: false,
+      fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false, backgroundColor: '#000000', title: 'On a break',
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    w.setAlwaysOnTop(true, 'screen-saver');
+    try { w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* older OS */ }
+    w.loadFile(path.join(__dirname, 'renderer', 'cover.html'));
+    w.once('ready-to-show', () => { if (!w.isDestroyed()) { w.show(); w.webContents.send('cover-info', info); } });
+    coverWins.push(w);
+  }
+  lockOS();
+}
+function sendCoverInfo() { const info = coverInfo(); for (const w of coverWins) if (!w.isDestroyed()) w.webContents.send('cover-info', info); }
+function hideBreakCover() { const ws = coverWins; coverWins = []; for (const w of ws) { try { w.destroy(); } catch { /* gone */ } } }
+
 function showWin() { if (win) { win.show(); win.focus(); } }
 function createWindow() {
   win = new BrowserWindow({
@@ -844,6 +894,8 @@ const handle = (name, fn) => ipcMain.handle(name, async (_e, ...a) => { try { re
 
 // the menu bar panel
 // the boost clip window and how boosts arrive
+handle('cover-info', () => coverInfo());
+handle('cover-resume', async () => { const r = await tracker.resume(); hideBreakCover(); return r; });
 handle('boost-data', () => boostNow);
 handle('boost-mouse', (over) => { if (boostWin && !boostWin.isDestroyed()) boostWin.setIgnoreMouseEvents(!over, { forward: true }); return { ok: true }; });
 handle('boost-answer', (id, answer) => client.req('POST', `/api/boost/${Number(id)}/answer`, { answer: answer === 'chai' ? 'chai' : 'boosted' }));
@@ -890,7 +942,6 @@ function applyUser(u) {
     if (config.dayTzMin !== dayTz || JSON.stringify(config.shift) !== JSON.stringify(shift)) { config.dayTzMin = dayTz; config.shift = shift; try { saveConfig(); } catch { /* next time */ } }
   }
   if (u && u.shots_per_10 != null) tracker.configure({ shotsPer10: u.shots_per_10, shotsWindowMin: u.shots_window });
-  if (tracker) tracker.configure({ shotsOnBreak: !!(u && u.capabilities && u.capabilities.shots_on_break) });
   if (u && 'other_device' in u) {
     tracker.configure({ otherDevice: !!u.other_device });
     if (config.otherDevice !== !!u.other_device) { config.otherDevice = !!u.other_device; try { saveConfig(); } catch { /* next time */ } }

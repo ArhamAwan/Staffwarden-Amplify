@@ -77,7 +77,7 @@ export async function mountCapabilities(api, slug, c) {
     no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift.',
     no_breaks: 'Staff can’t start or end a break themselves. The scheduled break happens by itself, and the timer starts again when they’re back (or 15 minutes after the break ends).',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
-    shots_on_break: 'Screenshots keep being taken while staff are on a break, on the usual schedule. Never while idle or with the computer asleep. Staff are told, and asked to agree again when this is switched on.',
+    lock_on_break: 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left visible while the person is away. A protection, not monitoring — it captures nothing. Staff are told plainly.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
@@ -109,6 +109,41 @@ export async function mountCapabilities(api, slug, c) {
     try { data = await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/capabilities`, body); flags = { ...data.flags }; toast('Saved'); render(); }
     catch (e) { toast(e.message, true); }
   }
+  render();
+}
+
+// The per-company blacked-out apps and websites: the same list the owner edits in their own Settings.
+// The desktop app paints any window whose app or title contains one of these names solid black in every
+// screenshot (on top of the built-in private windows). Matched by name, during work time.
+export async function mountBlackout(api, slug, c) {
+  const { call, esc, toast } = api;
+  const host = document.getElementById('blk-panel');
+  if (!host) return;
+  let apps = [];
+  try { apps = (await call('GET', `/api/console/companies/${encodeURIComponent(slug)}/blackout`)).apps || []; } catch { host.hidden = true; return; }
+  host.hidden = false;
+  let cur = apps.join(', ');
+  const render = () => {
+    host.innerHTML = `<div class="pn-h"><h2>Blacked-out apps &amp; sites</h2><span class="cn-note">Painted solid black in every screenshot, for ${esc(c.name)}. On top of the built-in private windows (banking, messaging, password managers, incognito). The same list ${esc(c.name)}’s owner sees in their Settings.</span></div>
+      <form id="blk-f" class="blk-f">
+        <label class="sr" for="blk-in">Apps and websites, separated by commas</label>
+        <input id="blk-in" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. Salesforce, internal-portal, patient records" value="${esc(cur)}">
+        <p class="cn-note" style="margin:8px 0 0">One name per item, separated by commas. Up to 20. A window is blacked out when its app name or title contains the text — so “paypal” covers a PayPal tab. Takes effect on each person’s next screenshot.</p>
+        <div class="blk-bar"><span class="sp"></span><button class="cn-btn pri" type="submit" id="blk-save" disabled>${svg('check')}Save list</button></div>
+      </form>`;
+    const f = host.querySelector('#blk-f'), input = host.querySelector('#blk-in'), save = host.querySelector('#blk-save');
+    const parse = (v) => [...new Set(String(v).split(',').map((x) => x.trim()).filter(Boolean))];
+    input.addEventListener('input', () => { save.disabled = parse(input.value).join(', ').toLowerCase() === parse(cur).join(', ').toLowerCase(); });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const list = parse(input.value);
+      if (list.length > 20) { toast('Up to 20 names', true); return; }
+      if (list.some((x) => x.length > 40)) { toast('Each name must be 40 characters or fewer', true); return; }
+      save.disabled = true; save.textContent = 'Saving…';
+      try { const r = await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/blackout`, { apps: list }); cur = (r.apps || []).join(', '); toast('Saved'); render(); }
+      catch (err) { toast(err.message, true); save.disabled = false; render(); }
+    });
+  };
   render();
 }
 

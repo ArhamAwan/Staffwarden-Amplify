@@ -55,10 +55,8 @@ module.exports = (ctx) => {
     // The rule that matters most: no screenshot may exist for a moment the timer was not running.
     const entry = db.prepare('SELECT id FROM time_entries WHERE user_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)').get(user.id, takenAt, takenAt);
     need(entry, 409, 'The timer was not running when this screenshot was taken');
-    const paused = db.prepare('SELECT reason FROM pauses WHERE entry_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at > ?)').get(entry.id, takenAt, takenAt);
-    // a break, at a company that keeps screenshots on breaks (staff only; never idle or the computer asleep)
-    const onBreakAllowed = paused && !['idle', 'away'].includes(paused.reason) && !ctx.isManager(user) && !!(ctx.capabilities && ctx.capabilities().shots_on_break);
-    need(!paused || onBreakAllowed, 409, 'The timer was paused when this screenshot was taken');
+    const paused = db.prepare('SELECT 1 FROM pauses WHERE entry_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at > ?)').get(entry.id, takenAt, takenAt);
+    need(!paused, 409, 'The timer was paused when this screenshot was taken');
     const idle = db.prepare('SELECT 1 FROM idle_periods WHERE entry_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at > ?)').get(entry.id, takenAt, takenAt);
     need(!idle, 409, 'The person was idle when this screenshot was taken');
     need(ctx.shotPolicy(user).per_10 > 0, 403, 'Screenshots are turned off for you');

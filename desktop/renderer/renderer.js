@@ -21,7 +21,6 @@ const reasons = () => (settings && settings.pause_reasons) || REASONS;
 const reasonLabel = (id) => (reasons().find((r) => r.id === id) || { label: id === 'idle' ? 'Idle' : id === 'away' ? 'Computer asleep' : id === 'scheduled' ? 'Scheduled break' : 'Break' }).label;
 
 // ---------- small helpers ----------
-const brkShots = () => !!(me && me.capabilities && me.capabilities.shots_on_break) && shotsN() > 0;
 function ampmTxt(hm) { const [h, m] = String(hm).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -243,7 +242,7 @@ function wizardSteps(review) {
       ['shield', `Only for ${co}`, 'Your time and screenshots go only to your company’s Staffwarden account. They aren’t sold or shared with anyone else.'],
       ['clock', 'Only while the timer runs', cap.auto_start
         ? 'Nothing is recorded outside your shift.'
-        : brkShots() ? 'Nothing is recorded before you press Start or after you stop.' : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
+        : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
     { title: 'You are in control', text: cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
       cap.no_breaks
         ? ['cup', 'Your break happens by itself', me && me.break_start && me.break_end ? `There’s no break button on this account. Your timer goes on break by itself at ${ampmTxt(me.break_start)}, and starts again when you’re back after ${ampmTxt(me.break_end)}, or 15 minutes later at the latest.` : 'There’s no break button on this account. If your company sets a break time, the timer goes on break by itself then.']
@@ -264,9 +263,8 @@ function wizardSteps(review) {
           : ['check', 'You are told each time', 'A notification appears whenever one is taken.'],
         ['screen', settings && settings.capture_screens === 'all' ? 'Every screen' : 'Only the screen you are on', settings && settings.capture_screens === 'all' ? 'Every screen connected to this computer is included.' : 'Only the screen with your mouse is captured, not your other screens.'],
         settings && settings.blur_shots ? ['eye', 'Blurred first', 'Screenshots are blurred on this computer before they are sent, so only the outline of your work can be seen.'] : null,
-        brkShots()
-          ? ['cup', 'Breaks too', 'Your company keeps screenshots going while you are on a break, on the same schedule. Breaks still aren’t counted as work. None are taken while you are idle, stopped or the computer is asleep.']
-          : ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
+        (me && me.capabilities && me.capabilities.lock_on_break) ? ['lock', 'Your screen is covered on a break', 'When a break starts, your screen is covered and the computer locks, so nothing you were working on is left on view while you’re away. Nothing is captured.'] : null,
+        ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
     { title: 'Private windows are blacked out', text: `Before a screenshot is saved, ${hiddenList()} are painted solid black on this computer. The original never leaves your computer.`, points: [
       ['lock', 'Only the private window', 'Only that window is painted black. The rest of the screen is captured as normal.'],
       ['camera', 'See it for yourself', 'Use Test a screenshot in the menu any time to see exactly what gets captured.'],
@@ -358,12 +356,13 @@ function shortPolicyView() {
   const cap = (me && me.capabilities) || {};
   const shots = shotsN() > 0;
   const points = [
-    ['clock', 'Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : brkShots() ? 'Nothing is recorded before you press Start or after you stop.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
+    ['clock', 'Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
     shots
-      ? ['screen', brkShots() ? 'Screenshots, breaks included' : 'Screenshots while you work', `A screenshot is taken ${everyText()}, at random moments${brkShots() ? ', and that carries on while you’re on a break' : ''}. Private and banking windows are blacked out first, on this computer, and it never records what you type.`]
+      ? ['screen', 'Screenshots while you work', `A screenshot is taken ${everyText()}, at random moments. Private and banking windows are blacked out first, on this computer, and it never records what you type.`]
       : ['eye', 'Time and activity', 'Your working time and keyboard and mouse activity level are recorded — never what you type.'],
+    (cap.lock_on_break) ? ['lock', 'Screen covered on breaks', 'When a break starts your screen is covered and the computer locks, so nothing is left on view while you’re away.'] : null,
     ['shield', `Only for ${co}`, 'Your data goes only to your company’s Staffwarden account. It isn’t sold or shared. The full details are a tap away and in Settings.'],
-  ];
+  ].filter(Boolean);
   const w = el('div', { class: 'win' }, topBar(false));
   const box = el('div', { class: 'solo', role: 'dialog', 'aria-labelledby': 'wz-t' });
   const err = el('div', { class: 'err', role: 'alert' });
@@ -581,7 +580,7 @@ function renderOverlay() {
     const sh = st.shift;
     const planId = (reasons().find((r) => /lunch|dinner|meal/.test(r.id)) || {}).id;
     const pop = el('div', { class: 'pop reasons', role: 'menu', 'aria-label': 'Kind of break' },
-      el('div', { class: 'ph' }, brkShots() ? 'Not counted · screenshots continue' : 'Not counted, no screenshots'),
+      el('div', { class: 'ph' }, 'Not counted, no screenshots'),
       reasons().map((r) => el('button', { class: 'mi', role: 'menuitem', onclick: async () => {
         closeOverlay(false); $('err').textContent = '';
         const x = await API.pause(r.id); if (x.error) $('err').textContent = x.error;
@@ -719,7 +718,7 @@ function settingsSheet() {
   const co = (me && me.account && me.account.name) || 'your company';
   const monitorText = shotsN() === 0
     ? `While your timer runs, ${co} records your working time and activity level. No screenshots are taken.`
-    : `While your timer runs, ${co} captures screenshots of your screen and records your time and activity level.${brkShots() ? ' Screenshots continue while you’re on a break.' : ''}${cap.hide_shots ? ' Screenshots are visible to your manager.' : ''}`;
+    : `While your timer runs, ${co} captures screenshots of your screen and records your time and activity level.${cap.hide_shots ? ' Screenshots are visible to your manager.' : ''}`;
   const monitorRow = el('div', { class: 'set' },
     el('span', { class: 'tt full' }, el('b', {}, 'Monitoring'), el('small', { style: 'white-space:normal;overflow:visible;text-overflow:clip' }, monitorText)),
     el('button', { class: 'btn sm sec', onclick: () => { closeOverlay(false); policyView(true); } }, 'How it works'));
@@ -874,7 +873,7 @@ function update(st) {
     const bg = st.breakGrace;
     $('heroSub').textContent = bg
       ? (bg.sched ? `Break ended at ${bg.endText} · starts again when you’re back, or at ${bg.backText}` : `Break ended at ${bg.endText} · back to work by itself at ${bg.backText}`)
-      : st.pause.reason === 'scheduled' && st.schedUntil ? `Scheduled break until ${st.schedUntil} · not counted${brkShots() ? ' · screenshots continue' : ''}` : `${brkShots() ? 'Not counted · screenshots continue' : 'Not counted, no screenshots'} · ${hms(st.todayWorkedSecs)} worked today`;
+      : st.pause.reason === 'scheduled' && st.schedUntil ? `Scheduled break until ${st.schedUntil} · not counted` : `Not counted, no screenshots · ${hms(st.todayWorkedSecs)} worked today`;
     $('heroSub').classList.toggle('late', !!bg);
   } else {
     $('heroSub').classList.remove('late');
@@ -892,7 +891,7 @@ function update(st) {
   $('t-act-l').textContent = st.otherDevice ? 'Not measured' : 'Keyboard, mouse';
   $('privtext').textContent = shotsN() === 0
     ? 'Screenshots are off for you. Only your time and activity are tracked, and only while you work.'
-    : `Screenshots ${everyText()} at random${brkShots() ? ', breaks included' : ', only while you work'}. Private windows are blacked out before anything leaves this computer.`;
+    : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out before anything leaves this computer.`;
   const tb = $('test'); if (tb && tb.textContent === 'Test a screenshot') tb.disabled = st.screenPermission !== 'granted';
   $('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : st.queued ? `${st.queued} waiting to upload` : '';
   renderNotices(st); renderPerm(st); renderIdle(st);

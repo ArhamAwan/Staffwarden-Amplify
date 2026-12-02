@@ -29,14 +29,13 @@ const shotsText = (n, w = 10) => (n === 0 ? 'Off' : `${n} every ${w || 10} minut
 
 // What a person agreed to be captured. Compared with today's to show what changed since they agreed,
 // and they are asked to agree again only when more would be captured than before.
-const TERM_KEYS = ['shots', 'brkshots', 'screens', 'blur', 'retention', 'del', 'hidden', 'device', 'seen', 'loc'];
+const TERM_KEYS = ['shots', 'screens', 'blur', 'retention', 'del', 'hidden', 'device', 'seen', 'loc'];
 const locChecked = (v) => v === 'flag' || v === 'block';
 const SEEN_RANK = { off: 0, team: 1, everyone: 2 };
 function moreThan(old, cur) {
   const reasons = [];
   // more screenshots per minute than before (the count over its stretch of minutes; older records were per 10)
   if (cur.shots / (cur.shotw || 10) > old.shots / (old.shotw || 10)) reasons.push('shots');
-  if (!old.brkshots && cur.brkshots) reasons.push('brkshots');
   if (old.screens !== 'all' && cur.screens === 'all') reasons.push('screens');
   if (old.blur && !cur.blur) reasons.push('blur');
   if (cur.retention > old.retention) reasons.push('retention');
@@ -63,8 +62,6 @@ function createChanges(ctx) {
     const e = ctx.effective(u);
     return {
       shots: ctx.shotPolicy(u).per_10, shotw: ctx.shotPolicy(u).window, screens: e.capture_screens, blur: e.blur_shots,
-      // screenshots carry on during breaks (a company rule; staff only, and only if screenshots are on at all)
-      brkshots: !!(ctx.capabilities && ctx.capabilities().shots_on_break) && u.role === 'employee' && ctx.shotPolicy(u).per_10 > 0,
       // what is painted black: the private-window kinds switched on, then the apps added by name.
       // One switched off is "less hidden", so the person is asked to agree again.
       retention: cfg.retentionDays, del: e.employees_can_delete_shots,
@@ -75,7 +72,7 @@ function createChanges(ctx) {
     };
   }
   const termText = {
-    shots: (t) => shotsText(t.shots, t.shotw), brkshots: (t) => (t.brkshots ? 'Yes: screenshots continue while you are on a break' : 'No: none while you are on a break'), screens: (t) => (t.screens === 'all' ? 'Every screen' : 'Only the screen you are working on'),
+    shots: (t) => shotsText(t.shots, t.shotw), screens: (t) => (t.screens === 'all' ? 'Every screen' : 'Only the screen you are working on'),
     blur: (t) => (t.blur ? 'Blurred on your computer before sending' : 'Not blurred'), retention: (t) => `${t.retention} days`,
     del: (t) => (t.del ? 'Allowed' : 'Not allowed'), hidden: (t) => (t.hidden || []).join(', ') || 'None',
     device: (t) => (t.device ? 'Yes: activity is not measured' : 'No'),
@@ -85,7 +82,7 @@ function createChanges(ctx) {
         : t.loc === 'remote' ? 'Not checked: you work remotely' : 'Not checked'),
   };
   const LABEL = {
-    shots: 'Screenshots', brkshots: 'Screenshots during breaks', screens: 'Screens captured', blur: 'Screenshot blur', retention: 'Screenshots kept for',
+    shots: 'Screenshots', screens: 'Screens captured', blur: 'Screenshot blur', retention: 'Screenshots kept for',
     del: 'Deleting your own screenshots', hidden: 'Always blacked out', device: 'Works on another device',
     seen: 'Who can see your status and hours today', loc: 'Your location',
     idle: 'Marked idle after', shift: 'Shift', brk: 'Scheduled break', days: 'Working days', target: 'Weekly target',

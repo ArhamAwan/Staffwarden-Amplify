@@ -1118,6 +1118,29 @@ function createPlatform(opts) {
     const fresh = row(r.slug);
     return { ...companyOut(fresh), ...companyStats(fresh) };
   });
+
+  // The apps and websites a company paints solid black in every screenshot (on top of the built-in private
+  // windows). Same list the owner edits in their own Settings; the console can set it too, per company. The
+  // app honours it on the computer before anything is sent. Matched by name against the window's app and title.
+  on('GET', '/api/console/companies/:slug/blackout', ({ req, params }) => {
+    consoleUser(req);
+    const r = row(params.slug); need(r && r.status !== 'deleted', 404, 'No such company');
+    const app = tenantApp(r.slug);
+    const apps = app ? (app.ctx.cfg.blackoutApps || []).filter((a) => String(a).toLowerCase() !== 'whatsapp') : [];
+    return { apps };
+  });
+  on('POST', '/api/console/companies/:slug/blackout', ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = row(params.slug); need(r && r.status !== 'deleted', 404, 'No such company');
+    const app = tenantApp(r.slug); need(app, 409, 'That company is not running');
+    need(Array.isArray(body.apps), 400, 'apps must be a list');
+    const clean = [...new Set(body.apps.map((x) => String(x).trim()).filter(Boolean))].slice(0, 20);
+    need(clean.every((x) => x.length <= 40), 400, 'Each name must be 40 characters or fewer');
+    app.ctx.saveSetting('blackoutApps', clean);
+    event(r.slug, 'blackout', `Blacked-out apps set to ${clean.length ? clean.join(', ') : 'none'} by ${who}`);
+    app.ctx.emitAll('me');
+    return { apps: clean };
+  });
   // A company's own price a person a month, or back to the list price. One on an older plan that goes back
   // to the list price moves to the one plan: at once without a card, at its renewal with one. A card
   // subscription gets the new price from its next bill; nothing already paid is charged again.

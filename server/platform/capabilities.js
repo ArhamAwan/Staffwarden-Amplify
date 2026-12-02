@@ -26,10 +26,9 @@
 //                    the step-by-step walkthrough. It still names what is recorded and still records the
 //                    person's agreement; the full "How it works" stays one tap away on that screen, in the
 //                    menu and in Settings. It never removes disclosure or consent, only shortens the gate.
-//   shots_on_break   desktop app keeps its screenshot schedule while staff are on a break (never while idle
-//                    or with the computer asleep) + server (accepts those screenshots). It is one of the
-//                    terms staff agree to: switching it on asks them to agree again, and every disclosure
-//                    (walkthrough, short welcome, Settings) says screenshots continue on breaks.
+//   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
+//                    locked, so nothing sensitive is left visible while the person is away. A protection,
+//                    not monitoring: it captures nothing and is shown to staff plainly.
 // Monitoring is disclosed to every employee through the one-time consent screen they accept before tracking
 // can start (POLICY_VERSION), and through an always-visible note in the desktop app's Settings. There is no
 // per-start acknowledgment step.
@@ -44,7 +43,7 @@ const FLAGS = {
   no_breaks: { def: false, owner: true, label: 'No break button' },
   quiet: { def: false, owner: true, label: 'No notifications' },
   short_intro: { def: false, owner: true, label: 'Shorter welcome screen' },
-  shots_on_break: { def: false, owner: true, label: 'Screenshots during breaks' },
+  lock_on_break: { def: false, owner: true, label: 'Lock the screen on breaks' },
 };
 const KEYS = Object.keys(FLAGS);
 

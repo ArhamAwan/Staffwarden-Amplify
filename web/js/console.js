@@ -348,6 +348,7 @@ async function company(slug, again = false) {
     <div class="cn-cols">
       <div class="cn-col">
         <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
+        <section class="panel rise" style="--i:6" id="blk-panel" hidden></section>
         ${limitBox(c)}
         ${c.demo || c.comped ? '' : priceBox(c)}
         <section class="panel rise" style="--i:6" data-flow><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
@@ -415,6 +416,7 @@ async function company(slug, again = false) {
     }
   }));
   ops.mountCapabilities(opsApi, slug, c);
+  ops.mountBlackout(opsApi, slug, c);
   balanceCols(root);
 }
 
