@@ -314,10 +314,7 @@ function build() {
       // auto_start tries again only after the shift-end stop (the next shift). A stop the person chose stays stopped until the app is next opened or signed in.
       if (e.type === 'stopped' && e.reason === 'shift_end') autoStarted = false;
       // the screen cover on a break (the lock_on_break rule), removed when the break ends
-      if (caps && caps.lock_on_break) {
-        if (e.type === 'paused' && !e.auto && !['idle', 'away'].includes(e.reason)) showBreakCover();
-        else if (e.type === 'resumed' || e.type === 'stopped') hideBreakCover();
-      }
+      if (['paused', 'resumed', 'stopped', 'started'].includes(e.type)) syncBreakCover();
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
       push();
     },
@@ -597,6 +594,23 @@ function graceWindow(sinceMs, earlyMin) {
   const endMs = sinceMs - (local.getUTCSeconds() * 1000 + local.getUTCMilliseconds()) + toEnd * 60000;
   return { endMs, deadlineMs: endMs + (g.minutes || 15) * 60000, endText: ampm(be), minutes: g.minutes || 15 };
 }
+// A scheduled break must always end, even when it doesn't line up with today's break time (the break time
+// was changed while the person was on it, say). It ends at the next break end after it began, when that's
+// within the break's length plus an hour; otherwise after the break's length.
+function schedWindow(sinceMs) {
+  const g = (user && user.break_grace) || {};
+  if (!user || !user.break_start || !user.break_end) return null;
+  const tz = user.tz_offset_min ?? -new Date().getTimezoneOffset();
+  const local = new Date(sinceMs + tz * 60000);
+  const m = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const bs = hhmm(user.break_start), be = hhmm(user.break_end);
+  const len = (be - bs + 1440) % 1440 || 30;
+  const toEnd = (be - m + 1440) % 1440;
+  const minuteStart = sinceMs - (local.getUTCSeconds() * 1000 + local.getUTCMilliseconds());
+  const endMs = toEnd > 0 && toEnd <= len + 60 ? minuteStart + toEnd * 60000 : sinceMs + len * 60000;
+  const endText = endMs === minuteStart + toEnd * 60000 ? ampm(be) : ampmAt(endMs);
+  return { endMs, deadlineMs: endMs + (g.minutes || 15) * 60000, endText, minutes: g.minutes || 15 };
+}
 function graceAlert(title, body) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, silent: false });
@@ -632,9 +646,12 @@ function breakGraceTick() {
   const st = tracker.status();
   const sched = !!(st.pause && st.pause.reason === 'scheduled');
   if (!st.paused || !st.pause || st.pause.auto || !(sched || (MANUAL_PAUSES.has(st.pause.reason) && user.break_grace.manual !== false))) { grace = null; return; }
-  if (!grace || grace.since !== st.pause.sinceMs) {
-    const w = graceWindow(st.pause.sinceMs, sched ? 2 : undefined);
-    grace = w ? { since: st.pause.sinceMs, ...w, sched, sent: new Set() } : { since: st.pause.sinceMs, none: true };
+  // worked out again when the break time changes, too
+  const times = `${user.break_start}-${user.break_end}`;
+  if (!grace || grace.since !== st.pause.sinceMs || grace.times !== times) {
+    const w = graceWindow(st.pause.sinceMs, sched ? 2 : undefined) || (sched ? schedWindow(st.pause.sinceMs) : null);
+    const sent = grace && grace.since === st.pause.sinceMs && grace.sent ? grace.sent : new Set();
+    grace = w ? { since: st.pause.sinceMs, times, ...w, sched, sent } : { since: st.pause.sinceMs, times, none: true };
   }
   if (grace.none) return;
   const now = Date.now();
@@ -811,6 +828,19 @@ function showBreakCover() {
 }
 function sendCoverInfo() { const info = coverInfo(); for (const w of coverWins) if (!w.isDestroyed()) w.webContents.send('cover-info', info); }
 function hideBreakCover() { const ws = coverWins; coverWins = []; for (const w of ws) { try { w.destroy(); } catch { /* gone */ } } }
+// On a break right now (a break the person took or a scheduled one; not idle or the computer being asleep)?
+function onBreakNow() {
+  const p = tracker ? (tracker.status() || {}).pause : null;
+  return !!(p && !p.auto && !['idle', 'away'].includes(p.reason));
+}
+// The cover follows the tracker's state, not just its events: after a restart or a relaunch mid-break the
+// break is restored from disk, so the cover (and the lock) come back too. Also removes the cover when the
+// owner turns the rule off mid-break.
+function syncBreakCover() {
+  if (!app.isReady()) return;
+  if (caps && caps.lock_on_break && onBreakNow()) showBreakCover();
+  else if (coverWins.length) hideBreakCover();
+}
 
 function showWin() { if (win) { win.show(); win.focus(); } }
 function createWindow() {
@@ -947,6 +977,7 @@ function applyUser(u) {
     if (config.otherDevice !== !!u.other_device) { config.otherDevice = !!u.other_device; try { saveConfig(); } catch { /* next time */ } }
   }
   keepAwake();
+  syncBreakCover();   // the rule may have just been turned on or off, or this is the first answer after a restart
 }
 
 // Someone who works on another device (an iPad, say) leaves this computer alone, and it would go to sleep
@@ -1153,6 +1184,9 @@ app.whenReady().then(() => {
   createWindow();
   if (startedHidden) win.hide();
   createTray();
+  // restarted (or reopened) in the middle of a break: cover and lock the screen again straight away,
+  // using the rules remembered from last time, before the server has answered
+  syncBreakCover();
   if (tracker.recovered && tracker.recovered.continued) {
     notify('Timer continued', `Welcome back. Your timer is running again. The time your computer was off counts as work and shows as idle.`, false);
   }

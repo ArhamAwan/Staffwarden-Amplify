@@ -128,3 +128,23 @@ test('"No break button": the scheduled break is the only break, only at its time
     assert.equal(Math.round(day.break_secs / 60), 75, 'the break counts from 1:00 to 2:15');
   } finally { await env.close(); }
 });
+
+test('a scheduled break always ends, even when the break time was changed while the person was on it', async () => {
+  const bag = { no_breaks: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => bag, releasedFeatures: () => [], publicInfo: () => ({ status: 'active' }) };
+  const env = await makeEnv({ start: at(12, 0), app: { tenant } });
+  try {
+    const { ok, tokens, person, set, app } = env;
+    await ok('PUT', '/api/settings', { token: tokens.owner, body: { break_start: '13:00', break_end: '13:30' } });
+    const eli = await person('emp', 'Eli', { team_id: null });
+    await ok('POST', '/api/timer/start', { token: tokens.emp, body: {} });
+    set(at(13, 0, 10));
+    await ok('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'scheduled' } });
+    // the owner moves the break to 13:05-13:30 while Eli is on it: the break no longer lines up
+    await ok('PUT', '/api/settings', { token: tokens.owner, body: { break_start: '13:05', break_end: '13:30' } });
+    const last = () => app.db.prepare('SELECT * FROM pauses WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(eli.id);
+    set(at(13, 40)); assert.equal(app.ctx.breakGrace.sweep(), 0);
+    set(at(13, 48)); assert.equal(app.ctx.breakGrace.sweep(), 1, 'ended, not left open until the shift ends');
+    assert.equal(last().ended_at, new Date(at(13, 45)).toISOString(), '15 minutes after the break end it was told');
+  } finally { await env.close(); }
+});

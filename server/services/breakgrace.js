@@ -36,6 +36,24 @@ function createBreakGrace(ctx) {
     const endMs = minuteStart + toEnd * 60000;
     return { breakStart: bs, breakEnd: be, endMs, deadlineMs: endMs + GRACE_MIN * 60000 };
   }
+  // A scheduled break must always end, even one that doesn't line up with today's break time (it was changed
+  // while the person was on break). Same rule as the app: the next break end, when that's within the break's
+  // length plus an hour; otherwise after the break's length.
+  function schedFallback(u, startMs) {
+    const calc = ctx.calc;
+    const day = T.localDay(startMs, calc.dayTz(u, T.localDay(startMs, calc.dayTz(u))));
+    const b = calc.breakOf(u, day);
+    const tz = calc.userTz(u, startMs);
+    const local = new Date(startMs + tz * 60000);
+    const m = local.getUTCHours() * 60 + local.getUTCMinutes();
+    const minuteStart = startMs - (local.getUTCSeconds() * 1000 + local.getUTCMilliseconds());
+    const [bs, be] = b || [m, (m + 30) % 1440];
+    const len = (be - bs + 1440) % 1440 || 30;
+    const toEnd = (be - m + 1440) % 1440;
+    const endMs = toEnd > 0 && toEnd <= len + 60 ? minuteStart + toEnd * 60000 : startMs + len * 60000;
+    const endLocal = new Date(endMs + tz * 60000);
+    return { breakStart: bs, breakEnd: endLocal.getUTCHours() * 60 + endLocal.getUTCMinutes(), endMs, deadlineMs: endMs + GRACE_MIN * 60000 };
+  }
   const clock = (min) => (ctx.changes && ctx.changes.clock ? ctx.changes.clock(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`) : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 
   // what the desktop app is told (in /api/me): whether the rule applies to this person, and how long
@@ -54,7 +72,7 @@ function createBreakGrace(ctx) {
       if (!MANUAL.has(p.reason) && !sched) continue;
       const u = db.prepare('SELECT * FROM users WHERE id = ? AND active = 1').get(p.user_id);
       if (!u || u.role !== 'employee' || (!sched && !enabled(u))) continue;
-      const w = windowFor(u, Date.parse(p.started_at), sched ? 2 : EARLY_MIN);
+      const w = windowFor(u, Date.parse(p.started_at), sched ? 2 : EARLY_MIN) || (sched ? schedFallback(u, Date.parse(p.started_at)) : null);
       if (!w || now < w.deadlineMs + 2 * 60000 || w.deadlineMs <= Date.parse(p.started_at)) continue;
       const r = db.prepare('UPDATE pauses SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(T.iso(w.deadlineMs), p.id);
       if (!r.changes) continue;
