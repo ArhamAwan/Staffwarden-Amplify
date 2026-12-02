@@ -75,7 +75,7 @@ export async function mountCapabilities(api, slug, c) {
     silent: 'No capture sound, flash or reminder in the desktop app.',
     auto_start: 'The app opens with the computer and starts the timer once per shift.',
     no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift.',
-    no_breaks: 'Break buttons and break rules are removed for this company.',
+    no_breaks: 'Staff can’t start or end a break themselves. The scheduled break happens by itself, and the timer starts again when they’re back (or 15 minutes after the break ends).',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };

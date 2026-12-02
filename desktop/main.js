@@ -385,7 +385,7 @@ async function installUpdate() {
 function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return [h, m, x].map((n) => String(n).padStart(2, '0')).join(':'); }
 function status() {
   const sh = shiftState();
-  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, shiftStart: user && user.shift_start ? ampm(hhmm(user.shift_start)) : null, caps: capsKnown ? caps : null, breakGrace: graceInfo() };
+  return { ...tracker.status(), shift: shiftWindow(), screenPermission: screenPermission(), devMode: !!process.defaultApp, platform: process.platform, shiftOver: sh.over, shiftEnd: sh.endText, shiftStart: user && user.shift_start ? ampm(hhmm(user.shift_start)) : null, caps: capsKnown ? caps : null, breakGrace: graceInfo(), schedUntil: user && user.break_end ? ampm(hhmm(user.break_end)) : null };
 }
 
 // ---------- the end of the shift ----------
@@ -577,9 +577,9 @@ function breakNudge() {
 const MANUAL_PAUSES = new Set(['break', 'lunch', 'dinner', 'prayer', 'personal', 'other']);
 let grace = null;          // { since, endMs, deadlineMs, endText, sent: Set } for the open break, or { since, none }
 let graceResuming = false;
-function graceWindow(sinceMs) {
-  const g = user && user.break_grace;
-  if (!g || !user.break_start || !user.break_end) return null;
+function graceWindow(sinceMs, earlyMin) {
+  const g = (user && user.break_grace) || {};
+  if (!user || !user.break_start || !user.break_end) return null;
   const tz = user.tz_offset_min ?? -new Date().getTimezoneOffset();
   const local = new Date(sinceMs + tz * 60000);
   const m = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -587,7 +587,7 @@ function graceWindow(sinceMs) {
   const len = (be - bs + 1440) % 1440;
   if (!len) return null;
   const into = (m - bs + 1440) % 1440, early = (bs - m + 1440) % 1440;
-  if (!(into < len || early <= (g.early_min ?? 10))) return null;
+  if (!(into < len || early <= (earlyMin ?? g.early_min ?? 10))) return null;
   const toEnd = into < len ? len - into : early + len;
   const endMs = sinceMs - (local.getUTCSeconds() * 1000 + local.getUTCMilliseconds()) + toEnd * 60000;
   return { endMs, deadlineMs: endMs + (g.minutes || 15) * 60000, endText: ampm(be), minutes: g.minutes || 15 };
@@ -599,19 +599,49 @@ function graceAlert(title, body) {
 }
 function graceInfo() {
   if (!grace || grace.none || Date.now() < grace.endMs) return null;
-  return { endText: grace.endText, deadlineMs: grace.deadlineMs, backText: ampmAt(grace.deadlineMs) };
+  return { endText: grace.endText, deadlineMs: grace.deadlineMs, backText: ampmAt(grace.deadlineMs), sched: !!grace.sched };
 }
+// "No break button": the scheduled break happens by itself. At the break time a running timer goes on break
+// (reason 'scheduled'); it ends when the person is back at the keyboard or mouse after the break time, or
+// when the grace runs out (breakGraceTick). Once per break: the person can't end it and start it again.
+let schedStarted = null;
+function scheduledBreakTick() {
+  const g = user && user.break_grace;
+  if (!tracker || !g || !g.scheduled || !capsKnown || !caps.no_breaks || !user.break_start || !user.break_end) return;
+  const st = tracker.status();
+  if (!st.running || st.paused) return;
+  const now = Date.now();
+  const w = graceWindow(now, 0);                          // inside the break time right now?
+  if (!w || now >= w.endMs) return;
+  const startMs = w.endMs - ((hhmm(user.break_end) - hhmm(user.break_start) + 1440) % 1440) * 60000;
+  if (schedStarted === startMs) return;
+  schedStarted = startMs;
+  tracker.pause({ reason: 'scheduled', atMs: now - startMs <= 120000 ? startMs : now }).then((ok) => {
+    if (ok) graceAlert('Break time', `Your break has started. It ends at ${w.endText}; your timer starts again when you're back.`);
+    push();
+  }).catch((e) => logError('scheduled break', e));
+}
+
 function breakGraceTick() {
   if (!tracker || !user || !user.break_grace) { grace = null; return; }
   const st = tracker.status();
-  if (!st.paused || !st.pause || st.pause.auto || !MANUAL_PAUSES.has(st.pause.reason)) { grace = null; return; }
+  const sched = !!(st.pause && st.pause.reason === 'scheduled');
+  if (!st.paused || !st.pause || st.pause.auto || !(sched || (MANUAL_PAUSES.has(st.pause.reason) && user.break_grace.manual !== false))) { grace = null; return; }
   if (!grace || grace.since !== st.pause.sinceMs) {
-    const w = graceWindow(st.pause.sinceMs);
-    grace = w ? { since: st.pause.sinceMs, ...w, sent: new Set() } : { since: st.pause.sinceMs, none: true };
+    const w = graceWindow(st.pause.sinceMs, sched ? 2 : undefined);
+    grace = w ? { since: st.pause.sinceMs, ...w, sched, sent: new Set() } : { since: st.pause.sinceMs, none: true };
   }
   if (grace.none) return;
   const now = Date.now();
   if (now < grace.endMs) return;
+  // a scheduled break ends as soon as the person is back (any keyboard or mouse in the last 20 seconds)
+  if (grace.sched && now < grace.deadlineMs && powerMonitor.getSystemIdleTime() < 20) {
+    if (graceResuming) return;
+    graceResuming = true;
+    tracker.resume().then((ok) => { if (ok) graceAlert('Welcome back', 'Your break is over and your timer is running again.'); push(); })
+      .catch((e) => logError('scheduled break end', e)).finally(() => { graceResuming = false; grace = null; });
+    return;
+  }
   if (now >= grace.deadlineMs) {
     if (graceResuming) return;
     graceResuming = true;
@@ -628,7 +658,9 @@ function breakGraceTick() {
   if (mark == null || grace.sent.has(mark)) return;
   grace.sent.add(mark);
   const left = Math.max(1, Math.ceil((grace.deadlineMs - now) / 60000));
-  if (mark === 0) graceAlert('Your break is over', `Your break ended at ${grace.endText}. Press Back to work when you're at your desk. At ${ampmAt(grace.deadlineMs)} your timer goes back to work by itself.`);
+  if (mark === 0) graceAlert('Your break is over', grace.sched
+    ? `Your break ended at ${grace.endText}. Your timer starts again as soon as you use your computer, or by itself at ${ampmAt(grace.deadlineMs)}.`
+    : `Your break ended at ${grace.endText}. Press Back to work when you're at your desk. At ${ampmAt(grace.deadlineMs)} your timer goes back to work by itself.`);
   else graceAlert('You’re still on break', `Your break ended at ${grace.endText}. Your timer goes back to work by itself in ${left} minute${left === 1 ? '' : 's'}.`);
   push();
 }
@@ -1079,6 +1111,7 @@ app.whenReady().then(() => {
   setInterval(shiftNudge, 60000);
   setInterval(breakNudge, 60000);
   setInterval(breakGraceTick, 15000);
+  setInterval(scheduledBreakTick, 15000);
   setTimeout(() => { taskNudge().catch(() => {}); pollNotifications().catch(() => {}); }, 8000);
   setInterval(() => pollNotifications().catch(() => {}), 20000);
   live.baseUrl = config.serverUrl.replace(/\/+$/, ''); live.start();

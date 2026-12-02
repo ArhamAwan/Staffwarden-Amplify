@@ -15,7 +15,7 @@ module.exports = (ctx) => {
   const manualBreakBlocked = (user, reason) => MANUAL_PAUSE_REASONS.has(reason) && !isManager(user) && !!capabilities().no_breaks;
   const manualStopBlocked = (user, reason) => reason === 'manual' && !isManager(user) && !!capabilities().no_stop;
   // 'idle' (older apps paused on idle) and 'away' (computer asleep, restarting or off) are set by the app itself.
-  const REASONS = new Set([...PAUSE_REASONS.map((r) => r.id), 'idle', 'away']);
+  const REASONS = new Set([...PAUSE_REASONS.map((r) => r.id), 'idle', 'away', 'scheduled']);
 
   // "Tue 27 Oct, 6:00 PM to 8:00 PM (2h 0m)" in the person's own time zone
   const spanText = (u, startMs, endMs) => {
@@ -193,6 +193,8 @@ module.exports = (ctx) => {
     const reason = body.reason == null ? 'break' : body.reason;
     need(REASONS.has(reason), 400, 'Unknown pause reason');
     need(!manualBreakBlocked(user, reason), 403, 'Breaks are off for your account');
+    // the break the app starts by itself at the scheduled time: only inside that time
+    if (reason === 'scheduled') need(ctx.breakGrace && ctx.breakGrace.scheduledOk(user, when(body, 'at', clockNow(), req)), 403, 'It isn’t your break time');
     const existing = openPause(e.id);
     if (existing) { touch(user.id); return { pause_id: existing.id, started_at: existing.started_at, already: true }; } // retry-safe
     // A pause dated before the end of a break already recorded is that break sent again (the app

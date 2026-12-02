@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { makeEnv, MIN } = require('./helpers');
 
 // 09:00 PKT on Friday; the company break is 13:00 to 14:00 PKT
-const at = (h, m = 0) => Date.UTC(2026, 9, 23, h - 5, m);
+const at = (h, m = 0, s = 0) => Date.UTC(2026, 9, 23, h - 5, m, s);
 
 test('a break at the scheduled time ends 15 minutes after it, only where released and only for staff', async () => {
   const released = [];
@@ -35,7 +35,7 @@ test('a break at the scheduled time ends 15 minutes after it, only where release
 
     // released (early access): staff are told, managers are not
     released.push('break-grace');
-    assert.deepEqual((await ok('GET', '/api/me', { token: tokens.emp })).break_grace, { minutes: 15, early_min: 10 });
+    assert.deepEqual((await ok('GET', '/api/me', { token: tokens.emp })).break_grace, { minutes: 15, early_min: 10, manual: true, scheduled: false });
     assert.equal((await ok('GET', '/api/me', { token: tokens.mgr })).break_grace, null, 'a manager’s own timer is never moved');
   } finally { await env.close(); }
 });
@@ -93,3 +93,38 @@ test('a person who chose early access in their own app gets it before their comp
   } finally { await env.close(); }
 });
 void MIN;
+
+test('"No break button": the scheduled break is the only break, only at its time, and it ends by itself', async () => {
+  const bag = { no_breaks: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => bag, releasedFeatures: () => [], publicInfo: () => ({ status: 'active' }) };
+  const env = await makeEnv({ start: at(12, 0), app: { tenant } });
+  try {
+    const { ok, api, tokens, person, set, app } = env;
+    await ok('PUT', '/api/settings', { token: tokens.owner, body: { break_start: '13:00', break_end: '14:00' } });
+    const eli = await person('emp', 'Eli', { team_id: null });
+    await person('mgr', 'Mia', { role: 'manager' });
+    const me = await ok('GET', '/api/me', { token: tokens.emp });
+    assert.deepEqual(me.break_grace, { minutes: 15, early_min: 10, manual: false, scheduled: true }, 'the app is told how scheduled breaks end');
+    assert.equal((await ok('GET', '/api/me', { token: tokens.mgr })).break_grace, null, 'managers keep their own breaks');
+    await ok('POST', '/api/timer/start', { token: tokens.emp, body: {} });
+
+    // staff can't take a break themselves, nor dress one up as the scheduled one outside its time
+    set(at(12, 30));
+    assert.equal((await api('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'lunch' } })).status, 403);
+    const early = await api('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'scheduled' } });
+    assert.equal(early.status, 403); assert.match(early.data.error, /isn’t your break time/);
+
+    // at the break time it opens (the app does this by itself)
+    set(at(13, 0, 20));
+    await ok('POST', '/api/timer/pause', { token: tokens.emp, body: { reason: 'scheduled' } });
+    const last = () => app.db.prepare('SELECT * FROM pauses WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(eli.id);
+    assert.equal(last().reason, 'scheduled');
+
+    // the app was asleep: the server ends it 15 minutes after the break, wherever the company is
+    set(at(14, 10)); assert.equal(app.ctx.breakGrace.sweep(), 0);
+    set(at(14, 18)); assert.equal(app.ctx.breakGrace.sweep(), 1);
+    assert.equal(last().ended_at, new Date(at(14, 15)).toISOString());
+    const day = app.ctx.calc.computeDay(app.db.prepare('SELECT * FROM users WHERE id = ?').get(eli.id), '2026-10-23', { detail: true });
+    assert.equal(Math.round(day.break_secs / 60), 75, 'the break counts from 1:00 to 2:15');
+  } finally { await env.close(); }
+});

@@ -5,6 +5,8 @@
 // that was asleep or offline at that moment: it ends the break at the same moment the app would have, and
 // leaves a note in the person's bell. Staff only (a manager's own timer is never moved), and only where the
 // feature is released: companies on early access, or a person who chose early access in their own app.
+// A *scheduled* break (reason 'scheduled': the app puts the timer on break by itself at the break time, for a
+// company with "No break button" on) always ends this way, wherever the company is: there's no button to end it.
 const FEATURE = 'break-grace';
 const GRACE_MIN = Math.min(60, Math.max(1, Number(process.env.BREAK_GRACE_MIN) || 15));   // 15; shorter only for testing
 const EARLY_MIN = 10;      // a break started up to 10 minutes before the scheduled one still counts as it
@@ -17,7 +19,7 @@ function createBreakGrace(ctx) {
   };
   // The scheduled break a pause belongs to, when it began during it (or just before): when the break ends
   // and when the grace runs out. null for any other pause.
-  function windowFor(u, startMs) {
+  function windowFor(u, startMs, earlyMin = EARLY_MIN) {
     const calc = ctx.calc;
     const day = T.localDay(startMs, calc.dayTz(u, T.localDay(startMs, calc.dayTz(u))));   // the work day it falls in (a night shift's too)
     const b = calc.breakOf(u, day);
@@ -28,7 +30,7 @@ function createBreakGrace(ctx) {
     const m = local.getUTCHours() * 60 + local.getUTCMinutes();
     const len = (be - bs + 1440) % 1440;
     const into = (m - bs + 1440) % 1440, early = (bs - m + 1440) % 1440;
-    if (!(into < len || early <= EARLY_MIN)) return null;
+    if (!(into < len || early <= earlyMin)) return null;
     const toEnd = into < len ? len - into : early + len;      // whole minutes from the pause's minute to the break's end
     const minuteStart = startMs - (local.getUTCSeconds() * 1000 + local.getUTCMilliseconds());
     const endMs = minuteStart + toEnd * 60000;
@@ -37,21 +39,22 @@ function createBreakGrace(ctx) {
   const clock = (min) => (ctx.changes && ctx.changes.clock ? ctx.changes.clock(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`) : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 
   // what the desktop app is told (in /api/me): whether the rule applies to this person, and how long
-  const forUser = (u) => (enabled(u) ? { minutes: GRACE_MIN, early_min: EARLY_MIN } : null);
+  const scheduled = (u) => !!u && u.role === 'employee' && !!(ctx.capabilities && ctx.capabilities().no_breaks);
+  const forUser = (u) => (enabled(u) || scheduled(u) ? { minutes: GRACE_MIN, early_min: EARLY_MIN, manual: enabled(u), scheduled: scheduled(u) } : null);
 
   // every minute: end a break the app didn't (it was asleep or offline), a couple of minutes after it would have
   const MANUAL = new Set((ctx.PAUSE_REASONS || []).map((r) => r.id));
   function sweep() {
-    if (!ctx.tenant || !ctx.tenant.releasedFeatures) return 0;
     const now = ctx.clockNow();
     let n = 0;
     const rows = db.prepare(`SELECT p.id, p.entry_id, p.user_id, p.started_at, p.reason FROM pauses p
       JOIN time_entries e ON e.id = p.entry_id AND e.ended_at IS NULL WHERE p.ended_at IS NULL`).all();
     for (const p of rows) {
-      if (!MANUAL.has(p.reason)) continue;
+      const sched = p.reason === 'scheduled';
+      if (!MANUAL.has(p.reason) && !sched) continue;
       const u = db.prepare('SELECT * FROM users WHERE id = ? AND active = 1').get(p.user_id);
-      if (!enabled(u)) continue;
-      const w = windowFor(u, Date.parse(p.started_at));
+      if (!u || u.role !== 'employee' || (!sched && !enabled(u))) continue;
+      const w = windowFor(u, Date.parse(p.started_at), sched ? 2 : EARLY_MIN);
       if (!w || now < w.deadlineMs + 2 * 60000 || w.deadlineMs <= Date.parse(p.started_at)) continue;
       const r = db.prepare('UPDATE pauses SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(T.iso(w.deadlineMs), p.id);
       if (!r.changes) continue;
@@ -63,7 +66,10 @@ function createBreakGrace(ctx) {
     }
     return n;
   }
-  return { FEATURE, GRACE_MIN, EARLY_MIN, enabled, windowFor, forUser, sweep };
+  // A scheduled break may only begin inside the person's scheduled break (or the 2 minutes before it), so
+  // the reason can't be used to take extra breaks where breaks are off.
+  const scheduledOk = (u, atMs) => !!windowFor(u, atMs, 2);
+  return { FEATURE, GRACE_MIN, EARLY_MIN, enabled, windowFor, forUser, sweep, scheduledOk };
 }
 
 module.exports = { createBreakGrace, FEATURE, GRACE_MIN };

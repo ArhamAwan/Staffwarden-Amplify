@@ -18,9 +18,10 @@ const REASONS = [
   { id: 'personal', label: 'Personal' }, { id: 'other', label: 'Other' },
 ];
 const reasons = () => (settings && settings.pause_reasons) || REASONS;
-const reasonLabel = (id) => (reasons().find((r) => r.id === id) || { label: id === 'idle' ? 'Idle' : id === 'away' ? 'Computer asleep' : 'Break' }).label;
+const reasonLabel = (id) => (reasons().find((r) => r.id === id) || { label: id === 'idle' ? 'Idle' : id === 'away' ? 'Computer asleep' : id === 'scheduled' ? 'Scheduled break' : 'Break' }).label;
 
 // ---------- small helpers ----------
+function ampmTxt(hm) { const [h, m] = String(hm).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -244,7 +245,7 @@ function wizardSteps(review) {
         : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
     { title: 'You are in control', text: cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
       cap.no_breaks
-        ? ['cup', 'No breaks on this account', 'Your company has turned breaks off for your account. The timer runs without a break option; only sleep and time away from the keyboard are ever excluded.']
+        ? ['cup', 'Your break happens by itself', me && me.break_start && me.break_end ? `There’s no break button on this account. Your timer goes on break by itself at ${ampmTxt(me.break_start)}, and starts again when you’re back after ${ampmTxt(me.break_end)}, or 15 minutes later at the latest.` : 'There’s no break button on this account. If your company sets a break time, the timer goes on break by itself then.']
         : ['cup', 'Breaks are yours', 'Take a break any time and pick why: a short break, lunch, prayer or something personal. Breaks are not counted.'],
       cap.no_breaks ? null : ['list', 'Every break is saved', 'Each one is kept with its start and end, so your day adds up.'],
       ['moon', 'If the computer sleeps', 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
@@ -483,6 +484,7 @@ function buildActs(st) {
   const cap = (me && me.capabilities) || {};
   const ctl = el('div', { class: 'ctl', id: 'ctl' });
   if (st.running) { if (!cap.no_breaks) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break')); }
+  else if (st.pause && st.pause.reason === 'scheduled') box.append(el('div', { class: 'note', id: 'sched-note', role: 'status' }, ico('cup'), el('span', {}, st.breakGrace ? 'Your break is over. The timer starts again as soon as you use your computer.' : `Your scheduled break${st.schedUntil ? ` until ${st.schedUntil}` : ''}. The timer starts again by itself when you’re back.`)));
   else ctl.append(el('button', { class: 'btn go', id: 'resume', onclick: async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; } }, ico('play'), 'Back to work'));
   if (!cap.no_stop) ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
   if (ctl.children.length) box.append(ctl);
@@ -843,13 +845,13 @@ function update(st) {
   // the company's switches (no stop, no breaks, hidden screenshots) arrive with every status, so a change in the console shows up here without a restart
   if (st.caps && me) me.capabilities = st.caps;
   const cp = (me && me.capabilities) || {};
-  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${st.shiftOver ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}`;
+  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${st.shiftOver ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}|${st.breakGrace ? 1 : 0}`;
   { // screenshot tile and card: shown unless the company keeps screenshots from its staff
     const hs = !!cp.hide_shots, t = $('t-shots'), pv = $('privtext'), grid = document.querySelector('.tiles');
     if (t && t.closest('.tile')) t.closest('.tile').style.display = hs ? 'none' : '';
     if (pv && pv.closest('.card')) pv.closest('.card').style.display = hs ? 'none' : '';
     // no breaks on this account: no break tile or break colour to explain
-    const nb = !!cp.no_breaks, bt = $('t-break');
+    const nb = !!cp.no_breaks && !(st.shift && st.shift.breakText), bt = $('t-break');
     if (bt && bt.closest('.tile')) bt.closest('.tile').style.display = nb ? 'none' : '';
     document.querySelectorAll('.legend i.b').forEach((i) => { if (i.parentElement) i.parentElement.style.display = nb ? 'none' : ''; });
     const shown = 3 - (hs ? 1 : 0) - (nb ? 1 : 0);
@@ -867,16 +869,18 @@ function update(st) {
   if (st.paused && st.pause) {
     $('digits').textContent = mmss(st.pause.secs);
     const bg = st.breakGrace;
-    $('heroSub').textContent = bg ? `Break ended at ${bg.endText} · back to work by itself at ${bg.backText}` : `Not counted, no screenshots · ${hms(st.todayWorkedSecs)} worked today`;
+    $('heroSub').textContent = bg
+      ? (bg.sched ? `Break ended at ${bg.endText} · starts again when you’re back, or at ${bg.backText}` : `Break ended at ${bg.endText} · back to work by itself at ${bg.backText}`)
+      : st.pause.reason === 'scheduled' && st.schedUntil ? `Scheduled break until ${st.schedUntil} · not counted` : `Not counted, no screenshots · ${hms(st.todayWorkedSecs)} worked today`;
     $('heroSub').classList.toggle('late', !!bg);
   } else {
     $('heroSub').classList.remove('late');
     $('digits').textContent = hms(st.todayWorkedSecs);
     $('heroSub').textContent = st.active ? `worked today · this session ${hms(st.sessionSecs)}` : st.screenPermission !== 'granted' ? 'worked today · the timer can’t start yet' : sh ? `worked today · ${left()}` : 'worked today';
   }
-  if (bar) bar.update(st, { tz, noBreak: !!cp.no_breaks });
-  $('planleg').hidden = !(sh && sh.breakText) || !!cp.no_breaks;
-  if (sh && sh.breakText && !cp.no_breaks) $('plantext').textContent = `Planned break ${sh.breakText.split(/\s*[–-]\s*/)[0]}`;
+  if (bar) bar.update(st, { tz });
+  $('planleg').hidden = !(sh && sh.breakText);
+  if (sh && sh.breakText) $('plantext').textContent = `Planned break ${sh.breakText.split(/\s*[–-]\s*/)[0]}`;
   $('t-break').textContent = dur(st.todayBreakSecs);
   $('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
   $('t-shots').textContent = String(st.todayShots || 0);

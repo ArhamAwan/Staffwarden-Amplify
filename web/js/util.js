@@ -134,7 +134,7 @@ export const initials = (name) => (name || '?').split(/\s+/).filter(Boolean).sli
 const AV = ['#6B55D6', '#12846A', '#B4540A', '#1D4ED8', '#C2410C', '#0E7490', '#9D174D', '#524A73'];
 export const avColor = (id) => AV[Math.abs(Number(id) || 0) % AV.length];
 
-export const REASON = { break: 'Break', dinner: 'Dinner', lunch: 'Lunch', prayer: 'Prayer', personal: 'Personal', other: 'Other', idle: 'Idle (no activity)' };
+export const REASON = { break: 'Break', dinner: 'Dinner', lunch: 'Lunch', prayer: 'Prayer', personal: 'Personal', other: 'Other', idle: 'Idle (no activity)', scheduled: 'Scheduled break' };
 export const reasonLabel = (r) => REASON[r] || 'Break';
 export const STOP = { manual: 'Stopped by them', idle: 'Stopped after idle time', quit: 'App was closed', lost: 'Lost contact; closed automatically' };
 export const LEAVE_KIND = { paid: 'Paid', unpaid: 'Unpaid', vacation: 'Paid (vacation)', sick: 'Paid (sick)', personal: 'Paid (personal)', other: 'Paid' };

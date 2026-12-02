@@ -37,7 +37,7 @@ const FLAGS = {
   silent: { def: false, owner: false, label: 'Capture without a notice' },
   auto_start: { def: false, owner: true, label: 'Start when the laptop opens' },
   no_stop: { def: false, owner: true, label: 'Staff can’t stop the timer' },
-  no_breaks: { def: false, owner: true, label: 'No breaks' },
+  no_breaks: { def: false, owner: true, label: 'No break button' },
   quiet: { def: false, owner: true, label: 'No notifications' },
   short_intro: { def: false, owner: true, label: 'Shorter welcome screen' },
 };

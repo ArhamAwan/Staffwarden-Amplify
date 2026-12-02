@@ -305,7 +305,7 @@ function staffRules() {
   if (!r) return '';
   const on = [
     r.no_stop && ['clock', 'Staff can’t stop the timer', 'There’s no Stop button. The timer stops by itself at the end of each person’s shift.'],
-    r.no_breaks && ['pause', 'No breaks', 'The Take a break button is removed for staff.'],
+    r.no_breaks && ['pause', 'No break button', 'Staff can’t start or end breaks. The scheduled break happens by itself and ends when they’re back, or 15 minutes after it.'],
     r.auto_start && ['repeat', 'Starts with the computer', 'The desktop app opens at sign-in and starts the timer once per shift.'],
     r.quiet && ['bell', 'No notifications for staff', 'Staff get no pop-ups from the app and aren’t asked to turn notifications on.'],
     r.short_intro && ['help', 'Shorter welcome screen', 'New staff get a one-screen welcome instead of the step-by-step walkthrough. The full “How it works” stays in the app’s Settings.'],
