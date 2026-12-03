@@ -1253,8 +1253,9 @@ app.on('before-quit', async (e) => {
   const lockedTill = quitLock();
   if (lockedTill) {
     e.preventDefault();
-    showWin();
-    dialog.showMessageBoxSync(win, { type: 'info', buttons: ['OK'], defaultId: 0, message: 'Staffwarden stays open during your shift.', detail: `${(user.account && user.account.name) || 'Your company'} keeps Staffwarden open until your shift ends at ${lockedTill}. You can quit it after that.` });
+    // the message is shown after the quit has been turned down, never while macOS is still asking to quit
+    // (a dialog that waits inside that request can let the quit go through once it is closed)
+    setTimeout(() => { showWin(); dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], defaultId: 0, message: 'Staffwarden stays open during your shift.', detail: `${(user.account && user.account.name) || 'Your company'} keeps Staffwarden open until your shift ends at ${lockedTill}. You can quit it after that.` }).catch(() => {}); }, 0);
     return;
   }
   if (tracker && tracker.status().active) {
@@ -1282,4 +1283,7 @@ app.on('before-quit', async (e) => {
   }
   quitting = true;
 });
+// A second guard for the no_quit rule: whatever route a quit took, it stops here while the shift is on.
+// Updates, restarts, a newer version taking over and the computer shutting down all set quitting first.
+app.on('will-quit', (e) => { if (!quitting && !shuttingDown && quitLock()) { e.preventDefault(); logError('quit', 'held: shift still on'); } });
 app.on('window-all-closed', () => { /* stay alive in the tray */ });

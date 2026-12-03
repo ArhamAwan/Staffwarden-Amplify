@@ -32,7 +32,7 @@
 //                    again there when what's captured changes); the desktop app then opens straight to the
 //                    timer. Agreement is still each person's own and still recorded.
 //   no_test_shot     desktop app only, everyone: the “Test a screenshot” button is removed from the main screen and the
-//                    menu. Nothing about what is captured changes.
+//                    menu, and “Your day so far” doesn't show the screenshot count. Nothing about what is captured changes.
 //   no_quit          desktop app, staff: from half an hour before a work-day shift until it ends, the app can't be
 //                    quit from the tray, the menu-bar panel or Cmd+Q (it says until when). Updates, restarts and
 //                    the computer shutting down are never held up. Staff are told in "How it works".
@@ -56,7 +56,7 @@ const FLAGS = {
   lock_on_break: { def: false, owner: true, label: 'Lock the screen on breaks' },
   no_tours: { def: false, owner: true, label: 'Skip the welcome tours' },
   web_consent: { def: false, owner: true, label: 'Agree on the website' },
-  no_test_shot: { def: false, owner: true, label: 'No “Test a screenshot”' },
+  no_test_shot: { def: false, owner: true, label: 'No “Test a screenshot” or screenshot count' },
   no_quit: { def: false, owner: true, label: 'Can’t quit during the shift' },
 };
 const KEYS = Object.keys(FLAGS);

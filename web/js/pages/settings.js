@@ -311,7 +311,7 @@ function staffRules() {
     r.lock_on_break && ['lock', 'Screen locks on breaks', 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left on view while staff are away. It captures nothing.'],
     r.web_consent && ['help', 'Staff agree on the website', 'New staff read what’s recorded and agree once on the website; the desktop app then opens straight to the timer.'],
     r.no_tours && ['help', 'No welcome tours', 'Nobody gets the welcome tour, the projects guide or the notifications page after signing in. The Tour button still opens the tour.'],
-    r.no_test_shot && ['camera', 'No “Test a screenshot”', 'The “Test a screenshot” button is removed from the desktop app. Screenshots are taken exactly as before.'],
+    r.no_test_shot && ['camera', 'No “Test a screenshot” or screenshot count', 'The “Test a screenshot” button and the screenshot count in “Your day so far” are removed from the desktop app. Screenshots are taken exactly as before.'],
     r.no_quit && ['lock', 'Can’t quit during the shift', 'From half an hour before a shift until it ends, the desktop app can’t be quit. Shutting the computer down still works.'],
     r.short_intro && ['help', 'Shorter welcome screen', 'New staff get a one-screen welcome instead of the step-by-step walkthrough. The full “How it works” stays in the app’s Settings.'],
   ].filter(Boolean);

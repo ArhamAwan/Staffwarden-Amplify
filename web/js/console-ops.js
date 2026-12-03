@@ -80,7 +80,7 @@ export async function mountCapabilities(api, slug, c) {
     lock_on_break: 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left visible while the person is away. A protection, not monitoring — it captures nothing. Staff are told plainly.',
     web_consent: 'Staff read the short notice of what’s recorded and agree once on the website, the first time they sign in there. The desktop app then has no welcome screen and opens straight to the timer. If they open the app first, it points them to the website.',
     no_tours: 'Nobody gets the welcome tour, the projects guide or the “turn on notifications” page after signing in to the website. The Tour button still opens it. The desktop app’s consent screen still shows.',
-    no_test_shot: 'The “Test a screenshot” button is removed from the desktop app, for everyone. Screenshots are taken exactly as before.',
+    no_test_shot: 'The “Test a screenshot” button is removed from the desktop app, and “Your day so far” doesn’t show how many screenshots were taken. For everyone. Screenshots are taken exactly as before.',
     no_quit: 'From half an hour before a shift until it ends, staff can’t quit the desktop app from the tray, the menu-bar panel or Cmd+Q. It tells them until when. Updates and shutting the computer down still work.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };

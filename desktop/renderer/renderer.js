@@ -778,7 +778,7 @@ async function showSummary(sum, justStopped = false) {
       el('div', { class: 'hrow' }, el('h2', { style: 'margin:0;font-size:15px;font-weight:600;flex:1' }, 'How the day went'), el('span', { class: 'shift num' }, sum.first_start ? `${tod(sum.first_start)} to ${sum.last_end ? tod(sum.last_end) : 'now'}` : 'No time yet')),
       segs.length ? ribbon : null,
       segs.length ? el('div', { class: 'legend' }, el('span', {}, el('i', { class: 'w' }), 'Working'), el('span', {}, el('i', { class: 'b' }), 'Break'), el('span', {}, el('i', { class: 'i' }), 'Idle, counted')) : null,
-      el('div', { class: 'ts' }, `${sum.shots} screenshot${sum.shots === 1 ? '' : 's'} · ${sum.sessions} session${sum.sessions === 1 ? '' : 's'}`)),
+      me && me.capabilities && me.capabilities.no_test_shot ? null : el('div', { class: 'ts' }, `${sum.shots} screenshot${sum.shots === 1 ? '' : 's'} · ${sum.sessions} session${sum.sessions === 1 ? '' : 's'}`)),
     el('section', { class: 'card list', 'aria-labelledby': 'bp-h' },
       el('div', { class: 'lh' }, el('h2', { id: 'bp-h' }, 'Breaks and pauses'), el('span', {}, breaks.length ? String(breaks.length) : '')),
       breaks.length ? breaks.map((b) => {
