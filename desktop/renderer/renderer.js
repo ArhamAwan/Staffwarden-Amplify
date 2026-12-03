@@ -382,6 +382,30 @@ function shortPolicyView() {
   w.append(box); root.append(w);
   agree.focus({ preventScroll: true });
 }
+// "Agree on the website" (capabilities.web_consent): no welcome screen here. Until the person has agreed on the
+// website, the app says where to go, opens it, and moves on by itself the moment they have agreed.
+let webAgreeWait = null;
+function webAgreeView() {
+  clear(); bodyKey = null; permKey = null; overlay = 'none';
+  const co = (me && me.account && me.account.name) || 'your company';
+  const reagree = !!(me && me.policy_changes && me.policy_changes.reaccept);
+  const w = el('div', { class: 'win' }, topBar(false));
+  const box = el('div', { class: 'solo', role: 'dialog', 'aria-labelledby': 'wa-t' });
+  box.append(enter(el('div', { class: 'step stack', style: 'gap:16px' },
+    el('div', {}, el('h1', { id: 'wa-t' }, reagree ? 'One thing on the website' : 'Finish on the website'),
+      el('p', {}, reagree ? `${co} changed what Staffwarden records. Open Staffwarden on the website to see what changed and agree; your timer is ready as soon as you have.`
+        : `Open Staffwarden on the website and agree to how your work is tracked. It takes a minute, and your timer is ready as soon as you have.`)),
+    el('div', { class: 'nav2' }, el('button', { class: 'btn ghost', onclick: async () => { await API.logout(); boot(); } }, 'Sign out'), el('span', { class: 'sp' }),
+      el('button', { class: 'btn pri', id: 'wa-open', onclick: () => API.openDashboard() }, 'Open the website')),
+    el('p', { class: 'fine' }, 'This screen moves on by itself once you have agreed.'))));
+  w.append(box); root.append(w);
+  clearInterval(webAgreeWait);
+  webAgreeWait = setInterval(async () => {
+    if (!document.getElementById('wa-open')) { clearInterval(webAgreeWait); return; }
+    const s = await API.state().catch(() => null);
+    if (s && s.user && s.user.consented) { clearInterval(webAgreeWait); boot(); }
+  }, 5000);
+}
 // When the policy or what is captured changed: exactly what changed, before agreeing again.
 function changesView(pc) {
   clear(); bodyKey = null; permKey = null; overlay = 'none';
@@ -926,6 +950,7 @@ async function boot() {
   if (!s.loggedIn) return loginView(s.serverUrl, '', s.fixedServer);
   if (!s.user) { if (shown) return; return loginView(s.serverUrl, 'Cannot reach the server. Check your internet connection.', s.fixedServer); }
   me = s.user; settings = s.settings || settings; tz = s.user.tz_offset_min ?? tz;
+  if (!s.user.consented && me.capabilities && me.capabilities.web_consent) return webAgreeView();
   if (!s.user.consented) { const pc = s.user.policy_changes; if (pc && pc.reaccept && ((pc.news || []).length || (pc.settings || []).length)) return changesView(pc); return (me.capabilities && me.capabilities.short_intro) ? shortPolicyView() : policyView(); }
   if (shown) { bodyKey = null; if (lastStatus) update(lastStatus); refreshLists(true); return; }
   const [p] = await (early || Promise.all([API.projects(), loadTasks()]));

@@ -2,6 +2,7 @@ import { warmNewTask } from './pages/newtask.js';
 import { get, post, getToken, setToken, setUnauthorizedHandler, setNewBuildHandler, startLive, clearImages, setViewAs } from './api.js';
 import { registerSW } from './push.js';
 import { requireNotifications, resetGate } from './notifygate.js';
+import { requireConsent, resetConsentGate } from './consentgate.js';
 import { html, esc, icon, ago, initials, avColor, HELM, owl, setHomeCurrency, setFormats, timeOf } from './util.js';
 import { S, actions, toast, errMsg, tickClocks, hydrateImages, openViewer, dial, timeProblem } from './ui.js';
 import { morph } from './morph.js';
@@ -628,15 +629,17 @@ function start() {
   timers.push(setInterval(() => { tickClocks(view); updatePill(); }, 1000));
   timers.push(setInterval(() => { if (!document.hidden) { schedule(); refreshSysBanner(); } }, 60000));      // safety net if the stream is blocked
   if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/');
-  run({ navigated: true }).then(maybeTour);
+  // "Agree on the website": the notice first; the tour and the notifications page only after agreeing
+  const agreed = requireConsent();
+  run({ navigated: true }).then(() => agreed).then(maybeTour);
   initNotify();
-  requireNotifications();
+  agreed.then(() => { if (S.me) requireNotifications(); });
   setTimeout(() => { checkNudge(); refreshAnnBar(); }, 1200);
 }
 function onHash() { updateNav(); run({ navigated: true }); }
 function onVisible() { if (document.hidden) return; if (hiddenStale || Date.now() - lastOk > 20000) { hiddenStale = false; schedule(); } }
 function teardown() {
-  pageCache.clear(); invalidatePeople(); resetGate();
+  pageCache.clear(); invalidatePeople(); resetGate(); resetConsentGate();
   if (stopLive) stopLive(); stopLive = null;
   timers.forEach(clearInterval); timers = [];
   window.removeEventListener('hashchange', onHash);

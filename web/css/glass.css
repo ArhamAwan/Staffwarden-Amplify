@@ -1382,3 +1382,14 @@ table.t.grid tr:hover td.nm { background: var(--c-661) !important; }
 .si-forgot { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 650; color: var(--c-31); cursor: pointer; }
 .si-forgot:hover { text-decoration: underline; text-underline-offset: 3px; }
 .si-sub b { color: var(--ink); }
+/* "Agree on the website": the short notice, in the notifications page's card */
+.cg-card { width: min(520px, 100%); }
+.cg-facts { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; }
+.cg-facts li { display: grid; gap: 3px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--c-601); }
+.cg-facts b { color: var(--ink-strong); font-weight: 650; font-size: 14.5px; }
+.cg-facts span { color: var(--ink-2); font-size: 13.5px; line-height: 1.45; }
+.cg-changed { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; color: var(--ink); font-size: 14px; line-height: 1.45; }
+.cg-sub { margin-top: 14px !important; }
+.cg-fine { text-align: left !important; margin-top: 14px !important; }
+.cg-err { color: var(--bad, #e5484d); font-size: 13.5px; min-height: 0; margin-top: 8px; }
+.cg-err:empty { display: none; }

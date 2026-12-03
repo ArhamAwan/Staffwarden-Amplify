@@ -309,6 +309,7 @@ function staffRules() {
     r.auto_start && ['repeat', 'Starts with the computer', 'The desktop app opens at sign-in and starts the timer once per shift.'],
     r.quiet && ['bell', 'No notifications for staff', 'Staff get no pop-ups from the app and aren’t asked to turn notifications on.'],
     r.lock_on_break && ['lock', 'Screen locks on breaks', 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left on view while staff are away. It captures nothing.'],
+    r.web_consent && ['help', 'Staff agree on the website', 'New staff read what’s recorded and agree once on the website; the desktop app then opens straight to the timer.'],
     r.no_tours && ['help', 'No welcome tours', 'Nobody gets the welcome tour, the projects guide or the notifications page after signing in. The Tour button still opens the tour.'],
     r.short_intro && ['help', 'Shorter welcome screen', 'New staff get a one-screen welcome instead of the step-by-step walkthrough. The full “How it works” stays in the app’s Settings.'],
   ].filter(Boolean);

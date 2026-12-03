@@ -28,6 +28,9 @@
 //                    menu and in Settings. It never removes disclosure or consent, only shortens the gate.
 //   no_tours         website only, everyone: no welcome tour, projects guide or "turn on notifications" page after
 //                    signing in (the Tour button still opens it). The desktop app's consent screen is not affected.
+//   web_consent      staff: the short notice of what's recorded is read and agreed to once on the website (and
+//                    again there when what's captured changes); the desktop app then opens straight to the
+//                    timer. Agreement is still each person's own and still recorded.
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
@@ -47,6 +50,7 @@ const FLAGS = {
   short_intro: { def: false, owner: true, label: 'Shorter welcome screen' },
   lock_on_break: { def: false, owner: true, label: 'Lock the screen on breaks' },
   no_tours: { def: false, owner: true, label: 'Skip the welcome tours' },
+  web_consent: { def: false, owner: true, label: 'Agree on the website' },
 };
 const KEYS = Object.keys(FLAGS);
 
