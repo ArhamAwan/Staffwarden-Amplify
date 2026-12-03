@@ -6,14 +6,14 @@ const { need, int, isoDate, optStr } = require('../lib/http');
 // events while offline. A reported moment is clamped into the legal window instead of rejected, so a
 // slightly wrong laptop clock can never wedge a session.
 module.exports = (ctx) => {
-  const { db, cfg, route, calc, emit, audit, touch, needConsentNow, removeShots, nowIso, clockNow, T, PAUSE_REASONS, capabilities, isManager } = ctx;
+  const { db, cfg, route, calc, emit, audit, touch, needConsentNow, removeShots, nowIso, clockNow, T, PAUSE_REASONS, capabilities, isManager, timerRuled } = ctx;
   // A manual break or stop ("I'm pressing the button") is the only thing no_breaks/no_stop refuse; the app's
   // own automatic reasons (idle, away, quit, shutdown, shift_end) still work exactly as before, for everyone,
-  // and a manager or owner is never affected by either flag. Any reason on PAUSE_REASONS (break, lunch,
+  // and the owner is never affected; a manager only when the company's apply_managers rule is on. Any reason on PAUSE_REASONS (break, lunch,
   // dinner, prayer, personal, other) is someone choosing to pause, not the app noticing idle/away.
   const MANUAL_PAUSE_REASONS = new Set(PAUSE_REASONS.map((r) => r.id));
-  const manualBreakBlocked = (user, reason) => MANUAL_PAUSE_REASONS.has(reason) && !isManager(user) && !!capabilities().no_breaks;
-  const manualStopBlocked = (user, reason) => reason === 'manual' && !isManager(user) && !!capabilities().no_stop;
+  const manualBreakBlocked = (user, reason) => MANUAL_PAUSE_REASONS.has(reason) && timerRuled(user) && !!capabilities().no_breaks;
+  const manualStopBlocked = (user, reason) => reason === 'manual' && timerRuled(user) && !!capabilities().no_stop;
   // 'idle' (older apps paused on idle) and 'away' (computer asleep, restarting or off) are set by the app itself.
   const REASONS = new Set([...PAUSE_REASONS.map((r) => r.id), 'idle', 'away', 'scheduled']);
 

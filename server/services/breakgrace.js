@@ -57,7 +57,7 @@ function createBreakGrace(ctx) {
   const clock = (min) => (ctx.changes && ctx.changes.clock ? ctx.changes.clock(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`) : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 
   // what the desktop app is told (in /api/me): whether the rule applies to this person, and how long
-  const scheduled = (u) => !!u && u.role === 'employee' && !!(ctx.capabilities && ctx.capabilities().no_breaks);
+  const scheduled = (u) => !!u && (ctx.timerRuled ? ctx.timerRuled(u) : u.role === 'employee') && !!(ctx.capabilities && ctx.capabilities().no_breaks);
   const forUser = (u) => (enabled(u) || scheduled(u) ? { minutes: GRACE_MIN, early_min: EARLY_MIN, manual: enabled(u), scheduled: scheduled(u) } : null);
 
   // every minute: end a break the app didn't (it was asleep or offline), a couple of minutes after it would have

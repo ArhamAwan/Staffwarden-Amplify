@@ -82,6 +82,7 @@ export async function mountCapabilities(api, slug, c) {
     no_tours: 'Nobody gets the welcome tour, the projects guide or the “turn on notifications” page after signing in to the website. The Tour button still opens it. The desktop app’s consent screen still shows.',
     no_test_shot: 'The “Test a screenshot” button is removed from the desktop app, and “Your day so far” doesn’t show how many screenshots were taken. For everyone. Screenshots are taken exactly as before.',
     no_quit: 'From half an hour before a shift until it ends, staff can’t quit the desktop app from the tray, the menu-bar panel or Cmd+Q. It tells them until when. Updates and shutting the computer down still work.',
+    apply_managers: 'Managers also lose Stop and the break button, and get the other timer rules here (start by itself, screen lock on breaks, can’t quit). They keep everything else a manager can do. The owner is never restricted.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
@@ -90,7 +91,7 @@ export async function mountCapabilities(api, slug, c) {
     const anyOn = Object.keys(defs).some((k) => flags[k]);
     host.hidden = false;
     const ch = c.channel === 'early' ? 'early' : 'stable';
-    host.innerHTML = `<div class="pn-h"><h2>Company rules</h2><span class="cn-note">For ${esc(c.name)}’s staff only. Managers are never restricted, and every other company keeps the defaults.</span></div>
+    host.innerHTML = `<div class="pn-h"><h2>Company rules</h2><span class="cn-note">For ${esc(c.name)}’s staff only. Managers aren’t restricted unless “Apply to managers too” is on, the owner never is, and every other company keeps the defaults.</span></div>
       ${Object.keys(defs).map(rowFor).join('')}
       <div class="cx-cap-bar" hidden><span class="cn-note" id="cap-n"></span><span class="sp"></span><button class="cn-btn" type="button" id="cap-discard">Discard</button><button class="cn-btn pri" type="button" id="cap-save">Save changes</button></div>
       <div class="cx-upd"><div><b id="ch-l">App updates</b><small>${ch === 'early' ? 'They get every new desktop build as soon as it’s out.' : 'They get a desktop build once you release it to everyone.'}</small></div>

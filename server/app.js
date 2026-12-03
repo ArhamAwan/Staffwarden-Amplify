@@ -304,6 +304,9 @@ function createApp(opts = {}) {
   const BLACKOUT_KEYS = ['messaging', 'private_browsing', 'banking', 'social', 'notifications'];
   function teamSettings(t) { try { const v = JSON.parse((t && t.settings) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } }
   const capabilities = () => (opts.tenant && opts.tenant.capabilities ? opts.tenant.capabilities() : {});
+  // Who the timer rules (no stop, no breaks, start by itself, screen lock on breaks, can't quit) apply to:
+  // staff, and managers too when the company's apply_managers rule is on. The owner never.
+  const timerRuled = (u) => !!u && (!isManager(u) || (u.role === 'manager' && !!capabilities().apply_managers));
   // The most people a company can have, set per company in the console (none set = no limit). Everyone
   // switched on counts, invited or not, except the owner. Adding, inviting, importing or switching someone
   // back on past it is refused; lowering it never switches anyone off.
@@ -398,12 +401,12 @@ function createApp(opts = {}) {
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       // The timer rules (no stop, no breaks, auto-start) are for staff: a manager's or owner's own app and timer keep every control.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u); return { hide_shots: !!c.hide_from_staff, no_breaks: mine && !!c.no_breaks, no_stop: mine && !!c.no_stop, auto_start: mine && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, lock_on_break: mine && !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: mine && !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: mine && !!c.no_quit }; })(),
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u), ruled = timerRuled(u); return { hide_shots: !!c.hide_from_staff, no_breaks: ruled && !!c.no_breaks, no_stop: ruled && !!c.no_stop, auto_start: ruled && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, lock_on_break: ruled && !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: mine && !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: ruled && !!c.no_quit }; })(),
       // for managers and the owner: the timer rules their staff work under (set for the company by Staffwarden)
       // early access: a break taken at the scheduled time gets 15 minutes after it ends, then the timer goes back to work
       break_grace: ctx.breakGrace ? ctx.breakGrace.forUser(u) : null,
       people_limit: isManager(u) && peopleLimit() != null ? { max: peopleLimit(), used: peopleCount() } : null,
-      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro, lock_on_break: !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: !!c.no_quit }; })() : undefined,
+      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro, lock_on_break: !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: !!c.no_quit, apply_managers: !!c.apply_managers }; })() : undefined,
       // which app builds they are offered: their own pick (stable, or early = the newest right away), and whether their company already gets everything
       update_channel: u.update_channel === 'early' ? 'early' : 'stable',
       update_channel_company: opts.tenant && opts.tenant.desktopRelease && opts.tenant.desktopRelease().channel === 'early' ? 'early' : 'stable',
@@ -633,7 +636,7 @@ function createApp(opts = {}) {
     isRealOwner,
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
     POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, SHOT_WINDOWS, SHOTS_MAX, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
-    isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, hideShotsFrom,
+    isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, timerRuled, hideShotsFrom,
     peopleLimit, peopleCount, needRoom,
     saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), downloadsFor: (u) => downloadsFor(u), latestApp: (p, a, c) => latestApp(p, a, c), desktopGate: (u) => desktopGate(u), tryUser: (req) => { try { const x = authUser(req); return x && x.kind !== 'client' ? x : null; } catch { return null; } },
     // set when this company runs on the shared Staffwarden service (one app per company): its account and

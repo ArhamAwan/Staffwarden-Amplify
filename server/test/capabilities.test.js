@@ -15,7 +15,7 @@ const { hashPassword } = require('../auth');
 const caps = require('../platform/capabilities');
 
 test('a normal company (empty bag) reads exactly as today', () => {
-  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false });
+  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false, apply_managers: false });
   assert.equal(caps.anyOn('{}'), false);
   assert.equal(caps.anyOn('{"hide_from_staff":true}'), true);
 });
@@ -157,7 +157,7 @@ test('the console writes one company only, logs it, and never touches another co
     assert.equal(upd.flags.hide_from_staff, true); assert.equal(upd.flags.no_breaks, false); assert.equal(upd.any_on, true);
     // beta is byte-for-byte untouched
     assert.equal((await call('GET', '/api/console/companies/beta/capabilities')).any_on, false);
-    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false });
+    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false, apply_managers: false });
     // alpha's own app reads it, and the change is in alpha's event log
     assert.equal(P.tenantApp('alpha').ctx.capabilities().hide_from_staff, true);
     const d = await call('GET', '/api/console/companies/alpha');
@@ -238,5 +238,32 @@ test('"Can’t quit during the shift" applies to staff only', async () => {
     assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.emp })).capabilities.no_quit, true);
     assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.mgr })).capabilities.no_quit, false);
     assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.owner })).staff_rules.no_quit, true);
+  } finally { await e.close(); }
+});
+
+test('"Apply to managers too" puts managers under the timer rules (and the server refuses their manual break and stop); the owner never', async () => {
+  const caps = { no_stop: true, no_breaks: true, lock_on_break: true, quiet: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => caps, releasedFeatures: () => [], publicInfo: () => ({ status: 'active' }) };
+  const { makeEnv } = require('./helpers');
+  const e = await makeEnv({ app: { tenant } });
+  try {
+    await e.person('mgr', 'Man Ager', { role: 'manager' });
+    const capOf = async (who) => (await e.ok('GET', '/api/me', { token: e.tokens[who] })).capabilities;
+    let m = await capOf('mgr');
+    assert.equal(m.no_stop, false); assert.equal(m.no_breaks, false);
+    caps.apply_managers = true;
+    m = await capOf('mgr');
+    assert.equal(m.no_stop, true); assert.equal(m.no_breaks, true); assert.equal(m.lock_on_break, true);
+    assert.equal(m.quiet, false, 'managers keep their notifications');
+    const o = await capOf('owner');
+    assert.equal(o.no_stop, false); assert.equal(o.no_breaks, false);
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.owner })).staff_rules.apply_managers, true);
+    // the server refuses the manager's own break and stop
+    await e.ok('POST', '/api/timer/start', { token: e.tokens.mgr, body: {} });
+    const br = await e.api('POST', '/api/timer/pause', { token: e.tokens.mgr, body: { reason: 'break' } });
+    assert.ok(br.status >= 400, 'break refused: ' + br.status); assert.match(JSON.stringify(br.data), /break/i);
+    caps.apply_managers = false; assert.equal((await e.api('POST', '/api/timer/pause', { token: e.tokens.mgr, body: { reason: 'break' } })).status, 200, 'with the rule off a manager can break'); await e.ok('POST', '/api/timer/resume', { token: e.tokens.mgr, body: {} }); caps.apply_managers = true;
+    const st = await e.api('POST', '/api/timer/stop', { token: e.tokens.mgr, body: { reason: 'manual' } });
+    assert.ok(st.status >= 400, 'stop refused: ' + st.status);
   } finally { await e.close(); }
 });
