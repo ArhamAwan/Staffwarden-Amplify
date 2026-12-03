@@ -308,11 +308,16 @@ export function shotGroups(list, { byPerson = false, day = null, rows = false } 
 // Thumbnails already downloaded appear at once; the rest load as they come near the screen, so a long
 // day of screenshots does not hold up the page (or ones hidden under "Show more" until opened).
 let thumbObserver = null;
+// A live refresh can reuse an <img> for a different screenshot (its data-shot changes, the old picture
+// stays): data-for records which screenshot the picture shown is, and a mismatch clears it.
+const fresh = (img) => img.getAttribute('src') && img.dataset.for === img.dataset.shot;
 function loadThumb(img) {
-  if (img.getAttribute('src') || img.dataset.loading) return;
-  img.dataset.loading = '1';
-  const id = Number(img.dataset.shot);
-  shotUrl(id, 'thumb').then((u) => { if (img.isConnected) img.src = u; }).catch(() => { img.alt = 'Image unavailable'; }).finally(() => { delete img.dataset.loading; });
+  if (fresh(img) || img.dataset.loading === img.dataset.shot) return;
+  const id = img.dataset.shot;
+  img.dataset.loading = id;
+  shotUrl(Number(id), 'thumb').then((u) => { if (img.isConnected && img.dataset.shot === id) { img.src = u; img.dataset.for = id; } })
+    .catch(() => { if (img.dataset.shot === id) img.alt = 'Image unavailable'; })
+    .finally(() => { if (img.dataset.loading === id) delete img.dataset.loading; if (img.isConnected && img.dataset.shot !== id) loadThumb(img); });
 }
 export function hydrateImages(root) {
   unitize(root);
@@ -320,9 +325,10 @@ export function hydrateImages(root) {
     thumbObserver = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { thumbObserver.unobserve(e.target); loadThumb(e.target); } }, { rootMargin: '600px 0px' });
   }
   for (const img of root.querySelectorAll('img[data-shot]')) {
-    if (img.getAttribute('src')) continue;
+    if (fresh(img)) continue;
+    if (img.getAttribute('src')) { img.removeAttribute('src'); delete img.dataset.for; }   // reused for another screenshot
     const c = cachedThumb(Number(img.dataset.shot));
-    if (c) { img.src = c; continue; }
+    if (c) { img.src = c; img.dataset.for = img.dataset.shot; continue; }
     if (thumbObserver) thumbObserver.observe(img); else loadThumb(img);
   }
 }
