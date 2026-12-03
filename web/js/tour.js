@@ -118,10 +118,11 @@ export function openTour({ auto = false, guide = 'tour' } = {}) {
   if (auto) markSeen(guide); // shown once even if the tab is closed half-way
 }
 
-export function maybeTour() { if (S.me && !seen()) setTimeout(() => openTour({ auto: true }), 500); }
+const noTours = () => !!(S.me && S.me.capabilities && S.me.capabilities.no_tours);   // the company turned the tours off
+export function maybeTour() { if (S.me && !noTours() && !seen()) setTimeout(() => openTour({ auto: true }), 500); }
 // The projects guide: once, the first time an employee opens Projects, a project or My tasks (after the welcome tour).
 export function maybeProjectGuide(route) {
-  if (!S.me || S.me.role !== 'employee' || !['projects', 'project', 'tasks'].includes(route)) return;
+  if (!S.me || noTours() || S.me.role !== 'employee' || !['projects', 'project', 'tasks'].includes(route)) return;
   if (!seen() || seen('projects')) return;
   // not on top of something already open (a task opened from a notification, a dialog)
   setTimeout(() => { if (!document.querySelector('.wz') && !document.getElementById('overlay').children.length && !/[?&]task=/.test(location.hash)) openTour({ auto: true, guide: 'projects' }); }, 600);

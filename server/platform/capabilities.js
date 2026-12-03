@@ -26,6 +26,8 @@
 //                    the step-by-step walkthrough. It still names what is recorded and still records the
 //                    person's agreement; the full "How it works" stays one tap away on that screen, in the
 //                    menu and in Settings. It never removes disclosure or consent, only shortens the gate.
+//   no_tours         website only, everyone: no welcome tour, projects guide or "turn on notifications" page after
+//                    signing in (the Tour button still opens it). The desktop app's consent screen is not affected.
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
@@ -44,6 +46,7 @@ const FLAGS = {
   quiet: { def: false, owner: true, label: 'No notifications' },
   short_intro: { def: false, owner: true, label: 'Shorter welcome screen' },
   lock_on_break: { def: false, owner: true, label: 'Lock the screen on breaks' },
+  no_tours: { def: false, owner: true, label: 'Skip the welcome tours' },
 };
 const KEYS = Object.keys(FLAGS);
 

@@ -78,6 +78,7 @@ export async function mountCapabilities(api, slug, c) {
     no_breaks: 'Staff can’t start or end a break themselves. The scheduled break happens by itself, and the timer starts again when they’re back (or 15 minutes after the break ends).',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
     lock_on_break: 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left visible while the person is away. A protection, not monitoring — it captures nothing. Staff are told plainly.',
+    no_tours: 'Nobody gets the welcome tour, the projects guide or the “turn on notifications” page after signing in to the website. The Tour button still opens it. The desktop app’s consent screen still shows.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;

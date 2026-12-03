@@ -15,7 +15,7 @@ const { hashPassword } = require('../auth');
 const caps = require('../platform/capabilities');
 
 test('a normal company (empty bag) reads exactly as today', () => {
-  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false });
+  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false });
   assert.equal(caps.anyOn('{}'), false);
   assert.equal(caps.anyOn('{"hide_from_staff":true}'), true);
 });
@@ -157,7 +157,7 @@ test('the console writes one company only, logs it, and never touches another co
     assert.equal(upd.flags.hide_from_staff, true); assert.equal(upd.flags.no_breaks, false); assert.equal(upd.any_on, true);
     // beta is byte-for-byte untouched
     assert.equal((await call('GET', '/api/console/companies/beta/capabilities')).any_on, false);
-    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false });
+    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false });
     // alpha's own app reads it, and the change is in alpha's event log
     assert.equal(P.tenantApp('alpha').ctx.capabilities().hide_from_staff, true);
     const d = await call('GET', '/api/console/companies/alpha');
@@ -177,4 +177,19 @@ test('the console writes one company only, logs it, and never touches another co
     assert.equal((await call('POST', '/api/console/companies/alpha/blackout', { apps: Array.from({ length: 21 }, (_, i) => 'a' + i) })).apps.length, 20, 'capped at 20');
     assert.equal((await req(`admin.${apex}`, 'POST', '/api/console/companies/alpha/blackout', { apps: 'nope' })).status, 400, 'must be a list');
   } finally { await new Promise((r) => P.server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});
+
+test('"Skip the welcome tours" reaches everyone signed in, managers and owner included, and shows in Rules for your staff', async () => {
+  const caps = { no_tours: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => caps, releasedFeatures: () => [], publicInfo: () => ({ status: 'active' }) };
+  const { makeEnv } = require('./helpers');
+  const e = await makeEnv({ app: { tenant } });
+  try {
+    await e.person('emp', 'Em Ployee');
+    await e.person('mgr', 'Man Ager', { role: 'manager' });
+    for (const who of ['emp', 'mgr', 'owner']) assert.equal((await e.ok('GET', '/api/me', { token: e.tokens[who] })).capabilities.no_tours, true, who);
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.owner })).staff_rules.no_tours, true);
+    caps.no_tours = false;
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.emp })).capabilities.no_tours, false);
+  } finally { await e.close(); }
 });
