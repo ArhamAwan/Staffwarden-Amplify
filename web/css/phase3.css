@@ -880,3 +880,8 @@ button.sh-ngr .stack { padding-left: 6px; }
 /* faces just touch, so two-letter initials stay readable */
 button.sh-ngr .stack .avatar { margin-left: -3px; }
 button.sh-ngr .stack .avatar:first-child { margin-left: 0; }
+/* Needs you, grouped: the same inset as the ungrouped list and the header (rows don't touch the card's edges),
+   even gaps, and an opened group's people sit under its row without a second inset */
+.sh-needs > .sh-ng { padding: 0 14px; gap: 10px; }
+.sh-ng .sh-ngg > .sh-nlist { padding: 0; margin: 10px 0 2px 14px; }
+.sh-ng .sh-ngmore { margin: 8px 0 0 14px; }
