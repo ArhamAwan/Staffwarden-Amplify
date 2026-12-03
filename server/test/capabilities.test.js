@@ -15,7 +15,7 @@ const { hashPassword } = require('../auth');
 const caps = require('../platform/capabilities');
 
 test('a normal company (empty bag) reads exactly as today', () => {
-  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false });
+  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false });
   assert.equal(caps.anyOn('{}'), false);
   assert.equal(caps.anyOn('{"hide_from_staff":true}'), true);
 });
@@ -157,7 +157,7 @@ test('the console writes one company only, logs it, and never touches another co
     assert.equal(upd.flags.hide_from_staff, true); assert.equal(upd.flags.no_breaks, false); assert.equal(upd.any_on, true);
     // beta is byte-for-byte untouched
     assert.equal((await call('GET', '/api/console/companies/beta/capabilities')).any_on, false);
-    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false });
+    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false });
     // alpha's own app reads it, and the change is in alpha's event log
     assert.equal(P.tenantApp('alpha').ctx.capabilities().hide_from_staff, true);
     const d = await call('GET', '/api/console/companies/alpha');
@@ -209,5 +209,34 @@ test('"Agree on the website" applies to staff only, and agreeing on the website 
     assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.owner })).staff_rules.web_consent, true);
     await e.ok('POST', '/api/me/consent', { token: e.tokens.fresh, body: {} });   // what the website sends
     assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.fresh })).consented, true, 'the desktop app reads the same agreement');
+  } finally { await e.close(); }
+});
+
+test('"No Test a screenshot" reaches everyone in the company and shows in Rules', async () => {
+  const caps = { no_test_shot: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => caps, releasedFeatures: () => [], publicInfo: () => ({ status: 'active' }) };
+  const { makeEnv } = require('./helpers');
+  const e = await makeEnv({ app: { tenant } });
+  try {
+    await e.person('emp', 'Em Ployee');
+    await e.person('mgr', 'Man Ager', { role: 'manager' });
+    for (const who of ['emp', 'mgr', 'owner']) assert.equal((await e.ok('GET', '/api/me', { token: e.tokens[who] })).capabilities.no_test_shot, true, who);
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.owner })).staff_rules.no_test_shot, true);
+    caps.no_test_shot = false;
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.emp })).capabilities.no_test_shot, false);
+  } finally { await e.close(); }
+});
+
+test('"Can’t quit during the shift" applies to staff only', async () => {
+  const caps = { no_quit: true };
+  const tenant = { slug: 'co', allows: () => true, capabilities: () => caps, releasedFeatures: () => [], publicInfo: () => ({ status: 'active' }) };
+  const { makeEnv } = require('./helpers');
+  const e = await makeEnv({ app: { tenant } });
+  try {
+    await e.person('emp', 'Em Ployee');
+    await e.person('mgr', 'Man Ager', { role: 'manager' });
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.emp })).capabilities.no_quit, true);
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.mgr })).capabilities.no_quit, false);
+    assert.equal((await e.ok('GET', '/api/me', { token: e.tokens.owner })).staff_rules.no_quit, true);
   } finally { await e.close(); }
 });

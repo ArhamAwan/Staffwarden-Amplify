@@ -24,18 +24,23 @@
 //                     "turn on notifications" gate and push sign-up are skipped). Managers are never quiet.
 //   short_intro      desktop app only: the one-time first-run consent is a single short screen instead of
 //                    the step-by-step walkthrough. It still names what is recorded and still records the
-//                    person's agreement; the full "How it works" stays one tap away on that screen, in the
-//                    menu and in Settings. It never removes disclosure or consent, only shortens the gate.
+//                    person's agreement; the full "How it works" stays one tap away on that screen and in
+//                    Settings. It never removes disclosure or consent, only shortens the gate.
 //   no_tours         website only, everyone: no welcome tour, projects guide or "turn on notifications" page after
 //                    signing in (the Tour button still opens it). The desktop app's consent screen is not affected.
 //   web_consent      staff: the short notice of what's recorded is read and agreed to once on the website (and
 //                    again there when what's captured changes); the desktop app then opens straight to the
 //                    timer. Agreement is still each person's own and still recorded.
+//   no_test_shot     desktop app only, everyone: the “Test a screenshot” button is removed from the main screen and the
+//                    menu. Nothing about what is captured changes.
+//   no_quit          desktop app, staff: from half an hour before a work-day shift until it ends, the app can't be
+//                    quit from the tray, the menu-bar panel or Cmd+Q (it says until when). Updates, restarts and
+//                    the computer shutting down are never held up. Staff are told in "How it works".
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
 // Monitoring is disclosed to every employee through the one-time consent screen they accept before tracking
-// can start (POLICY_VERSION), and through an always-visible note in the desktop app's Settings. There is no
+// can start (POLICY_VERSION), and the full "How it works" stays in the desktop app's Settings. There is no
 // per-start acknowledgment step.
 // The covert flags (hide_from_staff, silent) are set from the console only and cannot be turned off by the
 // client, so an owner cannot half-undo the covert setup by accident.
@@ -51,6 +56,8 @@ const FLAGS = {
   lock_on_break: { def: false, owner: true, label: 'Lock the screen on breaks' },
   no_tours: { def: false, owner: true, label: 'Skip the welcome tours' },
   web_consent: { def: false, owner: true, label: 'Agree on the website' },
+  no_test_shot: { def: false, owner: true, label: 'No “Test a screenshot”' },
+  no_quit: { def: false, owner: true, label: 'Can’t quit during the shift' },
 };
 const KEYS = Object.keys(FLAGS);
 

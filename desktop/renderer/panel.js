@@ -62,6 +62,7 @@ function taskName(id) {
 }
 async function loadAll() {
   info = await API.panelInfo();
+  $('quit').hidden = !!(info && info.quitLockedUntil);   // the no_quit rule: no Quit during the shift
   if (info && info.loggedIn && info.consented) {
     const [t, p] = await Promise.all([API.myTasks(), API.projects()]);
     tasks = Array.isArray(t) ? t : []; projects = Array.isArray(p) ? p : [];

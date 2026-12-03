@@ -779,6 +779,17 @@ function shiftWindow(nowMs = Date.now()) {
   }
   return sw;
 }
+// The no_quit company rule: from half an hour before a work-day shift until it ends, Staffwarden can't be quit
+// from the app (tray, menu-bar panel, Cmd+Q). Updates, restarts and the computer shutting down or
+// signing out are never held up. Returns the shift's end text while locked, otherwise null.
+function quitLock(nowMs = Date.now()) {
+  if (!caps.no_quit || !config.token || !user) return null;
+  const sw = shiftWindow(nowMs); if (!sw) return null;
+  const u = user, tz = u.tz_offset_min ?? -new Date().getTimezoneOffset();
+  const days = new Set(String(u.work_days || '1,2,3,4,5').split(',').map(Number));
+  if (!days.has(new Date(sw.startMs + tz * 60000).getUTCDay())) return null;
+  return nowMs >= sw.startMs - 30 * 60000 && nowMs < sw.endMs ? sw.endText : null;
+}
 function panelInfo() {
   return {
     loggedIn: !!config.token, consented: !!(user && user.consented), name: user ? user.name : null,
@@ -786,7 +797,7 @@ function panelInfo() {
     update: updater && ['available', 'downloading', 'ready'].includes(updater.state.status) ? updater.state.latest : null,
     tz: user && user.tz_offset_min != null ? user.tz_offset_min : 0,
     reasons: (settings && settings.pause_reasons) || null, shotsPer10: user && user.shots_per_10 != null ? user.shots_per_10 : settings ? settings.shots_per_10 : null, shotsWindow: (user && user.shots_window) || (settings && settings.shots_window) || 10,
-    capabilities: caps,
+    capabilities: caps, quitLockedUntil: quitLock(),
   };
 }
 
@@ -904,7 +915,8 @@ function trayMenu(st) {
   items.push({ type: 'separator' }, caps.auto_start
     ? { label: 'Opens when this computer starts (required)', enabled: false }
     : { label: 'Open Staffwarden when this computer starts', type: 'checkbox', checked: !!config.openAtLogin, click: (m) => setOpenAtLogin(m.checked) });
-  items.push({ type: 'separator' }, { label: 'Quit', click: () => app.quit() });
+  const lockedTill = quitLock();
+  items.push({ type: 'separator' }, lockedTill ? { label: `Quit (after your shift ends at ${lockedTill})`, enabled: false } : { label: 'Quit', click: () => app.quit() });
   return Menu.buildFromTemplate(items);
 }
 
@@ -1199,7 +1211,7 @@ app.whenReady().then(() => {
   }
   // Fetch who we are (shift, screenshot settings) in the background, so reminders and privacy rules are current.
   if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); }
-  powerMonitor.on('shutdown', (e) => { if (tracker && tracker.status().active) { e.preventDefault(); onShutdown().finally(() => app.quit()); } });
+  powerMonitor.on('shutdown', (e) => { if (tracker && tracker.status().active) { e.preventDefault(); onShutdown().finally(() => app.quit()); } else { shuttingDown = true; quitting = true; } });   // never holds up a shutdown (no_quit included)
   win.on('session-end', () => { onShutdown(); });   // Windows
   setInterval(shiftNudge, 60000);
   setInterval(breakNudge, 60000);
@@ -1238,6 +1250,13 @@ app.whenReady().then(() => {
 // Quitting while the timer is on asks first, then stops and uploads (without ever hanging the quit).
 app.on('before-quit', async (e) => {
   if (quitting || shuttingDown) return;
+  const lockedTill = quitLock();
+  if (lockedTill) {
+    e.preventDefault();
+    showWin();
+    dialog.showMessageBoxSync(win, { type: 'info', buttons: ['OK'], defaultId: 0, message: 'Staffwarden stays open during your shift.', detail: `${(user.account && user.account.name) || 'Your company'} keeps Staffwarden open until your shift ends at ${lockedTill}. You can quit it after that.` });
+    return;
+  }
   if (tracker && tracker.status().active) {
     e.preventDefault();
     showWin();

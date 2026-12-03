@@ -263,12 +263,13 @@ function wizardSteps(review) {
           : ['check', 'You are told each time', 'A notification appears whenever one is taken.'],
         ['screen', settings && settings.capture_screens === 'all' ? 'Every screen' : 'Only the screen you are on', settings && settings.capture_screens === 'all' ? 'Every screen connected to this computer is included.' : 'Only the screen with your mouse is captured, not your other screens.'],
         settings && settings.blur_shots ? ['eye', 'Blurred first', 'Screenshots are blurred on this computer before they are sent, so only the outline of your work can be seen.'] : null,
+        (me && me.capabilities && me.capabilities.no_quit) ? ['clock', 'Open for your whole shift', 'Your company keeps Staffwarden open during your shift, so it can’t be quit until your shift ends. Shutting down your computer still works.'] : null,
         (me && me.capabilities && me.capabilities.lock_on_break) ? ['lock', 'Your screen is covered on a break', 'When a break starts, your screen is covered and the computer locks, so nothing you were working on is left on view while you’re away. Nothing is captured.'] : null,
         ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
     { title: 'Private windows are blacked out', text: `Before a screenshot is saved, ${hiddenList()} are painted solid black on this computer. The original never leaves your computer.`, points: [
       ['lock', 'Only the private window', 'Only that window is painted black. The rest of the screen is captured as normal.'],
-      ['camera', 'See it for yourself', 'Use Test a screenshot in the menu any time to see exactly what gets captured.'],
-      ['warn', 'Message previews', 'Message pop-ups are not windows, so turn off message previews in your notifications.']] },
+      cap.no_test_shot || cap.hide_shots ? null : ['camera', 'See it for yourself', 'Use Test a screenshot in the menu any time to see exactly what gets captured.'],
+      ['warn', 'Message previews', 'Message pop-ups are not windows, so turn off message previews in your notifications.']].filter(Boolean) },
     { title: 'Activity, never keystrokes', text: 'The app measures how much you use your keyboard and mouse, as a percentage. It never records what you type, so passwords and messages are never captured.', points: [
       ['eye', 'Not which apps', 'Which apps or websites you use is not recorded.'],
       ['moon', `Idle after ${idle} minutes`, `After ${idle} minutes with no keyboard or mouse, your timer keeps running but that time is marked idle, and no screenshots are taken until you are back.`]] },
@@ -347,7 +348,7 @@ function policyView(review = false) {
 }
 // A one-screen version of the first-run consent, for companies that turn the long walkthrough off
 // (capabilities.short_intro). It still names what is recorded and still records the person's agreement;
-// the full step-by-step "How it works" is one tap away here, in the menu and in Settings. It shortens the
+// the full step-by-step "How it works" is one tap away here and in Settings. It shortens the
 // gate, it never removes the disclosure or the consent.
 function shortPolicyView() {
   clear(); bodyKey = null; permKey = null; overlay = 'none';
@@ -592,8 +593,7 @@ function renderOverlay() {
     const mi = (icon, label, on, extra = {}) => el('button', { class: 'mi', role: 'menuitem', ...extra, onclick: on }, ico(icon), label, extra.hint ? el('small', {}, extra.hint) : null);
     const pop = el('div', { class: 'pop menu', role: 'menu', 'aria-label': 'Menu' },
       mi('chart', 'Your day so far', () => { closeOverlay(false); showSummary(); }),
-      me && me.capabilities && me.capabilities.hide_shots ? null : mi('camera', 'Test a screenshot', () => { closeOverlay(false); testCapture(); }, { disabled: st.screenPermission !== 'granted' }),
-      mi('help', 'How it works', () => { closeOverlay(false); policyView(true); }),
+      me && me.capabilities && (me.capabilities.hide_shots || me.capabilities.no_test_shot) ? null : mi('camera', 'Test a screenshot', () => { closeOverlay(false); testCapture(); }, { disabled: st.screenPermission !== 'granted' }),
       mi('gear', 'Settings', () => { openOverlay('settings', $('menubtn')); }),
       el('div', { class: 'sepl', role: 'separator' }),
       mi('ext', 'Open the website', () => { closeOverlay(); API.openDashboard(); }),
@@ -737,14 +737,9 @@ function settingsSheet() {
     verMsg.textContent = !r || r.error || r.answer === 'offline' ? 'Could not reach the server' : r.answer === 'unsupported' ? 'Updates work in the installed app' : r.answer === 'available' ? `Version ${r.latest} is ready` : 'You have the latest version';
     if (r && r.answer === 'available') { updLater = null; renderUpdate(r); }
   } }, 'Check for updates');
-  // Always-visible disclosure of what is monitored. Not a prompt and nothing to accept — a plain note so
-  // the fact is on hand in the app at any time, alongside the full first-run "How it works" walkthrough.
-  const co = (me && me.account && me.account.name) || 'your company';
-  const monitorText = shotsN() === 0
-    ? `While your timer runs, ${co} records your working time and activity level. No screenshots are taken.`
-    : `While your timer runs, ${co} captures screenshots of your screen and records your time and activity level.${cap.hide_shots ? ' Screenshots are visible to your manager.' : ''}`;
+  // Monitoring: the full first-run "How it works" walkthrough is always here.
   const monitorRow = el('div', { class: 'set' },
-    el('span', { class: 'tt full' }, el('b', {}, 'Monitoring'), el('small', { style: 'white-space:normal;overflow:visible;text-overflow:clip' }, monitorText)),
+    el('span', { class: 'tt full' }, el('b', {}, 'Monitoring')),
     el('button', { class: 'btn sm sec', onclick: () => { closeOverlay(false); policyView(true); } }, 'How it works'));
 
   return el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'se-h' },
@@ -916,7 +911,7 @@ function update(st) {
   $('privtext').textContent = shotsN() === 0
     ? 'Screenshots are off for you. Only your time and activity are tracked, and only while you work.'
     : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out before anything leaves this computer.`;
-  const tb = $('test'); if (tb && tb.textContent === 'Test a screenshot') tb.disabled = st.screenPermission !== 'granted';
+  const tb = $('test'); if (tb) { tb.hidden = !!cp.no_test_shot; if (tb.textContent === 'Test a screenshot') tb.disabled = st.screenPermission !== 'granted'; }
   $('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : st.queued ? `${st.queued} waiting to upload` : '';
   renderNotices(st); renderPerm(st); renderIdle(st);
 }
