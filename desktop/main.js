@@ -536,10 +536,17 @@ async function pollNotifications() {
 }
 // a live line to the server: a new notification (a boost clip, a direct message) is fetched straight away
 // instead of on the next 20-second check, which stays as the backup
-let liveSoon = null;
+let liveSoon = null, listsSoon = null;
 const live = new LiveFeed({
   baseUrl: config.serverUrl, getToken: () => config.token, headers: APP_HEADERS, fetchImpl: netFetch,
   onEvent: (ev) => {
+    // a task given to this person, or a project they were added to (or that changed): the lists in the window
+    // reload at once, whether or not a notification comes with it (notifications can be off on this computer)
+    if (ev.type === 'tasks' || ev.type === 'projects') {
+      clearTimeout(listsSoon);
+      listsSoon = setTimeout(() => taskNudge().catch(() => {}), 400);   // a burst of changes is one reload
+      return;
+    }
     if (ev.type !== 'notify' && ev.type !== 'boost') return;
     clearTimeout(liveSoon);
     liveSoon = setTimeout(() => pollNotifications().catch(() => {}), 250);

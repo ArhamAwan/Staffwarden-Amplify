@@ -60,7 +60,9 @@ module.exports = (ctx) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
     let raw = {};
     try { raw = u.notify_prefs ? JSON.parse(u.notify_prefs) : {}; } catch { raw = {}; }
-    const p = N.prefsOf(u);
+    // the per-category choices as the person set them: not as shown while "desktop notifications" is off (that
+    // switch hides every desktop channel; saving that view would keep them all off after it is turned back on)
+    const p = N.prefsOf({ ...u, notify_prefs: JSON.stringify({ ...raw, desktop: true }) });
     raw.channels = p.channels;
     delete raw.categories;   // the per-device choices replace the old on/off switches
     if (body.categories && typeof body.categories === 'object') {

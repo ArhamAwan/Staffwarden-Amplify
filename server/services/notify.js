@@ -79,8 +79,13 @@ function createNotify(ctx) {
     let p = {};
     try { p = u.notify_prefs ? JSON.parse(u.notify_prefs) : {}; } catch { p = {}; }
     const out = { categories: {}, channels: {}, desktop: p.desktop !== false, quiet: p.quiet !== false };
+    // Repairs a saved state from an old bug: turning "desktop notifications" off and on again stored every
+    // category as off on the desktop. With the switch on, every switchable category off on the desktop is that
+    // bug, not a choice (that is what the switch is for), so the desktop goes back to the defaults.
+    const ch = p.channels || {};
+    const stuck = out.desktop && Object.keys(DEFAULTS).filter((c) => !LOCKED.has(c) && c !== 'account').every((c) => ch[c] && ch[c].desktop === false);
     for (const c of Object.keys(DEFAULTS)) {
-      const d = DEFAULTS[c], have = (p.channels && p.channels[c]) || {};
+      const d = DEFAULTS[c], have = stuck ? (({ desktop, ...rest }) => rest)((p.channels && p.channels[c]) || {}) : ((p.channels && p.channels[c]) || {});
       const offAll = p.categories && p.categories[c] === false;   // the older on/off switch
       out.channels[c] = {};
       DEVICES.forEach((dev, i) => { out.channels[c][dev] = LOCKED.has(c) ? true : offAll ? false : (dev in have ? !!have[dev] : !!d[i]); });

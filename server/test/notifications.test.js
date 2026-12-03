@@ -150,3 +150,31 @@ test('a running timer that goes silent alerts the people who manage that person,
   assert.ok(!(await kinds('dan')).includes('no_signal'), 'colleagues are not told');
   await ok('POST', '/api/timer/stop', { token: T('eve') });
 });
+
+test('turning desktop notifications off and on again brings back every category on the desktop', async () => {
+  await env.person('toggler', 'Tia');
+  const prefs = () => env.ok('GET', '/api/me/notify-prefs', { token: T('toggler') });
+  const desk = (p) => Object.fromEntries(p.categories.map((c) => [c.id || c.key, (c.channels || {}).desktop]));
+  const was = desk(await prefs());
+  assert.equal(was.tasks, true, 'tasks reach the desktop by default');
+  await env.ok('PUT', '/api/me/notify-prefs', { token: T('toggler'), body: { desktop: false } });
+  assert.equal(desk(await prefs()).tasks, false, 'off while the switch is off');
+  await env.ok('PUT', '/api/me/notify-prefs', { token: T('toggler'), body: { desktop: true } });
+  assert.deepEqual(desk(await prefs()), was, 'all back as they were');
+  // and a category the person switched off on the desktop stays off through the same round trip
+  await env.ok('PUT', '/api/me/notify-prefs', { token: T('toggler'), body: { channels: { deadlines: { desktop: false } } } });
+  await env.ok('PUT', '/api/me/notify-prefs', { token: T('toggler'), body: { desktop: false } });
+  await env.ok('PUT', '/api/me/notify-prefs', { token: T('toggler'), body: { desktop: true } });
+  const now = desk(await prefs());
+  assert.equal(now.deadlines, false); assert.equal(now.tasks, true);
+});
+
+test('an account already stuck with every desktop category off (the old bug) gets its desktop notifications back', async () => {
+  const u = await env.person('stuck', 'Sid');
+  const all = Object.fromEntries(['chat_direct', 'chat_channel', 'announce', 'boost', 'tasks', 'reviews', 'results', 'comments', 'mentions', 'deadlines', 'projects', 'clients', 'checkin', 'timeoff', 'team', 'reports', 'explain', 'pay', 'nudge', 'account'].map((c) => [c, { phone: true, desktop: false, browser: false }]));
+  env.app.db.prepare('UPDATE users SET notify_prefs = ? WHERE id = ?').run(JSON.stringify({ desktop: true, channels: all }), u.id);
+  const p = await env.ok('GET', '/api/me/notify-prefs', { token: T('stuck') });
+  const tasks = p.categories.find((c) => (c.id || c.key) === 'tasks');
+  assert.equal(tasks.channels.desktop, true, 'tasks reach the desktop again');
+  assert.equal(tasks.channels.phone, true, 'the phone choice is kept');
+});
