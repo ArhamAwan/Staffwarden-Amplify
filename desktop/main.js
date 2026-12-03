@@ -536,7 +536,7 @@ async function pollNotifications() {
 }
 // a live line to the server: a new notification (a boost clip, a direct message) is fetched straight away
 // instead of on the next 20-second check, which stays as the backup
-let liveSoon = null, listsSoon = null;
+let liveSoon = null, listsSoon = null, rulesSoon = null;
 const live = new LiveFeed({
   baseUrl: config.serverUrl, getToken: () => config.token, headers: APP_HEADERS, fetchImpl: netFetch,
   onEvent: (ev) => {
@@ -545,6 +545,13 @@ const live = new LiveFeed({
     if (ev.type === 'tasks' || ev.type === 'projects') {
       clearTimeout(listsSoon);
       listsSoon = setTimeout(() => taskNudge().catch(() => {}), 400);   // a burst of changes is one reload
+      return;
+    }
+    // the company's rules (from the console), its settings, or this person's own settings changed: take them
+    // now rather than on the next one-minute check, which stays as the backup
+    if (ev.type === 'rules' || ev.type === 'settings' || ev.type === 'users' || ev.type === 'me') {
+      clearTimeout(rulesSoon);
+      rulesSoon = setTimeout(() => { if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); } }, 600);
       return;
     }
     if (ev.type !== 'notify' && ev.type !== 'boost') return;

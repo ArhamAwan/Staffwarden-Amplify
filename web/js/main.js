@@ -593,7 +593,7 @@ async function onEvent(ev) {
   if (ev.type === 'boost') { showBoost(ev.boost_id); return; }
   if (ev.type === 'idle') { checkNudge(); if (S.me.role !== 'owner' && !(isMgr() && current.name === '')) return; }
   if (ev.type === 'banner') { refreshSysBanner(); if (!/^dev/.test(current.name || '')) return; }
-  if (ev.type === 'me' || ev.type === 'leaderboard') { try { S.me = await get('/api/me'); } catch { /* keep old */ } updateNav(); showAcctBar(); }
+  if (ev.type === 'me' || ev.type === 'leaderboard' || ev.type === 'rules') { try { S.me = await get('/api/me'); } catch { /* keep old */ } updateNav(); showAcctBar(); }
   if (ev.type === 'announcement') { refreshAnnBar(); if (current.name !== 'announcements') return; }
   if (ev.type === 'boost_answer' && current.name !== 'chat') return;
   if (ev.type === 'fun') { try { S.me = await get('/api/me'); } catch { /* keep old */ } }

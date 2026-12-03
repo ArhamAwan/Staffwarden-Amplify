@@ -96,8 +96,10 @@ function mountCapabilities({ on, consoleUser, store, iso, need, row, setRow, eve
     setRow(r.slug, { capabilities: JSON.stringify(bag) });
     if (changed.length) {
       event(r.slug, 'capability.changed', `${changed.join(', ')} by ${who}`);
-      // the vendor-side paper trail also lands in the company's own audit log
       const app = tenantApp(r.slug);
+      // every open desktop app and dashboard in the company picks the new rules up now, not on its next check
+      if (app && app.ctx.emitAll) { try { app.ctx.emitAll('rules'); } catch { /* the next check still gets it */ } }
+      // the vendor-side paper trail also lands in the company's own audit log
       if (app && app.ctx.audit) { try { app.ctx.audit({ id: 0, name: `console:${who}` }, 'capability.changed', null, changed.join(', ')); } catch { /* best effort */ } }
     }
     return { flags: next, defs: FLAGS, any_on: anyOn(bag) };
