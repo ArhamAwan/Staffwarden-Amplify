@@ -264,12 +264,77 @@ function currentDesktopFrom(text) {
 }
 
 // ---------- asking the OS ----------
+// Errors say what went wrong in words (timed out, or what the tool printed), never the whole script.
 const run = (cmd, args, timeout = 8000) => new Promise((resolve, reject) => {
   execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-    if (err) return reject(err.code === 'ENOENT' ? new Error(`${cmd} is not installed`) : err);
+    if (err) {
+      if (err.code === 'ENOENT') return reject(new Error(`${cmd} is not installed`));
+      if (err.killed || err.signal) return reject(new Error(`${cmd} took longer than ${Math.round(timeout / 1000)} seconds`));
+      const said = String(stderr || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      return reject(new Error(`${cmd} stopped with code ${err.code}${said ? `: ${said}` : ''}`));
+    }
     resolve({ stdout: String(stdout), stderr: String(stderr) });
   });
 });
+
+// Windows: one PowerShell helper kept running (WIN_HELPER), so each scan is a quick question instead of
+// starting PowerShell and compiling C# again. One scan at a time. A helper that fails, hangs or quits is
+// replaced on the next scan. `spawnImpl` and `cmd` are swappable for tests.
+class WinScanner {
+  constructor({ cmd = 'powershell.exe', script = () => WIN_HELPER, spawnImpl = require('node:child_process').spawn, startMs = 45000, scanMs = 20000 } = {}) {
+    Object.assign(this, { cmd, script, spawnImpl, startMs, scanMs });
+    this.p = null; this.chain = Promise.resolve();
+  }
+  start() {
+    const os = require('node:os'), fs = require('node:fs'), path = require('node:path');
+    const file = path.join(os.tmpdir(), `sw-winscan-${process.pid}.ps1`);
+    fs.writeFileSync(file, '\ufeff' + this.script());   // a BOM: PowerShell then reads the file as UTF-8
+    const p = this.spawnImpl(this.cmd, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const st = { p, buf: '', err: '', waiting: null, dead: null };
+    const settle = (fn) => { const w = st.waiting; st.waiting = null; if (w) fn(w); };
+    p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
+    p.stdout.on('data', (d) => {
+      st.buf += d;
+      for (;;) {
+        const m = /<<SW-(READY|END)>>\r?\n?/.exec(st.buf);
+        if (!m) break;
+        const out = st.buf.slice(0, m.index); st.buf = st.buf.slice(m.index + m[0].length);
+        settle((w) => w.resolve(out));
+      }
+    });
+    p.stderr.on('data', (d) => { st.err = (st.err + d).slice(-2000); });
+    const gone = (why) => { st.dead = why; if (this.p === st) this.p = null; settle((w) => w.reject(new Error(why))); };
+    p.on('error', (e) => gone(e.code === 'ENOENT' ? `${this.cmd} is not installed` : e.message));
+    p.on('exit', (code) => gone(`${this.cmd} stopped with code ${code}${st.err.trim() ? `: ${st.err.replace(/\s+/g, ' ').trim().slice(0, 300)}` : ''}`));
+    st.ready = this.wait(st, this.startMs, 'starting');
+    this.p = st;
+    return st;
+  }
+  wait(st, ms, what) {
+    return new Promise((resolve, reject) => {
+      if (st.dead) { reject(new Error(st.dead)); return; }
+      const t = setTimeout(() => { if (st.waiting) { st.waiting = null; this.kill(st); reject(new Error(`${this.cmd} took longer than ${Math.round(ms / 1000)} seconds ${what}`)); } }, ms);
+      st.waiting = { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } };
+    });
+  }
+  kill(st) { if (this.p === st) this.p = null; try { st.p.kill(); } catch { /* gone */ } }
+  scan() {
+    const job = this.chain.then(async () => {
+      const st = this.p || this.start();
+      await st.ready;
+      const out = this.wait(st, this.scanMs, 'listing windows');
+      st.p.stdin.write('scan\n');
+      const text = (await out).trim();
+      let parsed = null; try { parsed = JSON.parse(text); } catch { /* not an error object */ }
+      if (parsed && !Array.isArray(parsed) && parsed.error) throw new Error(`could not list the windows: ${String(parsed.error).slice(0, 300)}`);
+      return text;
+    });
+    this.chain = job.catch(() => {});
+    return job;
+  }
+  stop() { const st = this.p; if (!st) return; try { st.p.stdin.write('quit\n'); } catch { /* gone */ } this.kill(st); }
+}
+let winScanner = null;
 
 // macOS: every on-screen app window with its bounds, in points. Window titles are readable because the app already has Screen Recording access.
 const MAC_SCRIPT = `
@@ -388,8 +453,10 @@ function notificationZones(wins) {
 // Windows: visible, not minimised windows with the owning process name, in physical pixels.
 // Chrome does not put "Incognito" in GetWindowText (only a toolbar chip). The accessible window
 // name from UI Automation does include it, so we enrich browser windows after the enum.
-const WIN_SCRIPT = `
-$ErrorActionPreference = 'Stop'
+// Windows: the window list, through PowerShell and a little C# (user32). Split in parts so the same scan runs
+// either once (WIN_SCRIPT) or inside a helper that stays running (WIN_HELPER): compiling the C# and starting
+// PowerShell takes seconds on a slow or heavily scanned laptop, too long to do twice for every screenshot.
+const WIN_TYPES = `
 Add-Type -TypeDefinition @"
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Diagnostics;
 public class WinInfo { public string app { get; set; } public string title { get; set; } public int x { get; set; } public int y { get; set; } public int w { get; set; } public int h { get; set; } public bool occ { get; set; } public bool priv { get; set; } public bool cloak { get; set; } public long hwnd { get; set; } public int pid { get; set; } }
@@ -424,14 +491,15 @@ public static class WinList {
   }
 }
 "@
-[void][WinList]::SetProcessDPIAware()
+`;
+const WIN_BODY = `
 $wins = [WinList]::All()
 $ua = $false
 try { Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop; $ua = $true } catch { $ua = $false }
 $browsers = @('chrome','msedge','brave','chromium','firefox','opera','vivaldi','microsoftedge','arc','browser','waterfox','librewolf','floorp')
 $cmds = @{}
 try {
-  Get-CimInstance Win32_Process -Property ProcessId,Name,CommandLine -ErrorAction SilentlyContinue | ForEach-Object {
+  Get-CimInstance Win32_Process -Filter "Name LIKE 'chrome%' OR Name LIKE 'msedge%' OR Name LIKE 'brave%' OR Name LIKE 'firefox%' OR Name LIKE 'opera%' OR Name LIKE 'vivaldi%' OR Name LIKE 'chromium%' OR Name LIKE 'waterfox%' OR Name LIKE 'librewolf%' OR Name LIKE 'floorp%'" -Property ProcessId,Name,CommandLine -ErrorAction SilentlyContinue | ForEach-Object {
     $n = ([string]$_.Name).ToLowerInvariant()
     if ($n -match 'chrome|msedge|brave|firefox|opera|vivaldi|chromium|waterfox|librewolf|floorp') {
       $cmds[[int]$_.ProcessId] = [string]$_.CommandLine
@@ -461,7 +529,32 @@ foreach ($w in $wins) {
     if ($c -match '(?i)--incognito|--inprivate|-private-window|(?:^|\\s)--private(?:\\s|$)') { $w.priv = $true }
   }
 }
+`;
+const WIN_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+${WIN_TYPES}
+[void][WinList]::SetProcessDPIAware()
+${WIN_BODY}
 @($wins) | ConvertTo-Json -Compress -Depth 4`;
+// The helper: sets up once, says READY, then answers each "scan" line with one JSON line and END.
+const WIN_HELPER = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+${WIN_TYPES}
+[void][WinList]::SetProcessDPIAware()
+try { Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop } catch { }
+[Console]::Out.WriteLine('<<SW-READY>>'); [Console]::Out.Flush()
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line -or $line -eq 'quit') { break }
+  try {
+${WIN_BODY}
+    [Console]::Out.WriteLine((@($wins) | ConvertTo-Json -Compress -Depth 4))
+  } catch {
+    [Console]::Out.WriteLine((@{ error = [string]$_ } | ConvertTo-Json -Compress))
+  }
+  [Console]::Out.WriteLine('<<SW-END>>'); [Console]::Out.Flush()
+}`;
 
 async function listWindows(platform = process.platform, { selfNames = ['Workhelm'] } = {}) {
   if (platform === 'darwin') {
@@ -469,8 +562,13 @@ async function listWindows(platform = process.platform, { selfNames = ['Workhelm
     return markFront(notificationZones(parseJsonWindows(r.stdout.trim() ? r.stdout : r.stderr)), selfNames); // osascript may print a JXA result on either stream
   }
   if (platform === 'win32') {
-    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_SCRIPT], 15000);
-    return markFront(parseJsonWindows(r.stdout), selfNames);
+    // the helper first; if it can't run (or failed just now) the one-off script, with plenty of time
+    winScanner = winScanner || new WinScanner();
+    let out;
+    try { out = await winScanner.scan(); } catch (e) {
+      try { out = (await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_SCRIPT], 40000)).stdout; } catch (e2) { throw new Error(`${e2.message} (helper: ${e.message})`); }
+    }
+    return markFront(parseJsonWindows(out), selfNames);
   }
   const [list, desk, act] = await Promise.all([
     run('wmctrl', ['-lGx']), run('wmctrl', ['-d']).catch(() => ({ stdout: '' })), run('xprop', ['-root', '_NET_ACTIVE_WINDOW']).catch(() => ({ stdout: '' })),
@@ -484,5 +582,5 @@ async function listWindows(platform = process.platform, { selfNames = ['Workhelm
 
 module.exports = {
   CATEGORIES, ALWAYS, PAD, COVER_FULL, buildMatcher, decide, coverage, normalizeTerms, isBlocked, blockedRects, toImageRects, fillBlack, pixelate, toDipRect, subtract, visibleParts, solid,
-  markFront, notificationZones, windowsToastZone, windowsToastInfo, toastMayShow, parseToastInfo, toastSince, TOAST_SCRIPT, STICKY_SQL, parseJsonWindows, parseWmctrl, activeWindowFrom, currentDesktopFrom, listWindows,
+  markFront, notificationZones, windowsToastZone, windowsToastInfo, toastMayShow, parseToastInfo, toastSince, TOAST_SCRIPT, STICKY_SQL, WIN_SCRIPT, WIN_HELPER, WinScanner, parseJsonWindows, parseWmctrl, activeWindowFrom, currentDesktopFrom, listWindows,
 };
