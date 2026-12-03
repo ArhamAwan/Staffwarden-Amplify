@@ -912,7 +912,7 @@ function update(st) {
     ? 'Screenshots are off for you. Only your time and activity are tracked, and only while you work.'
     : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out before anything leaves this computer.`;
   const tb = $('test'); if (tb) { tb.hidden = !!cp.no_test_shot; if (tb.textContent === 'Test a screenshot') tb.disabled = st.screenPermission !== 'granted'; }
-  $('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : st.queued ? `${st.queued} waiting to upload` : '';
+  $('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : st.queued ? `${st.queued} waiting to upload` : st.queuedOther ? `${st.queuedOther} saved for another account that used this computer. They upload when it signs in here again.` : '';
   renderNotices(st); renderPerm(st); renderIdle(st);
 }
 

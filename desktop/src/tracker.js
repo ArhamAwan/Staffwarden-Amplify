@@ -486,7 +486,7 @@ class Tracker {
       pause: pauseOpen ? { reason: pauseOpen.reason, auto: !!pauseOpen.auto, sinceMs: pauseOpen.s, secs: Math.floor((t - pauseOpen.s) / 1000) } : null,
       // legacy name used by older UI code
       elapsedSecs: Math.floor((this.sessionMs + live) / 1000),
-      activityPct: this.otherDevice ? null : this.meter.currentPct(), otherDevice: this.otherDevice, queued: this.queue.size, lastError: this.lastError, recovered: this.recovered,
+      activityPct: this.otherDevice ? null : this.meter.currentPct(), otherDevice: this.otherDevice, queued: this.queue.items ? this.queue.items.filter((x) => this.queue.mine(x)).length : this.queue.size, queuedOther: this.queue.items ? this.queue.items.filter((x) => !this.queue.mine(x)).length : 0, lastError: this.lastError, recovered: this.recovered,
     };
   }
 }
