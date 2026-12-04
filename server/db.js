@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 44;
+const SCHEMA_VERSION = 45;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -84,6 +84,7 @@ function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
   if (version === 43) return migrateV44(db);
+  if (version === 44) return migrateV45(db);
   if (version === 42) return migrateV43(db);
   if (version === 41) return migrateV42(db);
   if (version === 40) return migrateV41(db);
@@ -1458,6 +1459,36 @@ function migrateV44(db) {
   try {
     addColumn(db, 'users', 'shots_window', 'INTEGER');
     addColumn(db, 'teams', 'shots_window', 'INTEGER');
+    db.exec('PRAGMA user_version = 44');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV45(db);
+}
+
+// v45: paid by the hour. pay_setup.kind ('salary' | 'hourly') and the hourly person's options; salary_history.per
+// ('month' | 'hour'); each session keeps its task's title (so deleting a task never changes approved hours);
+// and the weekly approval of an hourly person's hours, with the day-by-day snapshot that was approved.
+function migrateV45(db) {
+  db.exec('BEGIN');
+  try {
+    addColumn(db, 'pay_setup', 'kind', "TEXT NOT NULL DEFAULT 'salary'");
+    addColumn(db, 'pay_setup', 'hourly', 'TEXT');
+    addColumn(db, 'salary_history', 'per', "TEXT NOT NULL DEFAULT 'month'");
+    addColumn(db, 'time_entries', 'task_title', 'TEXT');
+    db.exec(`CREATE TABLE IF NOT EXISTS hourly_weeks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      week_start TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      sent_at TEXT, approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL, approved_at TEXT,
+      days TEXT, tasks TEXT, paid_secs INTEGER,
+      question TEXT, asked_by INTEGER REFERENCES users(id) ON DELETE SET NULL, asked_at TEXT,
+      answer TEXT, reopen_reason TEXT, reminded_at TEXT, nudged_at TEXT,
+      UNIQUE (user_id, week_start)
+    )`);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {

@@ -7,6 +7,26 @@ function createCalc(ctx) {
   const { db, cfg } = ctx;
   const nowMs = () => ctx.now();
 
+  // ---------- paid by the hour ----------
+  // An hourly person (pay_setup.kind = 'hourly') has flexible hours: no shift, never absent or late, their day
+  // runs midnight to midnight, and the company's timer rules don't apply. Their options: pay_idle (idle and
+  // computer-asleep time paid, default no), own_tasks (may add their own tasks), paid_leave (paid leave and
+  // public holidays). The timer always needs a task. Kept in memory; forgetHourly() after a pay change.
+  const HOURLY_DEFAULTS = { pay_idle: false, own_tasks: false, paid_leave: false };
+  const hourlyCache = new Map();
+  function hourlyOf(u) {
+    if (!u || u.id == null) return null;
+    if (hourlyCache.has(u.id)) return hourlyCache.get(u.id);
+    let v = null;
+    try {
+      const r = db.prepare("SELECT kind, hourly FROM pay_setup WHERE user_id = ?").get(u.id);
+      if (r && r.kind === 'hourly') { let o = {}; try { o = JSON.parse(r.hourly || '{}') || {}; } catch { o = {}; } v = { ...HOURLY_DEFAULTS, ...o }; }
+    } catch { v = null; }
+    hourlyCache.set(u.id, v);
+    return v;
+  }
+  const forgetHourly = (id) => { if (id == null) hourlyCache.clear(); else hourlyCache.delete(Number(id)); bump(Number(id)); };
+
   // ---------- per-person schedule ----------
   // A person's zone is a place (America/New_York); their offset is worked out for the moment asked about,
   // so daylight saving is followed. Older records may hold only a fixed offset; the company zone is the
@@ -32,7 +52,7 @@ function createCalc(ctx) {
   // Work days: for a shift that runs past midnight, the day starts later than midnight (see T.dayStartMin),
   // so all day maths use dayTz (the person's offset moved back by that much) and minutes in a day are
   // counted from that start. Clock times shown to people still use userTz.
-  const dayStart = (u) => T.dayStartMin(u.shift_start || cfg.shiftStart, u.shift_end || cfg.shiftEnd);
+  const dayStart = (u) => (hourlyOf(u) ? 0 : T.dayStartMin(u.shift_start || cfg.shiftStart, u.shift_end || cfg.shiftEnd));
   const dayTz = (u, day) => tzOn(u, day) - dayStart(u);
   const relMin = (u, m) => (((m - dayStart(u)) % 1440) + 1440) % 1440;
   // scheduled break (optional): [start, end] in minutes after local midnight, or null
@@ -111,7 +131,7 @@ function createCalc(ctx) {
     const wsI = T.iso(ws), weI = T.iso(we);
     const now = nowMs();
 
-    const entries = db.prepare(`SELECT e.*, p.name AS project, t.title AS task
+    const entries = db.prepare(`SELECT e.*, p.name AS project, COALESCE(t.title, e.task_title) AS task
       FROM time_entries e LEFT JOIN projects p ON p.id = e.project_id LEFT JOIN tasks t ON t.id = e.task_id
       WHERE e.user_id = ? AND e.started_at < ? AND (e.ended_at IS NULL OR e.ended_at > ?) ORDER BY e.started_at`).all(u.id, weI, wsI);
     const ids = entries.map((e) => e.id);
@@ -128,6 +148,7 @@ function createCalc(ctx) {
     let worked = 0, brk = 0, idle = 0, away = 0, breakCount = 0, idleCount = 0, running = false;
     let first = null, last = null;
     const entryOut = [];
+    const eIdle = new Map(), eWork = new Map();   // per session: idle (and asleep) and all counted ms, for hours by task
 
     for (const e of entries) {
       const eStartAbs = Date.parse(e.started_at);
@@ -147,12 +168,13 @@ function createCalc(ctx) {
         // session instead) still counts as work, and shows as idle so a manager sees it.
         // Older apps paused the timer when someone went idle; that idle counts too, as it does now.
         segs.push([mins(ps, ws), mins(pe, ws), isIdle || isAway ? 'i' : 'b']);
-        if (isAway || isIdle) { worked += pe - ps; entryWorked += pe - ps; idle += pe - ps; idleCount++; if (isAway) away += pe - ps; }
+        if (isAway || isIdle) { worked += pe - ps; entryWorked += pe - ps; idle += pe - ps; idleCount++; if (isAway) away += pe - ps; eIdle.set(e.id, (eIdle.get(e.id) || 0) + pe - ps); }
         else { brk += pe - ps; breakCount++; }
         breaks.push({ id: p.id, started_at: T.iso(ps), ended_at: p.ended_at ? T.iso(pe) : null, secs: Math.round((pe - ps) / 1000), reason: p.reason, type: isIdle ? 'idle' : isAway ? 'away' : 'break', counted: isAway || isIdle, open: !p.ended_at });
         cur = pe;
       }
       if (eEnd > cur) { segs.push([mins(cur, ws), mins(eEnd, ws), 'w']); worked += eEnd - cur; entryWorked += eEnd - cur; }
+      eWork.set(e.id, (eWork.get(e.id) || 0) + entryWorked);
       if (first == null) first = s;
       last = Math.max(last ?? 0, eEnd);
       const key = e.project_id ?? 0;
@@ -187,6 +209,7 @@ function createCalc(ctx) {
       segs.length = 0; segs.push(...out.sort((a, b) => a[0] - b[0]));
       for (const sp of spans) {
         idle += sp.ms; idleCount++;
+        eIdle.set(sp.ip.entry_id, (eIdle.get(sp.ip.entry_id) || 0) + sp.ms);
         breaks.push({ id: `i${sp.ip.id}`, started_at: T.iso(sp.s0), ended_at: sp.ip.ended_at ? T.iso(sp.e0) : null, secs: Math.round(sp.ms / 1000), reason: 'idle', type: 'idle', counted: true, open: !sp.ip.ended_at });
       }
       breaks.sort((a, b) => (a.started_at < b.started_at ? -1 : 1));
@@ -194,6 +217,14 @@ function createCalc(ctx) {
 
     const act = db.prepare(`SELECT COALESCE(SUM(tracked_secs),0) t, COALESCE(SUM(active_secs),0) a FROM activity_slots
       WHERE user_id = ? AND slot_start >= ? AND slot_start < ?`).get(u.id, wsI, weI);
+    // hours by task: counted time and the idle (or asleep) part of it, per task (sessions with none: task_id null)
+    const byTask = new Map();
+    for (const e of entries) {
+      if (!eWork.has(e.id)) continue;
+      const k = e.task_id != null ? `t${e.task_id}` : e.task ? `n${e.task}` : 'none';
+      const t = byTask.get(k) || { task_id: e.task_id ?? null, title: e.task || null, project: e.project || null, ms: 0, idle_ms: 0 };
+      t.ms += eWork.get(e.id); t.idle_ms += eIdle.get(e.id) || 0; byTask.set(k, t);
+    }
     const shots = db.prepare('SELECT COUNT(*) n, MAX(taken_at) last FROM screenshots WHERE user_id = ? AND deleted = 0 AND taken_at >= ? AND taken_at < ?').get(u.id, wsI, weI);
 
     const out = {
@@ -204,6 +235,7 @@ function createCalc(ctx) {
       tracked_secs: act.t, activity_pct: act.t ? Math.round((100 * act.a) / act.t) : null,
       shots: shots.n, last_shot_at: shots.last || null,
       by_project: [...byProject.values()].map((p) => ({ ...p, secs: Math.round(p.secs) })),
+      by_task: [...byTask.values()].map((t) => ({ task_id: t.task_id, title: t.title, project: t.project, secs: Math.round(t.ms / 1000), idle_secs: Math.round(Math.min(t.idle_ms, t.ms) / 1000) })),
       segs,
     };
     if (detail) {
@@ -258,6 +290,13 @@ function createCalc(ctx) {
       const startedToday = T.localDay(fsMs, tz) === day;
       if (startedToday) lateBy = Math.max(0, T.localMinOfDay(fsMs, tz) - relMin(u, shiftStartMin(u, day)));
       if (lateBy <= cfg.graceMin) lateBy = 0;
+    }
+    const hr = hourlyOf(u);
+    if (hr) {
+      // flexible hours: no shift, so never absent, late or behind; a day with work is simply worked
+      const st = before ? 'before' : hasWork ? 'present' : hol ? 'holiday' : lv ? 'leave' : day > today ? 'upcoming' : 'off';
+      return { status: st, expected_secs: 0, expected_done_secs: 0, late_by_min: 0, extra: false, hourly: true,
+        holiday: hol, leave_kind: lv ? lv.kind : null, first_in: m.first_start, last_out: m.running ? null : m.last_end };
     }
     let status;
     if (before) status = 'before';
@@ -595,7 +634,19 @@ function createCalc(ctx) {
     })).sort((a, b) => (group === 'day' ? a.key.localeCompare(b.key) : b.worked_secs - a.worked_secs));
   }
 
-  return { bump, touchedAt, userTz, zoneOf, tzOn, companyTz, companyDayTz, companyToday, dayTz, dayStart, relMin, breakOf, dayHours, hoursOn, shiftLenMin, shiftStartMin, shiftEndMin, workDaySet, weeklyTargetMin, dailyTargetMin, todayOf, computeDay, attendanceFor, loadCalendar, liveStates, makeRange, teamDashboard, myDashboard, grid, report, approvedLeaveDays, leaveWorkDays, sandwichDays, paidLeaveUsed, taskMetrics };
+  // An hourly person's paid time on one day: counted time less idle and asleep time (unless they're paid for
+  // it), by task too. The one place pay, approval and the app all take it from.
+  function paidDay(u, day) {
+    const m = computeDay(u, day), hr = hourlyOf(u) || {};
+    const idle = Math.min(m.idle_secs || 0, m.worked_secs || 0);
+    const paid = hr.pay_idle ? m.worked_secs : Math.max(0, m.worked_secs - idle);
+    return {
+      day, worked_secs: m.worked_secs, idle_secs: idle, paid_secs: paid, activity_pct: m.activity_pct, running: m.running,
+      tasks: (m.by_task || []).map((t) => ({ ...t, paid_secs: hr.pay_idle ? t.secs : Math.max(0, t.secs - t.idle_secs) })),
+    };
+  }
+
+  return { hourlyOf, forgetHourly, paidDay, bump, touchedAt, userTz, zoneOf, tzOn, companyTz, companyDayTz, companyToday, dayTz, dayStart, relMin, breakOf, dayHours, hoursOn, shiftLenMin, shiftStartMin, shiftEndMin, workDaySet, weeklyTargetMin, dailyTargetMin, todayOf, computeDay, attendanceFor, loadCalendar, liveStates, makeRange, teamDashboard, myDashboard, grid, report, approvedLeaveDays, leaveWorkDays, sandwichDays, paidLeaveUsed, taskMetrics };
 }
 
 module.exports = { createCalc };

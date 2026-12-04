@@ -483,6 +483,9 @@ module.exports = (ctx) => {
     const many = set.assignee_ids; delete set.assignee_ids;
     if (many) set.assignee_id = many[0] ?? null;
     if (!('assignee_id' in set)) set.assignee_id = user.id;
+    // paid by the hour without "can add their own tasks": only a manager gives them tasks
+    const hr = !isManager(user) && ctx.hourlyOf && ctx.hourlyOf(user);
+    need(!(hr && !hr.own_tasks && set.assignee_id === user.id), 403, 'Your manager adds your tasks. Ask them for one.');
     const now = nowIso();
     const maxPos = db.prepare("SELECT COALESCE(MAX(position), 0) p FROM tasks WHERE status = 'todo'").get().p;
     const cols = { title: set.title, description: set.description ?? null, project_id: set.project_id ?? null, number: set.project_id ? nextTaskNumber(set.project_id) : null, assignee_id: set.assignee_id, created_by: user.id,
@@ -587,7 +590,8 @@ module.exports = (ctx) => {
     const t = loadVisible(user, params.id);
     need(manages(user, t) || (t.created_by === user.id && t.assignee_id === user.id), 403, 'Only a manager or the person who created this task can delete it');
     for (const f of db.prepare('SELECT file FROM task_files WHERE task_id = ?').all(t.id)) { try { fs.unlinkSync(path.join(fileDir, f.file)); } catch { /* gone */ } }
-    db.prepare('UPDATE time_entries SET task_id = NULL WHERE task_id = ?').run(t.id);
+    // its sessions keep the task's name, so hours already approved or paid read the same afterwards
+    db.prepare('UPDATE time_entries SET task_title = COALESCE(task_title, ?), task_id = NULL WHERE task_id = ?').run(t.title, t.id);
     db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
     audit(user, 'task.deleted', t.assignee_id, t.title);
     notify(t);

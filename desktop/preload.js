@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('tracker', {
   acceptPolicy: () => ipcRenderer.invoke('accept-policy'),
   projects: () => ipcRenderer.invoke('projects'),
   myTasks: () => ipcRenderer.invoke('my-tasks'),
+  hoursMe: () => ipcRenderer.invoke('hours-me'),
   setTaskStatus: (id, status) => ipcRenderer.invoke('task-status', id, status),
   switchTask: (projectId, taskId) => ipcRenderer.invoke('switch-task', projectId, taskId),
   start: (projectId, taskId) => ipcRenderer.invoke('start', projectId, taskId),

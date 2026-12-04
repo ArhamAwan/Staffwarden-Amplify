@@ -59,7 +59,7 @@ export default {
   },
   render({ me, slip, expenses, cert, tab }) {
     const tabs = [['slips', 'Payslips'], ['expenses', 'Expenses'], ['advance', 'Advance'], ...(me.year.pk ? [['certificate', 'Tax certificate']] : [])];
-    const head = html`<div class="page-h"><div><h1>Your pay</h1><p class="sub">${me.base ? `${money(me.base.amount, me.base.currency)} a month${me.bank ? ` · paid to ${me.bank.name || 'your bank'} ••• ${me.bank.last4}` : ''}` : 'Every line says where it came from'}</p></div>
+    const head = html`<div class="page-h"><div><h1>Your pay</h1><p class="sub">${me.base ? `${money(me.base.amount, me.base.currency)} ${me.base.kind === 'hourly' ? 'an hour' : 'a month'}${me.bank ? ` · paid to ${me.bank.name || 'your bank'} ••• ${me.bank.last4}` : ''}` : 'Every line says where it came from'}</p></div>
       <div class="tools">${tab === 'expenses' ? html`<button class="btn primary" data-act="exp-new">${icon('plus')} New expense</button>` : tab === 'advance' ? (me.advances.some((a) => a.status === 'pending' || a.status === 'approved') ? '' : html`<button class="btn primary" data-act="adv-new">Ask for an advance</button>`) : tab === 'certificate' && cert && cert.months ? html`<button class="btn primary" data-act="pay-pdf" data-url="/api/me/certificate.pdf?tax_year=${cert.tax_year}" data-name="tax-certificate-${cert.tax_year}.pdf">${icon('download')} Download PDF</button>` : slip ? html`<button class="btn" data-act="pay-pdf" data-url="/api/payroll/slips/${slip.id}/pdf" data-name="payslip-${slip.run ? slip.run.period : slip.id}.pdf">${icon('download')} Download PDF</button>` : ''}</div>
       <nav class="tabs" aria-label="Pay">${tabs.map(([v, n]) => html`<button type="button" class="tab" data-act="q" ${raw(qAttr('tab', v === 'slips' ? '' : v))} aria-current="${tab === v ? 'page' : 'false'}">${n}</button>`)}</nav></div>`;
     if (tab === 'expenses') return html`${head}${expensesView(expenses)}`;
@@ -98,7 +98,7 @@ function expensesView(list) {
 function advanceView(me) {
   const a = me.advances[0];
   const info = html`<section class="panel"><header><h2>How advances work</h2></header><div class="body"><ul class="plain">
-    <li>Ask for up to one month of your salary${me.base ? ` (${money(me.base.amount, me.base.currency)})` : ''}.</li><li>HR decides. Once approved, you are paid it straight away.</li><li>It comes off your payslips in equal parts, starting the month after, and each payslip shows what is left.</li></ul></div></section>`;
+    <li>Ask for up to ${me.base && me.base.kind === 'hourly' ? 'your last month’s take-home' : 'one month of your salary'}${me.base ? ` (${money(me.base.advance_max ?? me.base.amount, me.base.currency)})` : ''}.</li><li>HR decides. Once approved, you are paid it straight away.</li><li>It comes off your payslips in equal parts, starting the month after, and each payslip shows what is left.</li></ul></div></section>`;
   if (!a) return html`<div class="cols">${html`<section class="panel">${empty('No advance', 'Need money before pay day? Ask for an advance and choose how many months to pay it back over.')}</section>`}${info}</div>`;
   const [c, w] = { pending: ['break', 'Waiting for HR'], approved: ['working', 'Being paid back'], repaid: ['working', 'Paid back'], declined: ['absent', 'Declined'] }[a.status];
   return html`<div class="cols"><section class="panel"><header><h2>Your advance</h2>${tag(c, w)}</header><div class="body">
@@ -159,11 +159,12 @@ actions['adv-new'] = async () => {
   let me;
   try { me = await get('/api/me/pay'); } catch (e) { toast(errMsg(e), true); return; }
   if (!me.base) { toast('HR has not set up your pay yet', true); return; }
-  const cur = me.base.currency, max = me.base.amount;
+  const cur = me.base.currency, max = me.base.advance_max ?? me.base.amount;
+  if (max < 1000) { toast(me.base.kind === 'hourly' ? 'You can ask for an advance once you’ve had a payslip.' : 'Your pay is too small for an advance.', true); return; }
   const next = addMonths(myToday().slice(0, 7), 1);
   const m = openModal({
     title: 'Ask for an advance', submit: 'Send to HR',
-    body: html`<div class="field"><label class="f" for="ad-a">How much</label><input id="ad-a" name="amount" type="number" min="1000" max="${max}" step="500" value="${Math.min(max, Math.round(max / 2 / 1000) * 1000)}" required inputmode="numeric"><p class="hint">Up to ${money(max, cur)}, one month of your salary.</p></div>
+    body: html`<div class="field"><label class="f" for="ad-a">How much</label><input id="ad-a" name="amount" type="number" min="1000" max="${max}" step="500" value="${Math.min(max, Math.round(max / 2 / 1000) * 1000)}" required inputmode="numeric"><p class="hint">Up to ${money(max, cur)}, ${me.base.kind === 'hourly' ? 'your last month’s take-home' : 'one month of your salary'}.</p></div>
       <div class="field"><span class="f" style="display:block">Pay it back over</span><div class="chips">${[2, 3, 5, 10].map((n) => html`<label class="chip"><input type="radio" name="months" value="${n}" ${n === 5 ? raw('checked') : ''}> ${n} months</label>`)}</div></div>
       <div class="adv-prev" data-advprev aria-live="polite"></div>
       <div class="field"><label class="f" for="ad-r">Why (only HR sees this)</label><input id="ad-r" name="reason" maxlength="300"></div>`,

@@ -316,7 +316,7 @@ test('offline start: the timer starts with no internet, and the server gets the 
   assert.ok(server.shots >= 2, 'screenshots from the offline stretch arrived: ' + server.shots);
 });
 
-test('offline start refused by the server: the timer stops and the time leaves today\'s total', async () => {
+test('offline start for a project that went away meanwhile: the time was worked, so it is kept without the project', async () => {
   online = true; clock = T0 + 11 * 3600000;
   const s = await setup('offrefuse@t.com');
   online = false;
@@ -324,11 +324,13 @@ test('offline start refused by the server: the timer stops and the time leaves t
   await run(s.tracker, 10 * 60);
   online = true;
   await s.tracker.sync();
-  assert.equal(s.tracker.status().mode, 'stopped');
-  assert.ok(s.events.some((e) => e.type === 'start-refused'));
-  assert.equal(s.tracker.status().todayWorkedSecs, 0);
-  assert.equal(s.queue.size, 0);
-  assert.equal((await myDay(s)).worked_secs, 0);
+  assert.equal(s.tracker.status().mode, 'running');
+  assert.ok(!s.events.some((e) => e.type === 'start-refused'));
+  // 11:00 UTC on: midnight in Pakistan, so the ten minutes may fall on either side of the work day's start
+  const both = (await myDay(s)).worked_secs + (await myDay(s, '2026-10-24')).worked_secs;
+  assert.equal(both, 10 * 60);
+  await s.tracker.stop();
+  await s.tracker.sync();
 });
 
 test('switching task while the timer runs: one step, the timer never stops, the server splits the time at the switch', async () => {

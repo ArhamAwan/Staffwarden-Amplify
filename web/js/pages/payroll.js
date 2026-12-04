@@ -1,6 +1,6 @@
 // Payroll for HR and the owner: the month (draft → review → approved → paid), one person's pay with
 // every line, what HR adds, the rules HR chooses, and past months.
-import { html, raw, esc, icon, money, curName, homeCurrency, inPK, periodLabel, dayShort, dateY, relTime, plural, addMonths, initials, avColor, dayMD } from '../util.js';
+import { html, raw, esc, icon, money, curName, homeCurrency, inPK, periodLabel, dayShort, dateY, relTime, plural, addMonths, initials, avColor, dayMD, dur } from '../util.js';
 import { get, post, put, del, qs, download } from '../api.js';
 import { S, actions, tag, empty, openModal, confirmBox, toast, errMsg, qAttr, findPeople, findBox, longList, noMatch } from '../ui.js';
 import { companyToday } from '../parts.js';
@@ -103,7 +103,7 @@ function runView(ov, d, q) {
   const found = findPeople(d.slips, q), pg = longList(found, q);
   const rows = pg.items.map((x) => html`<tr class="link" data-k="s${x.id}" data-act="go" data-href="#/payroll?id=${x.id}" tabindex="0">
       <td class="nm"><span class="person">${av(x)}<span><b>${x.name}</b><span>${x.title || ''}</span></span></span></td>
-      <td class="r num">${money(x.lines.find((l) => l.kind === 'base').amount, x.currency)}${x.facts.employed_days < x.facts.workdays ? html`<div class="small muted">${x.facts.employed_days} of ${x.facts.workdays} days</div>` : ''}</td>
+      <td class="r num">${money(x.lines.filter((l) => l.kind === 'base' && l.counted !== false).reduce((n, l) => n + l.amount, 0), x.currency)}${x.facts.hourly ? html`<div class="small muted">${dur(x.facts.worked_secs || 0)} approved</div>` : x.facts.employed_days < x.facts.workdays ? html`<div class="small muted">${x.facts.employed_days} of ${x.facts.workdays} days</div>` : ''}</td>
       <td>${changes(x)}</td><td class="r num">${x.tax ? money(x.tax, x.currency) : html`<span class="muted">None</span>`}</td><td class="r num"><b>${money(x.net, x.currency)}</b></td>
       ${paidCol ? html`<td class="nowrap">${x.paid_on ? html`<span class="pr-paid">${icon('check')} ${dayShort(x.paid_on)}</span>${s === 'approved' ? html` <button class="linkbtn small" data-act="pr-unpay" data-id="${x.id}" data-name="${x.name}">Undo</button>` : ''}` : html`<button class="btn sm" data-act="pr-pay-one" data-id="${x.id}" data-name="${x.name}" data-net="${money(x.net, x.currency)}" data-from="${r.period}-01">Mark paid</button>`}</td>` : ''}
       <td><div class="chips">${x.open_questions ? tag('break', 'Question') : ''}${!x.facts.bank ? (x.by_hand ? tag('idle', 'Paid by hand') : tag('absent', 'No bank details')) : ''}${x.currency !== mc ? tag('idle', `${curName(x.currency).replace(/^\w/, (c) => c.toUpperCase())}${inPK() ? ', no tax' : ''}`) : ''}${!x.open_questions && x.facts.bank && x.currency === mc ? tag('working', 'Ready') : ''}</div></td>
@@ -193,11 +193,13 @@ function slipView({ slip, run }) {
         ${questionsBlock(slip, { hr: true })}
         ${add}</div></section>
       <div>
-        <section class="panel"><header><h2>Their ${periodLabel(r.period).split(' ')[0]}</h2><a href="#/attendance">Attendance</a></header><div class="body"><dl class="pr-facts">
+        ${f.hourly ? html`<section class="panel"><header><h2>Their ${periodLabel(r.period).split(' ')[0]}</h2><a href="#/hours?view=approve">Approve hours</a></header><div class="body"><dl class="pr-facts">
+          <div><dt>Hours approved</dt><dd class="num">${dur(f.worked_secs || 0)}</dd></div><div><dt>Days worked</dt><dd class="num">${plural(f.present || 0, 'day')}</dd></div></dl><p class="muted small" style="margin:10px 0 0">Paid by the hour: approved hours × the rate on each day. Never marked absent or late.</p></div></section>`
+        : html`<section class="panel"><header><h2>Their ${periodLabel(r.period).split(' ')[0]}</h2><a href="#/attendance">Attendance</a></header><div class="body"><dl class="pr-facts">
           <div><dt>Worked</dt><dd class="num">${plural(f.present || 0, 'day')} of ${f.employed_days}</dd></div><div><dt>Hours</dt><dd class="num">${Math.round(f.worked_secs / 3600)}h of ${Math.round(f.expected_secs / 3600)}h</dd></div>
-          <div><dt>Late starts</dt><dd class="num">${f.late}</dd></div><div><dt>Unpaid leave</dt><dd class="num">${plural(f.unpaid, 'day')}</dd></div></dl></div></section>
+          <div><dt>Late starts</dt><dd class="num">${f.late}</dd></div><div><dt>Unpaid leave</dt><dd class="num">${plural(f.unpaid, 'day')}</dd></div></dl></div></section>`}
         <section class="panel"><header><h2>Pay details</h2><a href="#/hr?id=${slip.user_id}">Their record</a></header><div class="body"><dl class="kv tight">
-          ${slip.base ? html`<dt>Base salary</dt><dd>${money(slip.base.amount, slip.base.currency)} a month</dd>${inPK() || slip.base.currency === 'PKR' ? html`<dt>Tax</dt><dd>${slip.base.tax_mode === 'pk' && slip.base.currency === 'PKR' ? 'Pakistan brackets' : 'None'}</dd>` : ''}` : ''}
+          ${slip.base ? html`<dt>${slip.base.kind === 'hourly' ? 'Rate' : 'Base salary'}</dt><dd>${money(slip.base.amount, slip.base.currency)} ${slip.base.kind === 'hourly' ? 'an hour' : 'a month'}</dd>${inPK() || slip.base.currency === 'PKR' ? html`<dt>Tax</dt><dd>${slip.base.tax_mode === 'pk' && slip.base.currency === 'PKR' ? 'Pakistan brackets' : 'None'}</dd>` : ''}` : ''}
           <dt>Bank</dt><dd>${slip.bank ? `${slip.bank.name || 'Bank'} ••• ${slip.bank.last4}` : html`<span class="bad-t">Missing</span>`}</dd>${f.joined ? html`<dt>Joined</dt><dd>${dateY(f.joined)}</dd>` : ''}${f.leaving ? html`<dt>Last day</dt><dd>${dateY(f.leaving)}</dd>` : ''}</dl>
           ${!slip.bank && editable ? html`<label class="check mt"><input type="checkbox" data-act="pr-byhand" data-id="${slip.id}" ${slip.by_hand ? raw('checked') : ''}> Pay ${slip.name.split(' ')[0]} by hand this month</label>` : ''}</div></section>
         ${slip.items && slip.items.length ? html`<section class="panel"><header><h2>Added by HR</h2></header><div class="body"><ul class="plain small">${slip.items.map((it) => html`<li><b>${it.label}</b> ${money(it.amount, slip.currency)} by ${it.by_name || 'HR'}, ${relTime(it.created_at)}</li>`)}</ul></div></section>` : ''}

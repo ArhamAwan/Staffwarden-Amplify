@@ -67,7 +67,7 @@ module.exports = (ctx) => {
         notes: me ? undefined : rec.notes || null,
       },
       update_request: rec.upd_fields ? { fields: JSON.parse(rec.upd_fields), note: rec.upd_note || null, by: nameOf(rec.upd_by), at: rec.upd_at } : null,
-      pay: setup ? { base: setup.base, currency: setup.currency, tax_mode: setup.tax_mode, company_tax: P().rules().tax.on !== false, allowances: setup.allowances, deductions: setup.deductions } : null,
+      pay: setup ? { kind: setup.kind || 'salary', hourly: setup.kind === 'hourly' ? calc.hourlyOf(u) : null, base: setup.base, currency: setup.currency, tax_mode: setup.tax_mode, company_tax: P().rules().tax.on !== false, allowances: setup.allowances, deductions: setup.deductions } : null,
     };
     if (full) {
       out.history = db.prepare('SELECT * FROM salary_history WHERE user_id = ? ORDER BY effective_from DESC, id DESC').all(u.id).map((h) => ({ ...h, by_name: nameOf(h.by_id) }));
@@ -253,25 +253,54 @@ module.exports = (ctx) => {
     const currency = body.currency || (cur && cur.currency) || ctx.homeCurrency();
     need(require('../lib/money').validCurrency(currency), 400, 'Choose a currency from the list');
     const base = amountIn(body.base ?? (cur && cur.base), 'base', 0, 100000000, currency);
-    const tax = body.tax_mode || (cur && cur.tax_mode) || 'pk';
+    // paid a monthly salary, or by the hour (then `base` is the rate an hour)
+    const kind = body.kind || (cur && cur.kind) || 'salary';
+    need(['salary', 'hourly'].includes(kind), 400, 'kind must be salary or hourly');
+    const wasKind = (cur && cur.kind) || 'salary';
+    // someone moving to hourly pay has no tax or EOBI taken unless HR says so
+    const tax = body.tax_mode || (kind === 'hourly' && wasKind !== 'hourly' ? 'none' : null) || (cur && cur.tax_mode) || 'pk';
     need(['pk', 'none'].includes(tax), 400, 'tax_mode must be pk or none');
+    let hourlyOpts = null;
+    if (kind === 'hourly') {
+      let prev = {}; try { prev = JSON.parse((cur && cur.hourly) || '{}') || {}; } catch { prev = {}; }
+      const h = body.hourly && typeof body.hourly === 'object' ? body.hourly : {};
+      hourlyOpts = { pay_idle: 'pay_idle' in h ? !!h.pay_idle : !!prev.pay_idle, own_tasks: 'own_tasks' in h ? !!h.own_tasks : !!prev.own_tasks, paid_leave: 'paid_leave' in h ? !!h.paid_leave : !!prev.paid_leave };
+    }
     const list = (v, k) => {
       if (v === undefined) return cur ? cur[k] : [];
       need(Array.isArray(v) && v.length <= 10, 400, `${k} must be a list`);
       return v.map((x) => ({ label: str(x.label, `${k}.label`, 60), amount: amountIn(x.amount, `${k}.amount`, 0, 100000000, currency), ...(k === 'allowances' ? { taxable: x.taxable !== false } : {}) }));
     };
     const allowances = list(body.allowances, 'allowances'), deductions = list(body.deductions, 'deductions');
-    db.prepare(`INSERT INTO pay_setup (user_id, base, currency, tax_mode, allowances, deductions, updated_at) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(user_id) DO UPDATE SET base = excluded.base, currency = excluded.currency, tax_mode = excluded.tax_mode, allowances = excluded.allowances, deductions = excluded.deductions, updated_at = excluded.updated_at`)
-      .run(u.id, base, currency, tax, JSON.stringify(allowances), JSON.stringify(deductions), nowIso());
+    db.prepare(`INSERT INTO pay_setup (user_id, base, currency, tax_mode, allowances, deductions, updated_at, kind, hourly) VALUES (?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET base = excluded.base, currency = excluded.currency, tax_mode = excluded.tax_mode, allowances = excluded.allowances, deductions = excluded.deductions, updated_at = excluded.updated_at, kind = excluded.kind, hourly = excluded.hourly`)
+      .run(u.id, base, currency, tax, JSON.stringify(allowances), JSON.stringify(deductions), nowIso(), kind, hourlyOpts ? JSON.stringify(hourlyOpts) : null);
+    calc.forgetHourly(u.id);
     const fmt = (n, c) => P().fmtMoney(n, c);
-    if (!cur || cur.base !== base || cur.currency !== currency) {
-      db.prepare('INSERT INTO salary_history (user_id, base, currency, effective_from, note, by_id, created_at) VALUES (?,?,?,?,?,?,?)')
-        .run(u.id, base, currency, body.effective_from ? isoDate(body.effective_from, 'effective_from') : calc.companyToday(), optStr(body.note, 'note', 200) || (cur ? 'Changed' : 'Pay set'), user.id, nowIso());
-      ctx.changes.log(u.id, user, { area: 'pay', title: cur ? 'Your pay was changed' : 'Your pay was set', lines: [cur ? `Base salary: ${fmt(cur.base, cur.currency)} → ${fmt(base, currency)} a month, from ${startLabel(body.effective_from ? isoDate(body.effective_from, 'effective_from') : calc.companyToday())}` : `Base salary: ${fmt(base, currency)} a month`], reason: optStr(body.note, 'note', 200), link: '#/pay' });
+    const per = (k) => (k === 'hourly' ? 'an hour' : 'a month');
+    const what = (k) => (k === 'hourly' ? 'Rate' : 'Base salary');
+    if (!cur || cur.base !== base || cur.currency !== currency || wasKind !== kind) {
+      const from = body.effective_from ? isoDate(body.effective_from, 'effective_from') : calc.companyToday();
+      db.prepare('INSERT INTO salary_history (user_id, base, currency, effective_from, note, by_id, created_at, per) VALUES (?,?,?,?,?,?,?,?)')
+        .run(u.id, base, currency, from, optStr(body.note, 'note', 200) || (cur ? 'Changed' : 'Pay set'), user.id, nowIso(), kind === 'hourly' ? 'hour' : 'month');
+      const line = !cur ? `${what(kind)}: ${fmt(base, currency)} ${per(kind)}`
+        : wasKind !== kind ? `Now paid ${kind === 'hourly' ? 'by the hour' : 'a monthly salary'}: ${fmt(base, currency)} ${per(kind)}, from ${ctx.fmt().human(from)} (was ${fmt(cur.base, cur.currency)} ${per(wasKind)})`
+          : `${what(kind)}: ${fmt(cur.base, cur.currency)} → ${fmt(base, currency)} ${per(kind)}, from ${kind === 'hourly' ? ctx.fmt().human(from) : startLabel(from)}`;
+      ctx.changes.log(u.id, user, { area: 'pay', title: cur ? 'Your pay was changed' : 'Your pay was set', lines: [line], reason: optStr(body.note, 'note', 200), link: '#/pay' });
+    }
+    if (kind === 'hourly') {
+      let prev = {}; try { prev = JSON.parse((cur && cur.hourly) || '{}') || {}; } catch { prev = {}; }
+      const said = [];
+      if (wasKind !== 'hourly') said.push('Flexible hours: start and stop as you work, on a task', `Idle and computer-asleep time ${hourlyOpts.pay_idle ? 'is paid' : 'isn’t paid'}`, 'Your manager approves each week’s hours');
+      else {
+        if (!!prev.pay_idle !== hourlyOpts.pay_idle) said.push(`Idle and computer-asleep time ${hourlyOpts.pay_idle ? 'is now paid' : 'is no longer paid'}`);
+        if (!!prev.own_tasks !== hourlyOpts.own_tasks) said.push(hourlyOpts.own_tasks ? 'You can now add your own tasks' : 'You now work on tasks a manager gives you');
+        if (!!prev.paid_leave !== hourlyOpts.paid_leave) said.push(hourlyOpts.paid_leave ? 'Paid leave and public holidays are now paid' : 'Paid leave and public holidays are no longer paid');
+      }
+      if (said.length && cur) ctx.changes.log(u.id, user, { area: 'pay', title: 'How your hours are paid changed', lines: said, reason: optStr(body.note, 'note', 200), link: '#/hours' });
     }
     if (cur && cur.tax_mode !== tax) ctx.changes.log(u.id, user, { area: 'pay', title: tax === 'pk' ? 'Income tax is now taken from your pay' : 'Income tax is no longer taken from your pay', lines: [tax === 'pk' ? 'Worked out on the Pakistan brackets each month' : 'Your payslips show no income tax from now on'], reason: optStr(body.note, 'note', 200), link: '#/pay' });
-    audit(user, 'hr.pay', u.id, `${fmt(base, currency)}${cur ? ` (was ${fmt(cur.base, cur.currency)})` : ''}, tax ${tax}`);
+    audit(user, 'hr.pay', u.id, `${fmt(base, currency)} ${per(kind)}${cur ? ` (was ${fmt(cur.base, cur.currency)} ${per(wasKind)})` : ''}, tax ${tax}`);
     redoOpenRuns();
     emit('hr', u.id);
     return personOut(u, user, { full: true });
@@ -484,7 +513,9 @@ module.exports = (ctx) => {
   route('POST', '/api/advances', ({ user, body }) => {
     const setup = P().setupOf(user.id);
     need(setup, 409, 'Your pay is not set up yet. Ask HR.');
-    const amount = int(body.amount, 'amount', 1000, setup.base);
+    const max = P().advanceMax(user.id);
+    need(max >= 1000, 409, setup.kind === 'hourly' ? 'An advance can be asked for once you’ve had a payslip.' : 'Your pay is too small for an advance.');
+    const amount = int(body.amount, 'amount', 1000, max);
     const months = int(body.months, 'months', 1, 12);
     need(!db.prepare("SELECT id FROM advances WHERE user_id = ? AND status IN ('pending','approved')").get(user.id), 409, 'You already have an advance being paid back or waiting');
     const id = Number(db.prepare('INSERT INTO advances (user_id, amount, months, reason, status, created_at) VALUES (?,?,?,?,?,?)').run(user.id, amount, months, optStr(body.reason, 'reason', 300), 'pending', nowIso()).lastInsertRowid);

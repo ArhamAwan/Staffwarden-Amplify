@@ -71,7 +71,11 @@ module.exports = (ctx) => {
   const rowOf = (uid, start) => db.prepare('SELECT * FROM timesheets WHERE user_id = ? AND period_start = ?').get(uid, start);
   // the approved period that holds this person's day, if approvals are on
   function lockOf(uid, day) {
-    if (!on() || !day) return null;
+    if (!day) return null;
+    // someone paid by the hour: their approved week (whatever the company's timesheet setting)
+    const hl = ctx.hourlyLockOf ? ctx.hourlyLockOf(uid, day) : null;
+    if (hl) return hl;
+    if (!on()) return null;
     return db.prepare("SELECT * FROM timesheets WHERE user_id = ? AND status = 'approved' AND period_start <= ? AND period_end >= ?").get(uid, day, day) || null;
   }
   // refuse a change to time in a locked period (the days of a span, in the person's own day)
@@ -82,7 +86,7 @@ module.exports = (ctx) => {
       if (!Number.isFinite(t)) continue;
       const day = T.localDay(t, calc.dayTz(u, T.localDay(t, calc.dayTz(u))));
       const l = lockOf(uid, day);
-      if (l) throw new HttpError(409, `${u.name.split(' ')[0]}’s ${label({ start: l.period_start, end: l.period_end })} was approved${l.decided_by ? ` by ${nameOf(l.decided_by)}` : ''} and is locked. Reopen it first.`, { locked: true, period_start: l.period_start, user_id: uid });
+      if (l) throw new HttpError(409, `${u.name.split(' ')[0]}’s ${l.hourly ? `${ctx.fmt().dayMD(l.period_start)} – ${ctx.fmt().dayMD(l.period_end)}` : label({ start: l.period_start, end: l.period_end })} was approved${l.decided_by ? ` by ${nameOf(l.decided_by)}` : ''} and is locked. Reopen it first.`, { locked: true, period_start: l.period_start, user_id: uid });
     }
   }
   ctx.tsLockOf = lockOf;
@@ -93,7 +97,8 @@ module.exports = (ctx) => {
   function approvable(user) {
     if (!approverOf(user)) return [];
     const list = cfg.tsApprover === 'owner_hr' ? db.prepare("SELECT * FROM users WHERE active = 1 AND tracks_time = 1").all() : visibleUsers(user, { tracking: true });
-    return list.filter((u) => u.id !== user.id && u.active && u.tracks_time && u.role !== 'owner');
+    // hourly people's weeks are approved on their own page (Approve hours), whatever this setting says
+    return list.filter((u) => u.id !== user.id && u.active && u.tracks_time && u.role !== 'owner' && !calc.hourlyOf(u));
   }
   const needApprover = (user, uid) => {
     need(approverOf(user), 403, cfg.tsApprover === 'owner_hr' ? 'Only the owner and HR approve timesheets' : 'Only managers approve timesheets');

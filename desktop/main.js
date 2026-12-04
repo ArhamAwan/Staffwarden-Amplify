@@ -414,12 +414,16 @@ function inShift(ms) {
 }
 function endOnWake(sleptAt, wokeAt) {
   if (wokeAt - sleptAt >= LONG_SLEEP_MS) return 'long';
+  // paid by the hour: time asleep isn't paid, so a session ends where the computer went to sleep (15 minutes' grace)
+  if (isHourly()) return wokeAt - sleptAt >= 15 * 60000 ? 'off-shift' : false;
   return inShift(sleptAt) ? false : 'off-shift';
 }
 const ampmAt = (ms) => { const tz = (user && user.tz_offset_min != null) ? user.tz_offset_min : -new Date().getTimezoneOffset(); const d = new Date(ms + tz * 60000); return ampm(d.getUTCHours() * 60 + d.getUTCMinutes()); };
 
+// Paid by the hour: flexible hours, so no shift at all here (no shift end, no reminders, no shift window)
+const isHourly = () => !!(caps && caps.hourly);
 function shiftState(nowMs = Date.now()) {
-  if (!user || !user.shift_end) return { over: false };
+  if (!user || !user.shift_end || isHourly()) return { over: false };
   const tz = user.tz_offset_min ?? -new Date().getTimezoneOffset();
   const local = new Date(nowMs + tz * 60000);
   const nowMin = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -766,7 +770,7 @@ function togglePanel() {
 // The current (or next) shift as real times, for "2h 10m left" in the panel.
 function shiftWindow(nowMs = Date.now()) {
   const u = user || config.shift;
-  if (!u || !u.shift_start || !u.shift_end) return null;
+  if (!u || !u.shift_start || !u.shift_end || isHourly()) return null;
   const tz = u.tz_offset_min ?? -new Date().getTimezoneOffset();
   const s = hhmm(u.shift_start), e = hhmm(u.shift_end);
   const local = nowMs + tz * 60000, dayStart = local - (local % 86400000), m = Math.floor((local - dayStart) / 60000);
@@ -1090,6 +1094,8 @@ handle('logout', async () => {
 handle('accept-policy', async () => { await client.acceptPolicy(); applyUser(await client.me()); taskNudge().catch(() => {}); return { user }; });
 handle('projects', async () => { const p = await client.projects(); if (Array.isArray(p)) keepBoot({ projects: p }); return p; });
 handle('my-tasks', async () => { const t = await client.myTasks(); if (Array.isArray(t)) keepBoot({ tasks: t }); return t; });
+// paid by the hour: this week's paid hours, day by day, and how last week stands
+handle('hours-me', async () => { try { return await client.req('GET', '/api/hours/me'); } catch (e) { return { error: e.message }; } });
 handle('task-status', async (id, status) => { const r = await client.setTaskStatus(id, status); taskNudge().catch(() => {}); return r; });
 handle('request-permission', async () => { const p = await requestScreenAccess(); maybeAutoStart(); push(); return { permission: p }; });
 

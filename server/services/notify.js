@@ -25,6 +25,7 @@ const KINDS = {
   announcement: 'announce', boost: 'boost', boost_clip: 'boost', checkin_reminder: 'checkin', checkin_blocked: 'checkin',
   idle_nudge: 'nudge', idle_alert: 'team', fun_mode: 'account',
   shift_report: 'reports',
+  hours_sent: 'explain', hours_waiting: 'explain', hours_decision: 'account', hours_remind: 'account',
 };
 const CATEGORIES = {
   chat_direct: 'Direct messages and mentions',
@@ -97,6 +98,8 @@ function createNotify(ctx) {
 
   // Is it inside this person's shift (with half an hour either side)? Outside it, phones stay quiet.
   function inShift(u, at = ctx.now()) {
+    // flexible hours (paid by the hour): no shift, so never quiet hours
+    if (ctx.calc && ctx.calc.hourlyOf && ctx.calc.hourlyOf(u)) return true;
     try {
       const day = ctx.calc.todayOf(u);
       const h = ctx.calc.hoursOn(u, day);

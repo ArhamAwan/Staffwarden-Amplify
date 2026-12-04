@@ -148,22 +148,32 @@ module.exports = (ctx) => {
 
   route('POST', '/api/timer/start', ({ user, body, req }) => {
     needConsentNow(user);
-    needLatestApp(req, user);
+    // A start the app made while offline arrives later with the moment it really happened. That time was
+    // worked already: it is never refused for a task or project that changed meanwhile (done, deleted,
+    // archived, moved), nor for an app that has since become too old. The session is kept without them.
+    const offline = body.started_at != null;
+    if (!offline) needLatestApp(req, user);
     const loc = ctx.geofence.onStart(user, req);   // in "stop the timer" mode, refuses a start away from a work location
     let projectId = null, taskId = null;
     if (body.project_id != null) {
       projectId = int(body.project_id, 'project_id', 1, 1e9);
       const proj = db.prepare('SELECT * FROM projects WHERE id = ? AND archived = 0').get(projectId);
-      need(proj && ctx.projectVisible(user, proj), 404, 'Project not found');
+      if (offline && !(proj && ctx.projectVisible(user, proj))) projectId = null;
+      else need(proj && ctx.projectVisible(user, proj), 404, 'Project not found');
     }
     let task = null;
     if (body.task_id != null) {
       taskId = int(body.task_id, 'task_id', 1, 1e9);
       task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
-      need(task && ctx.taskVisible(user, task), 404, 'Task not found');
-      need(task.status !== 'done', 409, 'That task is already done');
-      if (projectId) need(!task.project_id || task.project_id === projectId, 404, 'Task not found in that project');
-      projectId = projectId || task.project_id || null;
+      const fits = task && ctx.taskVisible(user, task) && (!projectId || !task.project_id || task.project_id === projectId);
+      if (offline) {
+        if (!fits) { task = null; taskId = null; }
+      } else {
+        need(task && ctx.taskVisible(user, task), 404, 'Task not found');
+        need(task.status !== 'done', 409, 'That task is already done');
+        if (projectId) need(!task.project_id || task.project_id === projectId, 404, 'Task not found in that project');
+      }
+      if (task) projectId = projectId || task.project_id || null;
     }
     const now = clockNow();
     // A start the app made while offline arrives later with the moment it really happened. It may go back
@@ -176,7 +186,7 @@ module.exports = (ctx) => {
     const prev = openEntry(user.id);
     if (prev) closeEntry(prev, Math.max(at, Date.parse(prev.started_at)), 'restarted');
     const startedAt = T.iso(at);
-    const id = Number(db.prepare('INSERT INTO time_entries (user_id, project_id, task_id, started_at) VALUES (?,?,?,?)').run(user.id, projectId, taskId, startedAt).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO time_entries (user_id, project_id, task_id, task_title, started_at) VALUES (?,?,?,?,?)').run(user.id, projectId, taskId, task ? task.title : null, startedAt).lastInsertRowid);
     // Starting work on a task that was waiting moves it to In progress.
     if (task && task.status === 'todo' && ((ctx.isOnTask && ctx.isOnTask(task, user.id)) || task.assignee_id === user.id || (task.assignee_id == null && task.created_by === user.id))) ctx.changeTaskStatus(task, 'in_progress', user);
     if (!user.tracks_time) { db.prepare('UPDATE users SET tracks_time = 1 WHERE id = ?').run(user.id); audit(user, 'user.tracking_on', user.id, 'Started a timer'); }

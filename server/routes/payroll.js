@@ -82,13 +82,20 @@ module.exports = (ctx) => {
     // weeks (or months) of the pay month not approved yet in Timesheets
     const ua = ctx.tsUnapproved && !P().LOCKED(r.status) ? ctx.tsUnapproved(r.period, slips.map((s) => s.user_id)) : null;
     if (ua) checks.push({ kind: 'timesheets', text: `${ua.periods === 1 ? '1 timesheet' : `${ua.periods} timesheets`} not approved (${ua.people.length === 1 ? ua.people[0].name : `${ua.people.length} people`})`, people: ua.people.map((p) => ({ id: slips.find((s) => s.user_id === p.id).id, name: p.name })), link: '#/timesheets?view=approve' });
+    // paid by the hour: weeks with hours in this month not approved yet. Only approved hours are paid; the rest
+    // go into the payroll after they're approved, marked with their month.
+    const hw = ctx.hoursWaiting && !P().LOCKED(r.status) ? ctx.hoursWaiting(r.period) : [];
+    if (hw.length) {
+      const names = [...new Set(hw.map((w) => w.name))];
+      checks.push({ kind: 'hours', text: `${names.length === 1 ? `${names[0]} has` : `${names.length} hourly people have`} ${P().periodName(r.period).split(' ')[0]} hours that aren’t approved. If you finish now, they go into the next payroll once approved`, people: names.map((n) => { const w = hw.find((x) => x.name === n); const sl = slips.find((x) => x.user_id === w.user_id); return { id: sl ? sl.id : null, name: n }; }).filter((x) => x.id), link: '#/hours?view=approve' });
+    }
     const shown = slips.filter((s) => s.lines.some((l) => !l.counted));
     if (shown.length) checks.push({ kind: 'shown', text: `${shown.length === 1 ? '1 person has' : shown.length + ' people have'} lines to decide by hand`, people: shown.map((s) => ({ id: s.id, name: s.name })) });
     const missing = db.prepare("SELECT id, name FROM users WHERE active = 1 AND role != 'owner' AND COALESCE((SELECT employed FROM hr_records WHERE user_id = users.id), CASE WHEN users.is_dev = 1 AND users.tracks_time = 0 THEN 0 ELSE 1 END) = 1 AND id NOT IN (SELECT user_id FROM pay_setup) ORDER BY name").all();
     if (missing.length && !P().LOCKED(r.status)) checks.push({ kind: 'missing', text: `${few(missing.map((m) => m.name))} ${missing.length === 1 ? 'has' : 'have'} no pay set, so ${missing.length === 1 ? 'is' : 'are'} not on this month`, people: missing });
     const prev = db.prepare("SELECT * FROM pay_runs WHERE period < ? AND status IN ('approved','paid') ORDER BY period DESC LIMIT 1").get(r.period);
     const leftOff = db.prepare("SELECT w.user_id, w.reason, w.created_at, u.name, u.title, b.name by_name FROM pay_waivers w JOIN users u ON u.id = w.user_id LEFT JOIN users b ON b.id = w.by_id WHERE w.run_id = ? AND w.line_key = '*' ORDER BY u.name").all(r.id);
-    return { run: runOut(r), slips, totals: totals(slips), checks, left_off: leftOff, previous: prev ? { period: prev.period, name: P().periodName(prev.period), totals: totals(db.prepare('SELECT * FROM payslips WHERE run_id = ?').all(prev.id)) } : null, can_approve: canApprove(user), rules: JSON.parse(r.rules || '{}') };
+    return { run: runOut(r), slips, totals: totals(slips), checks, hours_waiting: hw, left_off: leftOff, previous: prev ? { period: prev.period, name: P().periodName(prev.period), totals: totals(db.prepare('SELECT * FROM payslips WHERE run_id = ?').all(prev.id)) } : null, can_approve: canApprove(user), rules: JSON.parse(r.rules || '{}') };
   }
   route('GET', '/api/payroll/runs/:id', ({ user, params }) => { needHR(user); return runDetail(params.id, user); });
 
@@ -388,9 +395,9 @@ module.exports = (ctx) => {
     const sum = [];
     for (const s of slips) {
       const lines = JSON.parse(s.lines).filter((l) => l.counted), f = JSON.parse(s.facts || '{}'), h = P().recordOf(s.user_id);
-      const base = lines.filter((l) => l.key === 'base').reduce((n, l) => n + l.amount, 0);
+      const base = lines.filter((l) => l.kind === 'base').reduce((n, l) => n + l.amount, 0);
       const exp = lines.filter((l) => String(l.key).startsWith('exp:')).reduce((n, l) => n + l.amount, 0);
-      const add = lines.filter((l) => l.amount > 0 && l.key !== 'base' && !String(l.key).startsWith('exp:')).reduce((n, l) => n + l.amount, 0);
+      const add = lines.filter((l) => l.amount > 0 && l.kind !== 'base' && !String(l.key).startsWith('exp:')).reduce((n, l) => n + l.amount, 0);
       const ded = -lines.filter((l) => l.amount < 0).reduce((n, l) => n + l.amount, 0);
       const er = JSON.parse(s.employer || '[]').reduce((n, e) => n + e.amount, 0);
       const bank = s.by_hand ? 'Paid by hand' : h && h.iban ? `${h.bank_name || 'Bank'} ···${String(h.iban).replace(/\s/g, '').slice(-4)}` : 'No bank details';
@@ -440,7 +447,7 @@ module.exports = (ctx) => {
     if (isHR(user) && s.user_id !== user.id) audit(user, 'payroll.slip_viewed', s.user_id, r.period);
     const rec = P().recordOf(s.user_id);
     const setup = P().setupOf(s.user_id);
-    return { ...slipOut(s), run: runOut(r), bank: rec && rec.iban ? { name: rec.bank_name, last4: String(rec.iban).replace(/\s/g, '').slice(-4) } : null, base: setup ? { amount: setup.base, currency: setup.currency, tax_mode: setup.tax_mode } : null,
+    return { ...slipOut(s), run: runOut(r), bank: rec && rec.iban ? { name: rec.bank_name, last4: String(rec.iban).replace(/\s/g, '').slice(-4) } : null, base: setup ? { amount: setup.base, currency: setup.currency, tax_mode: setup.tax_mode, kind: setup.kind || 'salary' } : null,
       items: isHR(user) ? db.prepare('SELECT * FROM pay_items WHERE run_id = ? AND user_id = ? ORDER BY id').all(r.id, s.user_id).map((i) => ({ ...i, by_name: nameOf(i.by_id) })) : undefined };
   });
   route('POST', '/api/payroll/slips/:id/questions', ({ user, params, body }) => {
@@ -482,7 +489,7 @@ module.exports = (ctx) => {
     const year = { tax_year: ty, pk, currency, from: pk ? `${ty - 1}-07` : `${ty}-01`, to: pk ? `${ty}-06` : `${ty}-12`, gross: 0, tax: 0, deductions: 0, net: 0, months: 0 };
     for (const s of slips) if (yearOf(s.period) === ty && s.currency === currency && (s.status === 'approved' || s.status === 'paid')) { year.gross += s.gross; year.tax += s.tax; year.deductions += s.deductions; year.net += s.net; year.months++; }
     const advances = db.prepare('SELECT * FROM advances WHERE user_id = ? ORDER BY id DESC LIMIT 10').all(user.id).map((a) => ({ ...a, installment: Math.ceil(a.amount / a.months), currency: setup ? setup.currency : ctx.homeCurrency(), decided_name: nameOf(a.decided_by) }));
-    return { slips, year, base: setup ? { amount: setup.base, currency: setup.currency } : null, bank: rec && rec.iban ? { name: rec.bank_name, last4: String(rec.iban).replace(/\s/g, '').slice(-4) } : null, advances };
+    return { slips, year, base: setup ? { amount: setup.base, currency: setup.currency, kind: setup.kind || 'salary', advance_max: P().advanceMax(user.id) } : null, bank: rec && rec.iban ? { name: rec.bank_name, last4: String(rec.iban).replace(/\s/g, '').slice(-4) } : null, advances };
   });
   route('GET', '/api/me/certificate', ({ user, query }) => certOf(user, query));
   function certOf(user, query) {

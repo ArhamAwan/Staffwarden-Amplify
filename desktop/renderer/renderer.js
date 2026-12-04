@@ -119,7 +119,41 @@ function dueText(t) {
 }
 const isPersonal = (t) => me && t.created_by === me.id && (t.assignee_id == null || t.assignee_id === me.id);
 const reviewOn = () => !settings || settings.task_review_required !== false;
-async function loadTasks() { const r = await API.myTasks(); myTasks = Array.isArray(r) ? r : []; }
+const seenTitles = new Map();   // a task's name stays known after it's done (and gone from the list)
+async function loadTasks() { const r = await API.myTasks(); myTasks = Array.isArray(r) ? r : []; tasksLoaded = true; for (const t of myTasks) seenTitles.set(String(t.id), t.title); }
+// Paid by the hour: the week's paid hours, day by day, from the server (the same numbers the manager approves)
+let hoursWeek = null, hoursAt = 0, tasksLoaded = false, hoursMode = null;
+const isHourly = () => !!(me && me.capabilities && me.capabilities.hourly);
+async function loadHours(force) {
+  if (!isHourly() || (!force && Date.now() - hoursAt < 120000)) return;
+  hoursAt = Date.now();
+  const r = await API.hoursMe().catch(() => null);
+  if (r && !r.error) { hoursWeek = r; if (lastStatus) renderWeek(lastStatus); }
+}
+const hm = (s) => { const m = Math.round((s || 0) / 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+function renderWeek(st) {
+  const host = $('weekhost'); if (!host) return;
+  const on = isHourly();
+  host.hidden = !on;
+  const bh = $('barhost'), lg = $('legend');
+  if (bh) bh.hidden = on;
+  if (lg) lg.hidden = on;
+  if (!on) return;
+  const w = hoursWeek && hoursWeek.week;
+  const days = w ? w.days : [];
+  const max = Math.max(3600, ...days.map((d) => d.paid_secs || 0));
+  const today = w ? w.days.filter((d) => !d.future).slice(-1)[0] : null;
+  const key = JSON.stringify(days.map((d) => [d.day, d.paid_secs, d.future]));
+  if (host.dataset.k === key) return;
+  host.dataset.k = key; clear(host);
+  for (const d of days) {
+    const isToday = today && d.day === today.day;
+    const name = isToday ? 'Today' : new Date(d.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    host.append(el('div', { class: `wd${isToday ? ' today' : ''}${d.future || !d.paid_secs ? ' zero' : ''}`, title: `${name}: ${d.future ? 'not yet' : d.paid_secs ? hm(d.paid_secs) + ' paid' : 'nothing tracked'}` },
+      el('i', { style: `height:${d.paid_secs ? Math.max(6, Math.round(40 * d.paid_secs / max)) : 4}px` }),
+      el('span', { class: 'dn' }, name), el('span', { class: 'dv' }, d.future ? '\u00a0' : d.paid_secs >= 60 ? hm(d.paid_secs).replace(/^0h /, '').replace(/ 00m$/, 'h') : '–')));
+  }
+}
 
 function toast(msg) {
   document.querySelectorAll('.toast').forEach((n) => n.remove());
@@ -440,14 +474,16 @@ function mainView(st) {
     el('div', { class: 'hrow' }, el('span', { class: 'pill', id: 'pill', role: 'status' }, el('i'), el('span', { id: 'pilltxt' })), el('span', { class: 'sp' }), el('span', { class: 'shift', id: 'shiftline' })),
     el('div', { id: 'heromain' }, el('div', { class: 'big num', id: 'digits', 'aria-live': 'off' }), el('div', { class: 'sub num', id: 'heroSub' })),
     el('div', { id: 'barhost' }),
+    el('div', { class: 'wk', id: 'weekhost', hidden: true }),
     el('div', { class: 'legend', id: 'legend' }, el('span', {}, el('i', { class: 'w' }), 'Working'), el('span', {}, el('i', { class: 'b' }), 'Break'), el('span', {}, el('i', { class: 'i' }), 'Idle, counted'),
       el('span', { id: 'planleg', hidden: true }, el('i', { class: 'p' }), el('span', { id: 'plantext' }))));
-  const tile = (i, label, id, sub) => el('div', { class: 'card tile' }, el('span', { class: 'tl' }, el('span', { class: 'chipi' }, ico(i)), label), el('b', { class: 'tv num', id }), el('span', { class: 'ts', id: id + '-l' }, sub));
+  const tile = (i, label, id, sub) => el('div', { class: 'card tile' }, el('span', { class: 'tl' }, el('span', { class: 'chipi' }, ico(i)), el('span', { id: id + '-h' }, label)), el('b', { class: 'tv num', id }), el('span', { class: 'ts', id: id + '-l' }, sub));
   const body = el('div', { class: 'body', id: 'body' },
     el('div', { id: 'updslot' }),
     el('div', { id: 'notices', class: 'stack' }),
     el('div', { id: 'perm' }),
     el('div', { id: 'idlebox' }),
+    el('div', { id: 'donebox' }),
     hero,
     el('div', { id: 'taskbox' }),
     el('div', { id: 'acts' }),
@@ -478,7 +514,7 @@ function taskInfo(st) {
   const t = myTasks.find((x) => String(x.id) === id);
   if (t) return { id, title: t.title, project: t.project || '', pid: t.project_id, status: t.status, due: t.status === 'in_review' ? 'In review' : dueText(t), late: !!t.overdue, mine: t };
   for (const p of projects) { const pt = (p.tasks || []).find((x) => String(x.id) === id); if (pt) return { id, title: pt.name, project: p.name, pid: p.id, due: '' }; }
-  return { id, title: 'Current task', project: '', due: '' };
+  return { id, title: seenTitles.get(id) || 'Current task', project: '', due: '' };
 }
 const statusWord = (s) => ({ todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done' }[s] || '');
 function buildTask(st) {
@@ -486,11 +522,12 @@ function buildTask(st) {
   const t = taskInfo(st);
   const canPick = !st.paused;
   const sq = el('span', { class: `tsq${t ? '' : ' none'}`, style: t && projColor(t.pid) ? `background:${projColor(t.pid)}` : null }, ico('folder'));
+  const hourly = isHourly();
   box.append(el('div', { class: 'card task' }, sq,
     el('span', { class: 'tt' }, el('span', { class: 'lbl' }, t ? (st.active ? 'Working on' : 'Up next') : 'No task picked'),
-      el('b', { title: t ? t.title : '' }, t ? t.title : 'Pick what you’re working on'),
-      el('small', { class: t && t.late ? 'late' : '' }, t ? [t.project, t.status ? statusWord(t.status) : '', t.due && t.due !== 'In review' ? t.due : ''].filter(Boolean).join(' · ') || 'No project' : 'Optional. Your time counts either way.')),
-    el('button', { class: 'btn sm sec', id: 'pickbtn', disabled: !canPick, title: canPick ? null : 'Go back to work to change the task', 'aria-haspopup': 'dialog', onclick: (e) => openOverlay('picker', e.currentTarget) }, t ? 'Change' : 'Pick')));
+      el('b', { title: t ? t.title : '' }, t ? t.title : hourly ? 'Pick a task to start' : 'Pick what you’re working on'),
+      el('small', { class: t && t.late ? 'late' : '' }, t ? [t.project, t.status ? statusWord(t.status) : '', t.due && t.due !== 'In review' ? t.due : ''].filter(Boolean).join(' · ') || 'No project' : hourly ? 'Your hours are paid by the task you work on, so the timer needs one.' : 'Optional. Your time counts either way.')),
+    el('button', { class: `btn sm ${!t && hourly ? 'pri' : 'sec'}`, id: 'pickbtn', disabled: !canPick, title: canPick ? null : 'Go back to work to change the task', 'aria-haspopup': 'dialog', onclick: (e) => openOverlay('picker', e.currentTarget) }, t ? 'Change' : hourly ? 'Pick a task' : 'Pick')));
 }
 function buildActs(st) {
   const box = $('acts'); clear(box);
@@ -501,16 +538,18 @@ function buildActs(st) {
     const cpx = (me && me.capabilities) || {};
     // can't stop the timer and the shift is over: nothing to start until the next shift
     if (cpx.no_stop && st.shiftOver) { box.append(el('div', { class: 'note', id: 'shiftdone', role: 'status' }, ico('clock'), el('span', {}, `Your shift is over. The timer can start again from ${st.shiftStart || 'your next shift'}.`))); return; }
-    box.append(el('button', { class: 'btn go wide big', id: 'start', disabled: !allowed || paused, title: !allowed ? 'Allow screen recording first' : null, onclick: async (e) => {
+    const needTask = isHourly() && !selectedTask;
+    box.append(el('button', { class: 'btn go wide big', id: 'start', disabled: !allowed || paused || needTask, title: !allowed ? 'Allow screen recording first' : needTask ? 'Pick a task first' : null, onclick: async (e) => {
       err.textContent = ''; e.currentTarget.disabled = true;
       const r = await API.start(selectedProject ? Number(selectedProject) : null, selectedTask ? Number(selectedTask) : null);
       if (r.error) { e.currentTarget.disabled = false; startFailed(r, err); } else if (selectedTask) loadTasks().then(() => { bodyKey = null; if (lastStatus) update(lastStatus); });
     } }, ico('play'), 'Start working'));
+    if (needTask) box.append(el('div', { class: 'hint', id: 'needtask' }, 'Pick a task first'));
     return;
   }
   const cap = (me && me.capabilities) || {};
   const ctl = el('div', { class: 'ctl', id: 'ctl' });
-  if (st.running) { if (!cap.no_breaks) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break')); }
+  if (st.running) { if (!cap.no_breaks && !cap.hourly) ctl.append(el('button', { class: 'btn sec', id: 'pause', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => toggleOverlay('reasons', e.currentTarget) }, ico('cup'), 'Take a break')); }
   else if (st.pause && st.pause.reason === 'scheduled') box.append(el('div', { class: 'note', id: 'sched-note', role: 'status' }, ico('cup'), el('span', {}, st.breakGrace ? 'Nothing to press: type or move your mouse and the timer starts again.' : 'Nothing to press: the timer starts again by itself when you’re back.')));
   else ctl.append(el('button', { class: 'btn go', id: 'resume', onclick: async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; } }, ico('play'), 'Back to work'));
   if (!cap.no_stop) ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
@@ -667,7 +706,7 @@ function pickerSheet(st) {
   const fill = () => {
     clear(list);
     const rows = pickRows();
-    if (!pickQuery && pickProj === 'all') list.append(opt(null));
+    if (!pickQuery && pickProj === 'all' && !isHourly()) list.append(opt(null));
     for (const g of ['In progress', 'To do', 'Other tasks in your projects']) {
       const these = rows.filter((r) => r.group === g);
       if (these.length) list.append(el('div', { class: 'grp' }, g), ...these.map(opt));
@@ -845,15 +884,43 @@ function renderNotices(st) {
   if (st.active && st.shiftOver) box.append(el('div', { class: 'note warn', role: 'status' }, ico('clock'), el('div', {}, el('b', {}, `Your shift ended at ${st.shiftEnd}`), el('div', {}, 'If you’re done for the day, stop your timer before you shut down.'))));
   if (st.otherDevice) box.append(el('div', { class: 'note', role: 'status' }, ico('tablet'), el('div', {}, el('b', {}, 'Working on another device'), el('div', {}, 'While your timer is on, this computer stays awake and keyboard and mouse activity is not measured. Keep the lid open.'))));
 }
+// Paid by the hour, and the task the timer runs on was marked done (by them or someone else) or went away:
+// they pick the next one, or after 5 minutes the timer stops, so no time is paid on a finished task.
+const DONE_GRACE_MS = 5 * 60000;
+let doneSince = null, doneTask = null, doneStopping = false, doneTitle = null;
+const rememberTitle = (st) => { const c = st && st.taskId ? myTasks.find((t) => String(t.id) === String(st.taskId)) : null; if (c) doneTitle = c.title; };
+function renderDone(st) {
+  const box = $('donebox'); if (!box) return;
+  const cur = st.running && isHourly() && tasksLoaded && st.taskId ? myTasks.find((t) => String(t.id) === String(st.taskId)) : undefined;
+  const finished = st.running && isHourly() && tasksLoaded && st.taskId && (!cur || cur.status === 'done');
+  if (cur) doneTitle = cur.title;
+  if (!finished) { doneSince = null; doneTask = null; if (box.firstChild) clear(box); return; }
+  if (doneTask !== String(st.taskId)) { doneTask = String(st.taskId); doneSince = Date.now(); clear(box); }
+  const left = Math.max(0, DONE_GRACE_MS - (Date.now() - doneSince));
+  if (left <= 0 && !doneStopping) {
+    doneStopping = true;
+    API.stop().then((r) => { doneStopping = false; if (r && r.error) toast(r.error); else toast('Your timer stopped: the task you were on is done. Pick the next one to start again.'); });
+    return;
+  }
+  const mm = `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`;
+  const title = (cur && cur.title) || doneTitle || seenTitles.get(String(st.taskId));
+  const text = `${title ? `“${title}”` : 'The task you were working on'} ${cur ? 'was marked done' : 'is done or no longer yours'}. Pick your next task to keep going. If you don’t, the timer stops in ${mm} and that time isn’t paid.`;
+  if (box.firstChild) { const t = box.querySelector('.donetext'); if (t && t.textContent !== text) t.textContent = text; return; }
+  box.append(enter(el('div', { class: 'note warn', role: 'alert' }, ico('warn'), el('div', { style: 'flex:1' }, el('b', {}, 'Your task is finished'), el('div', { class: 'donetext' }, text),
+    el('div', { class: 'acts2' },
+      el('button', { class: 'btn sm pri', onclick: (e) => openOverlay('picker', e.currentTarget) }, 'Pick the next task'),
+      el('button', { class: 'btn sm sec', onclick: async () => { const r = await API.stop(); if (r && r.error) toast(r.error); } }, 'Stop for now'))))));
+}
 function renderIdle(st) {
   const box = $('idlebox'); if (!box) return;
   const show = st.running && st.idle;
   if (!show) { if (box.firstChild) clear(box); return; }
   const mins = st.idleSinceMs ? Math.max(1, Math.round((Date.now() - st.idleSinceMs) / 60000)) : null;
-  const text = `${mins ? `No keyboard or mouse for ${mins} minute${mins === 1 ? '' : 's'}.` : 'No keyboard or mouse for a while.'} It still counts, shown as idle time, and screenshots wait until you’re back.`;
+  const paid = !isHourly() || (me.capabilities.hourly && me.capabilities.hourly.pay_idle);
+  const text = `${mins ? `No keyboard or mouse for ${mins} minute${mins === 1 ? '' : 's'}.` : 'No keyboard or mouse for a while.'} ${paid ? 'It still counts, shown as idle time' : 'This time isn’t paid'}, and screenshots wait until you’re back.`;
   if (box.firstChild) { const t = box.querySelector('.idletext'); if (t && t.textContent !== text) t.textContent = text; return; }
   box.append(enter(el('div', { class: 'note idl', role: 'alert' }, ico('moon'), el('div', { style: 'flex:1' }, el('b', {}, 'Are you still there?'), el('div', { class: 'idletext' }, text),
-    el('div', { class: 'acts2' }, el('button', { class: 'btn sm pri', onclick: () => clear(box) }, 'I’m here'), el('button', { class: 'btn sm sec', onclick: (e) => { const p = $('pause'); if (p) openOverlay('reasons', p); else e.currentTarget.blur(); } }, 'Take a break'))))));
+    el('div', { class: 'acts2' }, el('button', { class: 'btn sm pri', onclick: () => clear(box) }, 'I’m here'), isHourly() ? el('button', { class: 'btn sm sec', onclick: async () => { const r = await API.stop(); if (r && r.error) toast(r.error); } }, 'Stop for now') : el('button', { class: 'btn sm sec', onclick: (e) => { const p = $('pause'); if (p) openOverlay('reasons', p); else e.currentTarget.blur(); } }, 'Take a break'))))));
 }
 
 // ---------- every status (once a second while tracking) ----------
@@ -866,13 +933,13 @@ function update(st) {
   // the company's switches (no stop, no breaks, hidden screenshots) arrive with every status, so a change in the console shows up here without a restart
   if (st.caps && me) me.capabilities = st.caps;
   const cp = (me && me.capabilities) || {};
-  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${st.shiftOver ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}|${st.breakGrace ? 1 : 0}`;
+  const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${st.shiftOver ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}|${st.breakGrace ? 1 : 0}|${cp.hourly ? 1 : 0}${tasksLoaded ? 1 : 0}`;
   { // screenshot tile and card: shown unless the company keeps screenshots from its staff
     const hs = !!cp.hide_shots, t = $('t-shots'), pv = $('privtext'), grid = document.querySelector('.tiles');
     if (t && t.closest('.tile')) t.closest('.tile').style.display = hs ? 'none' : '';
     if (pv && pv.closest('.card')) pv.closest('.card').style.display = hs ? 'none' : '';
     // no breaks on this account: no break tile or break colour to explain
-    const nb = !!cp.no_breaks && !(st.shift && st.shift.breakText), bt = $('t-break');
+    const nb = !cp.hourly && !!cp.no_breaks && !(st.shift && st.shift.breakText), bt = $('t-break');
     if (bt && bt.closest('.tile')) bt.closest('.tile').style.display = nb ? 'none' : '';
     document.querySelectorAll('.legend i.b').forEach((i) => { if (i.parentElement) i.parentElement.style.display = nb ? 'none' : ''; });
     const shown = 3 - (hs ? 1 : 0) - (nb ? 1 : 0);
@@ -886,7 +953,8 @@ function update(st) {
   $('pilltxt').textContent = st.paused ? (st.pause && st.pause.auto ? 'Paused itself' : /break/i.test(why) ? why : `${why} break`) : st.running ? (st.idle ? 'Idle' : 'Tracking') : 'Not tracking';
   const sh = st.shift;
   const left = () => { if (!sh) return ''; const now = Date.now(); if (now < sh.startMs) return `starts in ${dur((sh.startMs - now) / 1000)}`; if (now < sh.endMs) return `${dur((sh.endMs - now) / 1000)} left in your shift`; return 'your shift is over'; };
-  $('shiftline').textContent = sh ? `Shift ${sh.startText} – ${sh.endText}` : (me && me.title) || '';
+  const hourly = isHourly();
+  $('shiftline').textContent = hourly ? 'Flexible hours · paid by the hour' : sh ? `Shift ${sh.startText} – ${sh.endText}` : (me && me.title) || '';
   if (st.paused && st.pause) {
     $('digits').textContent = mmss(st.pause.secs);
     const bg = st.breakGrace;
@@ -898,12 +966,28 @@ function update(st) {
     $('heroSub').classList.remove('late');
     $('digits').textContent = hms(st.todayWorkedSecs);
     $('heroSub').textContent = st.active ? `worked today · this session ${hms(st.sessionSecs)}` : st.screenPermission !== 'granted' ? 'worked today · the timer can’t start yet' : sh ? `worked today · ${left()}` : 'worked today';
+    if (hourly && hoursWeek && hoursWeek.week) $('heroSub').textContent = `${st.active ? `this session ${hms(st.sessionSecs)}` : 'worked today'} · ${hm(hoursWeek.week.paid_secs)} paid this week`;
   }
+  renderWeek(st);
+  if (hourly) { loadHours(hoursMode !== st.mode); hoursMode = st.mode; }
   if (bar) bar.update(st, { tz });
   $('planleg').hidden = !(sh && sh.breakText);
   if (sh && sh.breakText) $('plantext').textContent = `Planned break ${sh.breakText.split(/\s*[–-]\s*/)[0]}`;
-  $('t-break').textContent = dur(st.todayBreakSecs);
-  $('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
+  if (hourly) {
+    // paid by the hour: the break tile shows the week's paid hours, and how last week stands
+    const w = hoursWeek && hoursWeek.week, last = hoursWeek && (hoursWeek.recent || [])[0];
+    $('t-break-h').textContent = 'Paid this week';
+    $('t-break').textContent = w ? hm(w.paid_secs) : '–';
+    $('t-break-l').textContent = !last ? 'Idle not included'
+      : last.status === 'approved' ? `Last week ${hm(last.paid_secs)}, approved`
+        : last.status === 'sent' ? `Last week sent, waiting${hoursWeek.approvers && hoursWeek.approvers[0] ? ` for ${hoursWeek.approvers[0].split(' ')[0]}` : ''}`
+          : last.status === 'back' ? 'Last week was sent back: see the website' : last.paid_secs ? `Last week ${hm(last.paid_secs)}, not sent yet` : 'Idle not included';
+    const bt = $('t-break'); if (bt && bt.closest('.tile')) bt.closest('.tile').style.display = '';
+  } else {
+    $('t-break-h').textContent = 'Breaks';
+    $('t-break').textContent = dur(st.todayBreakSecs);
+    $('t-break-l').textContent = st.todayBreakCount ? `${st.todayBreakCount} break${st.todayBreakCount === 1 ? '' : 's'}` : 'None yet';
+  }
   $('t-shots').textContent = String(st.todayShots || 0);
   $('t-shots-l').textContent = shotsN() === 0 ? 'Off for you' : `${shotsN()} every ${shotsW()} min`;
   $('t-act').textContent = st.running && st.activityPct != null ? st.activityPct + '%' : '–';
@@ -913,7 +997,7 @@ function update(st) {
     : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out before anything leaves this computer.`;
   const tb = $('test'); if (tb) { tb.hidden = !!cp.no_test_shot; if (tb.textContent === 'Test a screenshot') tb.disabled = st.screenPermission !== 'granted'; }
   $('queued').textContent = st.lastError && st.running ? `Last capture failed: ${st.lastError}` : st.queued ? `${st.queued} waiting to upload` : st.queuedOther ? `${st.queuedOther} saved for another account that used this computer. They upload when it signs in here again.` : '';
-  renderNotices(st); renderPerm(st); renderIdle(st);
+  renderNotices(st); renderPerm(st); renderIdle(st); renderDone(st);
 }
 
 // The timer would not start: a newer app is needed (offer Update right here), or what is captured changed.
