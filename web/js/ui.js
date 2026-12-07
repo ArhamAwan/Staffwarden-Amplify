@@ -278,7 +278,8 @@ function stretchesOf(items) {
 const avgOf = (items) => { const a = items.map(([s]) => s.activity).filter((x) => x != null); return a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null; };
 function stretchBlock(st, key, day, opts) {
   const tz = st.items[0][0].tz_offset_min ?? 0, avg = avgOf(st.items);
-  const first = st.items.slice(0, FIRST_SHOTS), more = st.items.slice(FIRST_SHOTS);
+  const ordered = [...st.items].reverse();   // newest screenshot first
+  const first = ordered.slice(0, FIRST_SHOTS), more = ordered.slice(FIRST_SHOTS);
   const range = st.items.length > 1 ? `${todOn(st.items[0][0].taken_at, tz, day)} – ${todOn(st.items[st.items.length - 1][0].taken_at, tz, day)}` : todOn(st.items[0][0].taken_at, tz, day);
   return html`<section class="stretch" data-k="${key}"><div class="stretch-h"><b class="num">${range}</b><span class="muted">${plural(st.items.length, 'screenshot')}${avg != null ? html` · <span class="num">${avg}%</span> active` : ''}</span></div>
     <div class="shots">${first.map(([s, i]) => shotTile(s, i, opts))}</div>
@@ -287,7 +288,7 @@ function stretchBlock(st, key, day, opts) {
 export function shotGroups(list, { byPerson = false, day = null, rows = false } = {}) {
   if (!list.length) return '';
   const opts = { showName: false };
-  if (!byPerson) return stretchesOf(list.map((s, i) => [s, i])).map((st, n) => stretchBlock(st, `st${st.items[0][0].id}`, day, opts));
+  if (!byPerson) return stretchesOf(list.map((s, i) => [s, i])).reverse().map((st) => stretchBlock(st, `st${st.items[0][0].id}`, day, opts));
   const people = new Map();
   list.forEach((s, i) => { if (!people.has(s.user_id)) people.set(s.user_id, { name: s.user_name, id: s.user_id, items: [] }); people.get(s.user_id).items.push([s, i]); });
   // everyone at once: one row a person, their 5 newest pictures, and a link to the rest (a page is one screen)
@@ -300,7 +301,7 @@ export function shotGroups(list, { byPerson = false, day = null, rows = false } 
   return Array.from(people.values()).map((p) => {
     const avg = avgOf(p.items);
     return html`<details class="panel personshots" open data-k="ps${p.id}"><summary><span class="avatar" style="background:${avColor(p.id)}">${initials(p.name)}</span><span class="ps-name">${p.name}</span><span class="muted">${plural(p.items.length, 'screenshot')}${avg != null ? ` · ${avg}% active` : ''}</span></summary>
-      <div class="body">${stretchesOf(p.items).map((st) => stretchBlock(st, `st${st.items[0][0].id}`, day, opts))}</div></details>`;
+      <div class="body">${stretchesOf(p.items).reverse().map((st) => stretchBlock(st, `st${st.items[0][0].id}`, day, opts))}</div></details>`;
   });
 }
 

@@ -84,6 +84,7 @@ export async function mountCapabilities(api, slug, c) {
     no_quit: 'From half an hour before a shift until it ends, staff can’t quit the desktop app from the tray, the menu-bar panel or Cmd+Q. It tells them until when. Updates and shutting the computer down still work.',
     apply_managers: 'Managers also lose Stop and the break button, and get the other timer rules here (start by itself, screen lock on breaks, can’t quit). They keep everything else a manager can do. The owner is never restricted.',
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
+    no_how_to: 'The “How it works” link is removed from the desktop app’s Settings. Staff still read and agree to what’s recorded on the first-run screen before tracking starts, and again whenever what’s captured changes — this only hides the always-on link to re-read it.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
   const rowFor = (k) => `<div class="cx-cap"><div><b id="cap-${k}">${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c">${sw(k)}</div></div>`;

@@ -315,6 +315,7 @@ function staffRules() {
     r.no_quit && ['lock', 'Can’t quit during the shift', 'From half an hour before a shift until it ends, the desktop app can’t be quit. Shutting the computer down still works.'],
     r.apply_managers && ['user', 'Managers too', 'The timer rules above also apply to managers. They keep everything else a manager can do.'],
     r.short_intro && ['help', 'Shorter welcome screen', 'New staff get a one-screen welcome instead of the step-by-step walkthrough. The full “How it works” stays in the app’s Settings.'],
+    r.no_how_to && ['help', 'No “How it works” link', 'The “How it works” link is removed from the desktop app’s Settings. Staff still read and agree to what’s recorded before tracking starts, and again when it changes.'],
   ].filter(Boolean);
   if (!on.length) return '';
   return html`<section class="panel sx-rules" aria-labelledby="sx-rules-h"><header><h2 id="sx-rules-h">Rules for your staff</h2><p>Set for your company by Staffwarden. You and your managers keep every control. To change them, contact Staffwarden.</p></header>

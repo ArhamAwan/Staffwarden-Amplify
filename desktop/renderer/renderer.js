@@ -776,8 +776,10 @@ function settingsSheet() {
     verMsg.textContent = !r || r.error || r.answer === 'offline' ? 'Could not reach the server' : r.answer === 'unsupported' ? 'Updates work in the installed app' : r.answer === 'available' ? `Version ${r.latest} is ready` : 'You have the latest version';
     if (r && r.answer === 'available') { updLater = null; renderUpdate(r); }
   } }, 'Check for updates');
-  // Monitoring: the full first-run "How it works" walkthrough is always here.
-  const monitorRow = el('div', { class: 'set' },
+  // Monitoring: the full first-run "How it works" walkthrough is always here — unless the company hides this link
+  // (capabilities.no_how_to). Hiding it never touches the first-run consent screen, which still discloses what is
+  // recorded and is still agreed to before tracking can start, and again whenever what is captured changes.
+  const monitorRow = cap.no_how_to ? null : el('div', { class: 'set' },
     el('span', { class: 'tt full' }, el('b', {}, 'Monitoring')),
     el('button', { class: 'btn sm sec', onclick: () => { closeOverlay(false); policyView(true); } }, 'How it works'));
 
