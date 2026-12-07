@@ -465,7 +465,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       counts: { all: all.length, waiting: open.length, late: lateRows.length, paid: all.filter((r) => r.status === 'paid').length, cancelled: all.filter((r) => r.status === 'cancelled').length },
       waiting: sums(open.map((r) => ({ currency: r.currency, v: r.left }))), late: sums(lateRows.map((r) => ({ currency: r.currency, v: r.left }))), late_rows: lateRows.sort((a, b) => b.late_days - a.late_days).slice(0, 3),
       paid_30: sums(paidRecent), paid_30_count: new Set(store.prepare('SELECT invoice_id FROM invoice_payments WHERE paid_on >= ?').all(since).map((x) => x.invoice_id)).size,
-      next: { on: nextOn, invoices: nextN, about: sums(est) }, companies: companies.length, blockers: block, mail: mailer.configured,
+      next: { on: nextOn, invoices: nextN, about: sums(est) }, companies: companies.length, free: store.prepare("SELECT name FROM companies WHERE manual_billing = 1 AND comped = 1 AND status NOT IN ('deleted')").all().map((x) => x.name), blockers: block, mail: mailer.configured,
     };
   }
   function companyBilling(r) {

@@ -139,8 +139,9 @@ function rowMenu(api, btn, i, done) {
 // a new invoice by hand (a training day, a setup fee on its own)
 async function newDialog(api, presetSlug, done) {
   let list = api.transferList;
-  if (!list) { try { list = (await api.call('GET', '/api/console/overview')).transfer_companies || []; api.transferList = list; } catch { list = []; } }
-  if (!list.length) { api.toast('No company pays by bank transfer yet. Turn it on from a company’s page.', true); return; }
+  let free = [];
+  try { const o = await api.call('GET', '/api/console/overview'); list = o.transfer_companies || []; free = o.transfer_free || []; api.transferList = list; } catch { list = list || []; }
+  if (!list.length) { api.toast(free.length ? `${free.join(', ')} ${free.length === 1 ? 'is' : 'are'} free, so never invoiced. Press “Stop it being free” on its page first.` : 'No company pays by bank transfer yet. Turn it on from a company’s page.', true); return; }
   const E = api.esc;
   const line = (n) => `<div class="iv-ln"><label>What for<input name="l${n}" maxlength="120" autocomplete="off" ${n === 0 ? 'required' : ''} placeholder="${n === 0 ? 'e.g. Extra training day' : ''}"></label><label>Amount<input name="a${n}" inputmode="decimal" autocomplete="off" ${n === 0 ? 'required' : ''}></label></div>`;
   const { box, close } = dialog(api, `<h2 id="dlg-h">New invoice</h2><p>For something outside the monthly invoice. It’s in the company’s own currency and due in their days to pay.</p>
@@ -191,7 +192,7 @@ export async function invoicesPage(api, again = false) {
       <div class="iv-bar"><div class="iv-tabs"><div class="seg" role="group" aria-label="Show">${tabs.map(([k, t, n]) => `<button type="button" data-show="${k}" aria-pressed="${st.show === k}">${t} <i>${n}</i></button>`).join('')}</div></div>
         <form class="cn-search iv-search" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"/></svg><label class="vh" for="iv-q">Find an invoice</label><input id="iv-q" type="search" value="${E(st.q)}" placeholder="Find a company or invoice number"></form></div>
       ${d.rows.length ? `<div class="iv-head" aria-hidden="true"><span>Invoice</span><span>Company</span><span>For</span><span class="r">Amount</span><span>Due</span><span>Where it is</span><span></span></div><ul class="iv-list">${d.rows.map(row).join('')}</ul>`
-        : `<div class="empty"><b>${st.q ? 'Nothing matches' : d.counts.all ? 'None here' : 'No invoices yet'}</b>${st.q ? 'Try a company name or an invoice number.' : d.counts.all ? '' : d.companies ? `The first ones go out on ${dlong(d.next.on)}.` : 'Turn on “Paid by bank transfer” on a company’s page, and set its price there.'}</div>`}
+        : `<div class="empty"><b>${st.q ? 'Nothing matches' : d.counts.all ? 'None here' : 'No invoices yet'}</b>${st.q ? 'Try a company name or an invoice number.' : d.counts.all ? '' : d.companies ? `The first ones go out on ${dlong(d.next.on)}.` : d.free && d.free.length ? `${E(d.free.join(', '))} pays by bank transfer but is free, so it’s never invoiced. Press “Stop it being free” on its page to invoice it.` : 'Turn on “Paid by bank transfer” on a company’s page, and set its price there.'}</div>`}
       ${d.more ? `<div class="iv-more-row"><span class="cn-note">Showing ${d.rows.length} of ${d.count}</span><button type="button" class="cn-btn" id="iv-moreb">Show ${Math.min(50, d.more)} more</button></div>` : ''}
     </section></main>`;
   wireOut();
