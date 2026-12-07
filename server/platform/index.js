@@ -219,7 +219,7 @@ function createPlatform(opts) {
   const countSeats = (slug) => { const app = tenantApp(slug); return app ? app.db.prepare(`SELECT COUNT(*) AS n FROM users u WHERE active = 1 AND role != 'owner' AND NOT (invited_at IS NOT NULL AND joined_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id) AND NOT EXISTS (SELECT 1 FROM time_entries e WHERE e.user_id = u.id))`).get().n : 0; };
   // invoices for companies paying by bank transfer
-  const invc = createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantApp, countSeats, urlOf, apexUrl, consoleUrl: `${scheme}://admin.${base}${portPart}`, adminEmails: [...adminEmails], markActive, listCents: P.seatCents(P.DEFAULT_PLAN, 'month'), webDir, log });
+  const invc = createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantApp, countSeats, urlOf, apexUrl, consoleUrl: `${scheme}://admin.${base}${portPart}`, adminEmails: [...adminEmails], markActive, listCents: P.seatCents(P.DEFAULT_PLAN, 'month'), webDir, log, liveFx: opts.liveFx ?? process.env.NODE_ENV === 'production' });
   async function syncSeats(slug) {
     const r = row(slug);
     if (!r) return;
@@ -1232,8 +1232,8 @@ function createPlatform(opts) {
     need(r && r.ok, 502, `It couldn’t be sent: ${(r && r.error) || 'the mail server refused it'}`);
     return invc.detail(i.id);
   });
-  on('GET', '/api/console/invoice-settings', ({ req }) => { consoleUser(req); return { ...invc.settings(), mail: mailer.configured, blockers: { usd: invc.blockers('usd'), pkr: invc.blockers('pkr') } }; });
-  on('POST', '/api/console/invoice-settings', ({ req, body }) => { const who = consoleUser(req); invc.saveSettings(body, who); return { ...invc.settings(), mail: mailer.configured, blockers: { usd: invc.blockers('usd'), pkr: invc.blockers('pkr') } }; });
+  on('GET', '/api/console/invoice-settings', ({ req }) => { consoleUser(req); return { ...invc.settings(), fx: invc.fx(), mail: mailer.configured, blockers: { usd: invc.blockers('usd'), pkr: invc.blockers('pkr') } }; });
+  on('POST', '/api/console/invoice-settings', ({ req, body }) => { const who = consoleUser(req); invc.saveSettings(body, who); return { ...invc.settings(), fx: invc.fx(), mail: mailer.configured, blockers: { usd: invc.blockers('usd'), pkr: invc.blockers('pkr') } }; });
   on('POST', '/api/console/invoice-settings/sample', async ({ req }) => {
     const who = consoleUser(req);
     need(mailer.configured, 409, 'Sending email isn’t set up on the server yet, so nothing can be sent');
@@ -1243,6 +1243,7 @@ function createPlatform(opts) {
   });
   on('GET', '/api/console/companies/:slug/invoicing', ({ req, params }) => { consoleUser(req); return invc.companyBilling(transferCo(params.slug)); });
   on('POST', '/api/console/companies/:slug/invoicing', ({ req, params, body }) => { const who = consoleUser(req); return invc.saveCompany(transferCo(params.slug), body, who); });
+  on('POST', '/api/console/companies/:slug/invoicing/test', async ({ req, params }) => { const who = consoleUser(req); return invc.testFor(transferCo(params.slug), who); });
   on('POST', '/api/console/companies/:slug/invoicing/extras', ({ req, params, body }) => { const who = consoleUser(req); return invc.addExtra(transferCo(params.slug), body, who); });
   on('DELETE', '/api/console/companies/:slug/invoicing/extras/:id', ({ req, params }) => { const who = consoleUser(req); return invc.removeExtra(transferCo(params.slug), Number(params.id), who); });
   on('POST', '/api/console/companies/:slug/invoices', async ({ req, params, body }) => {

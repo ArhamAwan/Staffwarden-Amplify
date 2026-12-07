@@ -223,3 +223,27 @@ test('back to a card: the days since the last invoice are invoiced at once', asy
   await sweepAt(at5(2027, 2, 1, 11));
   assert.equal(mails('invoice_new').length, before);
 });
+
+test('the dollar rate for switching to PKR, and a test invoice emailed only to you', async () => {
+  // no live look-up off the server: a starting rate, then your own
+  let b = await con('GET', '/api/console/companies/indus/invoicing');
+  assert.equal(b.fx.source, 'start');
+  assert.equal(b.fx.rate, 280);
+  await con('POST', '/api/console/invoice-settings', { usd_pkr: '281.5' });
+  b = await con('GET', '/api/console/companies/indus/invoicing');
+  assert.deepEqual([b.fx.rate, b.fx.source], [281.5, 'set']);
+  assert.equal((await creq('POST', '/api/console/invoice-settings', { body: { usd_pkr: '3' } })).status, 400);
+  await con('POST', '/api/console/invoice-settings', { usd_pkr: '' });
+  assert.equal((await con('GET', '/api/console/invoice-settings')).fx.source, 'start');
+  // the test: the real PDF, to the console user only, nothing saved
+  const before = (await con('GET', '/api/console/invoices?show=all')).rows.length;
+  const n = mails('invoice_test').length;
+  const r = await con('POST', '/api/console/companies/indus/invoicing/test');
+  assert.equal(r.to, 'boss@staffwarden.test');
+  const m = mails('invoice_test');
+  assert.equal(m.length, n + 1);
+  const last = m[m.length - 1];
+  assert.deepEqual([].concat(last.to), ['boss@staffwarden.test']);
+  assert.equal(last.attachments.length, 1);
+  assert.equal((await con('GET', '/api/console/invoices?show=all')).rows.length, before);
+});

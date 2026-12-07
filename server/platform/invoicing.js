@@ -43,7 +43,7 @@ function parseMoney(s, cur) {
 }
 const DEFAULTS = { business: '', address: '', tax_no: '', prefix: 'SW', days: 7, banks: { pkr: { bank: '', title: '', number: '', iban: '' }, usd: { bank: '', title: '', number: '', iban: '', swift: '' } } };
 
-function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantApp, countSeats, urlOf, apexUrl, consoleUrl, adminEmails, markActive, listCents, webDir, log }) {
+function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantApp, countSeats, urlOf, apexUrl, consoleUrl, adminEmails, markActive, listCents, webDir, log, liveFx = false }) {
   // ---------------- invoice details (kept in the platform's key-value table) ----------------
   function settings() {
     let v = {};
@@ -60,7 +60,9 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       prefix: b.prefix != null ? str(b.prefix, 8).toUpperCase() : cur.prefix,
       days: b.days != null ? Math.round(Number(b.days)) : cur.days,
       banks: { pkr: { ...cur.banks.pkr }, usd: { ...cur.banks.usd } },
+      usd_pkr: b.usd_pkr === undefined ? (cur.usd_pkr ?? null) : (b.usd_pkr === null || String(b.usd_pkr).trim() === '' ? null : Math.round(Number(String(b.usd_pkr).replace(/[,\s]/g, '')) * 100) / 100),
     };
+    need(next.usd_pkr === null || (Number.isFinite(next.usd_pkr) && next.usd_pkr >= 50 && next.usd_pkr <= 2000), 400, 'The dollar rate is how many rupees one dollar buys, like 280');
     need(/^[A-Z0-9]{1,8}$/.test(next.prefix), 400, 'The number prefix is 1 to 8 letters or digits, like SW');
     need(Number.isInteger(next.days) && next.days >= 0 && next.days <= 90, 400, 'Days to pay is 0 to 90');
     for (const c of CURRENCIES) {
@@ -71,6 +73,31 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     event('*', 'invoice.settings', `Invoice details saved by ${who}`);
     return next;
   }
+  // ---------------- the dollar rate, to turn a dollar price into rupees ----------------
+  // Your own rate from Invoice details when you set one; otherwise the day's rate, looked up at most every
+  // 12 hours on the live server; 280 until the first look-up. It's only used to fill in a rupee price when a
+  // company is switched to PKR: an invoice always uses the price saved for that company.
+  const FX_START = 280;
+  function fx() {
+    const set = settings().usd_pkr;
+    if (set) return { rate: set, source: 'set', at: null };
+    let v = null;
+    try { v = JSON.parse((store.prepare("SELECT value FROM kv WHERE key = 'fx_usd_pkr'").get() || {}).value || 'null'); } catch { v = null; }
+    return v && v.rate ? { rate: v.rate, source: 'live', at: v.at } : { rate: FX_START, source: 'start', at: null };
+  }
+  let fxBusy = false;
+  async function refreshFx() {
+    if (!liveFx || fxBusy) return;
+    const f = fx();
+    if (f.source === 'live' && f.at && now() - Date.parse(f.at) < 12 * 3600 * 1000) return;
+    fxBusy = true;
+    try {
+      const j = await (await fetch('https://open.er-api.com/v6/latest/USD', { signal: AbortSignal.timeout(8000) })).json();
+      const v = Number(j && j.rates && j.rates.PKR);
+      if (v >= 50 && v <= 2000) store.prepare("INSERT INTO kv (key, value) VALUES ('fx_usd_pkr', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ rate: Math.round(v * 100) / 100, at: iso() }));
+    } catch (e) { log.warn && log.warn('fx', e.message); } finally { fxBusy = false; }
+  }
+
   // what stops invoices for a currency from going out (empty = nothing)
   function blockers(cur) {
     const s = settings(), out = [];
@@ -377,6 +404,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   // ---------------- the daily round (called by the platform's sweep) ----------------
   const lateOf = (slug) => store.prepare("SELECT * FROM invoices WHERE slug = ? AND status = 'open' AND due_on < ?").all(slug, localDay(slug));
   async function sweep() {
+    refreshFx();
     // transfer companies whose trial is over: paying from the end of the trial (also mends ones left "on trial")
     for (const r of store.prepare("SELECT * FROM companies WHERE status = 'trial' AND manual_billing = 1 AND demo = 0 AND comped = 0 AND trial_ends_at IS NOT NULL").all()) {
       if (Date.parse(r.trial_ends_at) > now()) continue;
@@ -513,7 +541,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       next_on: `${monthAdd(m, 1)}-01`, next_about: preview ? fmt(preview.total, preview.currency) : null, next_people: preview ? preview.seats : null,
       invoices: store.prepare('SELECT * FROM invoices WHERE slug = ? ORDER BY id DESC LIMIT 24').all(r.slug).map(out),
       paid_total: sums(store.prepare('SELECT i.currency, p.amount AS v FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.slug = ?').all(r.slug)),
-      blockers: blockers(price.currency),
+      blockers: blockers(price.currency), fx: fx(),
     };
   }
   function saveCompany(r, b, who) {
@@ -621,7 +649,26 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     return mailer.send('invoice_sample', [to], { amount: fmt(1760000, 'pkr') }, null, { attachments: [{ filename: `${fake.number}.pdf`, type: 'application/pdf', content: buf }] });
   }
 
+  // this company's invoice as it would be made today (last month's, or this month's so far when last month
+  // isn't billed), emailed with its real PDF to you alone: not saved, not numbered, nobody billed
+  async function testFor(r, to) {
+    need(mailer.configured, 409, 'Sending email isn’t set up on the server yet, so nothing can be sent');
+    const rr = { ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at };
+    const m = localDay(r.slug).slice(0, 7);
+    let month = monthAdd(m, -1), calc = compute(rr, month);
+    if (!calc || calc.total <= 0) { month = m; calc = compute(rr, month); }
+    need(calc && calc.total > 0, 409, 'There’s nothing to bill yet: no paid days or no people');
+    const s = settings();
+    const fake = { id: -1, slug: r.slug, number: `${s.prefix}-TEST`, currency: calc.currency, total: calc.total, paid: 0, subtotal: calc.subtotal, tax: calc.tax, tax_pct: calc.tax_pct, status: 'open', issued_on: localDay(r.slug), due_on: addDays(localDay(r.slug), daysToPay(r)), emails: JSON.stringify(emailsOf(r)), billed_to: r.inv_billed_to || '', company_name: r.name, note: null };
+    const buf = pdf(fake, calc.lines, []);
+    const res = await mailer.send('invoice_test', [to], { company: r.name, month: monthLabel(month), amount: fmt(calc.total, calc.currency), real: r.inv_auto ? dayLong(`${monthAdd(month, 1)}-01`) : null, to: recipients(r).join(', ') }, r.slug, { attachments: [{ filename: `${r.slug}-${month}-test.pdf`, type: 'application/pdf', content: buf }] });
+    need(res && res.ok !== false, 502, `The email didn’t send: ${(res && res.error) || 'unknown error'}`);
+    event(r.slug, 'invoice.test', `Test invoice for ${monthLabel(month)} (${fmt(calc.total, calc.currency)}) emailed to ${to}`);
+    return { ok: true, to, month: monthLabel(month), amount: fmt(calc.total, calc.currency) };
+  }
+
   return {
+    fx, refreshFx, testFor,
     settings, saveSettings, blockers, recordSeats, seatsIn, sweep, transferOn, finalInvoice, invoiceMonth, compute, priceFor,
     list, detail, pay, cancel, manual, companyBilling, saveCompany, addExtra, removeExtra, ownerInfo, ownerPdf, servePublic, sample, sendEmail,
     pdfOf: (id) => { const inv = get(Number(id)); need(inv, 404, 'No such invoice'); return pdf(inv); }, get, localDay, fmt, monthLabel,
