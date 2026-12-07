@@ -199,62 +199,93 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   function pdf(inv, lines = linesOf(inv.id), pays = paymentsOf(inv.id)) {
     const s = settings();
     const doc = new Pdf();
-    const M = 48, R = PAGE_W - M, ink = '#1A1D1B', mute = '#4B524D', rule = '#D6DAD2';
-    if (owl) doc.image(M, 44, 32, 32, owl);
-    doc.text(M + 42, 58, 'Staffwarden', { size: 15, bold: true, color: ink });
-    doc.text(M + 42, 73, `by ${s.business || 'Staffwarden'}`, { size: 9.5, color: mute });
-    doc.text(R, 62, 'Invoice', { size: 24, bold: true, color: ink, align: 'right' });
-    doc.text(R, 80, inv.number, { size: 10.5, color: mute, align: 'right' });
+    const M = 48, R = PAGE_W - M, W = R - M, ink = '#1A1D1B', mute = '#5B625D', soft = '#F4F5F1', rule = '#DCDFD8', acc = '#4A3FC2';
+    const money = (v) => fmt(v, inv.currency);
+    const due = inv.status === 'cancelled' ? 0 : left(inv);
+    // the top: who it's from, and what it is
+    doc.rect(0, 0, PAGE_W, 6, { fill: acc });
+    if (owl) doc.image(M, 40, 36, 36, owl);
+    doc.text(M + 46, 56, 'Staffwarden', { size: 16, bold: true, color: ink });
+    doc.text(M + 46, 71, s.business ? `by ${s.business}` : 'Time tracking, HR and payroll', { size: 9.5, color: mute, maxW: 230 });
+    doc.text(R, 60, 'INVOICE', { size: 22, bold: true, color: ink, align: 'right' });
     if (inv.status !== 'open' || inv.paid > 0) {
       const tag = inv.status === 'cancelled' ? 'CANCELLED' : inv.status === 'paid' ? 'PAID' : 'PART PAID';
       const col = inv.status === 'cancelled' ? '#A3261B' : '#1B6E44';
-      doc.text(R, 98, tag, { size: 12, bold: true, color: col, align: 'right' });
+      doc.text(R, 78, tag, { size: 10.5, bold: true, color: col, align: 'right' });
     }
-    let y = 116; doc.line(M, y, R, y, { color: rule });
-    const colW = (R - M) / 3;
-    const block = (x, title, rows) => { let yy = y + 20; doc.text(x, yy, title, { size: 9, color: mute }); yy += 15; rows.forEach((t, i) => { if (!t) return; yy = i === 0 ? (doc.text(x, yy, t, { size: 10.5, bold: true, color: ink, maxW: colW - 12 }), yy + 14) : doc.para(x, yy, t, { size: 9.5, color: '#333833', maxW: colW - 12, lead: 1.4 }); }); return yy; };
-    const billed = String(inv.billed_to || inv.company_name).split(/\n|,\s(?=[A-Z0-9])/);
-    const y1 = block(M, 'Billed to', [billed[0], billed.slice(1).join(', '), (JSON.parse(inv.emails || '[]')[0] || '')]);
-    const y2 = block(M + colW, 'From', [s.business || 'Staffwarden', s.address, s.tax_no ? `Tax number ${s.tax_no}` : '', 'billing@staffwarden.com']);
-    let y3 = y + 20; doc.text(M + 2 * colW, y3, 'Issued', { size: 9, color: mute }); doc.text(M + 2 * colW, y3 + 15, dayLong(inv.issued_on), { size: 10.5, bold: true, color: ink });
-    y3 += 38; doc.text(M + 2 * colW, y3, 'Due', { size: 9, color: mute }); doc.text(M + 2 * colW, y3 + 15, dayLong(inv.due_on), { size: 10.5, bold: true, color: ink });
-    y = Math.max(y1, y2, y3 + 20) + 12; doc.line(M, y, R, y, { color: rule });
+    // the facts in one strip
+    let y = 100;
+    doc.rect(M, y, W, 52, { fill: soft });
+    const facts = [['Invoice number', inv.number], ['Issued', dayLong(inv.issued_on)], ['Due', dayLong(inv.due_on)], [inv.status === 'paid' ? 'Paid' : 'Amount due', inv.status === 'paid' ? dayLong(inv.paid_on) : money(due)]];
+    const fw = W / 4;
+    facts.forEach(([k, v], i) => {
+      const x = M + 14 + i * fw;
+      doc.text(x, y + 20, k, { size: 8.5, color: mute });
+      doc.text(x, y + 37, v, { size: i === 3 ? 12 : 10.5, bold: true, color: i === 3 ? acc : ink, maxW: fw - 20 });
+    });
+    // billed to | from, each in its own half; long lines wrap inside their half
+    y += 80;
+    const half = (W - 28) / 2;
+    const party = (x, title, name, rest) => {
+      let yy = y;
+      doc.text(x, yy, title, { size: 8.5, bold: true, color: mute }); yy += 17;
+      yy = doc.para(x, yy, name, { size: 11.5, color: ink, maxW: half, lead: 1.3 }) + 1;
+      for (const t of rest.filter(Boolean)) yy = doc.para(x, yy, t, { size: 9.5, color: '#333833', maxW: half, lead: 1.4 });
+      return yy;
+    };
+    const billed = String(inv.billed_to || '').trim();
+    const emails = JSON.parse(inv.emails || '[]');
+    const y1 = party(M, 'BILLED TO', inv.company_name, [billed && billed !== inv.company_name ? billed : '', ...emails.slice(0, 2)]);
+    const y2 = party(M + half + 28, 'FROM', s.business || 'Staffwarden', [s.address, s.tax_no ? `Tax number ${s.tax_no}` : '', 'billing@staffwarden.com']);
+    y = Math.max(y1, y2) + 18;
     // the lines
-    y += 26; const cQ = R - 200, cU = R - 110;
-    doc.text(M, y, 'What for', { size: 9, color: mute }); doc.text(cQ, y, 'People', { size: 9, color: mute, align: 'right' }); doc.text(cU, y, 'Each', { size: 9, color: mute, align: 'right' }); doc.text(R, y, 'Amount', { size: 9, color: mute, align: 'right' });
-    y += 8; doc.line(M, y, R, y, { color: ink, w: 0.9 });
+    const cQ = R - 190, cU = R - 100, dW = cQ - M - 70;
+    doc.rect(M, y, W, 26, { fill: soft });
+    doc.text(M + 12, y + 17, 'Description', { size: 8.5, bold: true, color: mute });
+    doc.text(cQ, y + 17, 'People', { size: 8.5, bold: true, color: mute, align: 'right' });
+    doc.text(cU, y + 17, 'Each', { size: 8.5, bold: true, color: mute, align: 'right' });
+    doc.text(R - 12, y + 17, 'Amount', { size: 8.5, bold: true, color: mute, align: 'right' });
+    y += 26;
     for (const l of lines) {
-      if (y > 700) { doc.page(); y = 60; }
-      y += 18;
-      doc.text(M, y, l.label, { size: 10.5, bold: true, color: ink, maxW: cQ - M - 60 });
-      if (l.qty != null) doc.text(cQ, y, String(l.qty), { size: 10.5, color: ink, align: 'right' });
-      if (l.unit != null) doc.text(cU, y, fmt(l.unit, inv.currency), { size: 10.5, color: ink, align: 'right' });
-      doc.text(R, y, fmt(l.amount, inv.currency), { size: 10.5, color: ink, align: 'right' });
-      if (l.detail) { y = doc.para(M, y + 14, l.detail, { size: 9, color: mute, maxW: cQ - M - 60, lead: 1.35 }) - 6; }
-      y += 12; doc.line(M, y, R, y, { color: '#E6E8E3' });
+      if (y > 690) { doc.page(); y = 60; }
+      y += 20;
+      const top = y;
+      y = doc.para(M + 12, y, l.label, { size: 10.5, color: ink, maxW: dW, lead: 1.3 }) - 2;
+      if (l.detail) y = doc.para(M + 12, y + 2, l.detail, { size: 8.8, color: mute, maxW: dW, lead: 1.35 });
+      if (l.qty != null) doc.text(cQ, top, String(l.qty), { size: 10.5, color: ink, align: 'right' });
+      if (l.unit != null) doc.text(cU, top, money(l.unit), { size: 10.5, color: ink, align: 'right' });
+      doc.text(R - 12, top, money(l.amount), { size: 10.5, bold: true, color: l.amount < 0 ? '#1B6E44' : ink, align: 'right' });
+      y += 6; doc.line(M, y, R, y, { color: rule });
     }
-    // totals
-    const tx = R - 220; y += 22;
-    if (inv.tax_pct) { doc.text(tx, y, 'Subtotal', { size: 10, color: '#333833' }); doc.text(R, y, fmt(inv.subtotal, inv.currency), { size: 10, color: '#333833', align: 'right' }); y += 17; doc.text(tx, y, `Tax ${inv.tax_pct}%`, { size: 10, color: '#333833' }); doc.text(R, y, fmt(inv.tax, inv.currency), { size: 10, color: '#333833', align: 'right' }); y += 17; }
-    else { doc.text(tx, y, 'Tax', { size: 10, color: '#333833' }); doc.text(R, y, 'None', { size: 10, color: '#333833', align: 'right' }); y += 17; }
-    for (const p of pays) { doc.text(tx, y, `Paid ${dayShort(p.paid_on)}${p.reference ? `, ref ${p.reference}` : ''}`, { size: 10, color: '#1B6E44', maxW: 150 }); doc.text(R, y, `−${fmt(p.amount, inv.currency)}`, { size: 10, color: '#1B6E44', align: 'right' }); y += 17; }
-    doc.line(tx, y - 6, R, y - 6, { color: ink, w: 0.9 }); y += 14;
-    doc.text(tx, y, inv.status === 'cancelled' ? 'Cancelled' : pays.length ? 'Left to pay' : 'To pay', { size: 12, bold: true, color: ink });
-    doc.text(R, y + 2, fmt(inv.status === 'cancelled' ? 0 : left(inv), inv.currency), { size: 20, bold: true, color: ink, align: 'right' });
+    // the totals, on the right
+    const tx = R - 240; y += 22;
+    const row = (k, v, color = '#333833') => { doc.text(tx, y, k, { size: 10, color, maxW: 150 }); doc.text(R - 12, y, v, { size: 10, color, align: 'right' }); y += 18; };
+    row('Subtotal', money(inv.subtotal));
+    row(inv.tax_pct ? `Tax ${inv.tax_pct}%` : 'Tax', inv.tax_pct ? money(inv.tax) : 'None');
+    for (const p of pays) row(`Paid ${dayShort(p.paid_on)}${p.reference ? `, ref ${p.reference}` : ''}`, `−${money(p.amount)}`, '#1B6E44');
+    y += 4;
+    doc.rect(tx - 12, y - 4, R - tx + 12, 40, { fill: inv.status === 'cancelled' ? '#F8DEDA' : '#E9E7FB' });
+    doc.text(tx, y + 20, inv.status === 'cancelled' ? 'Cancelled' : inv.status === 'paid' ? 'Paid in full' : pays.length ? 'Left to pay' : 'Amount due', { size: 11, bold: true, color: ink });
+    doc.text(R - 12, y + 22, money(due), { size: 17, bold: true, color: inv.status === 'cancelled' ? '#A3261B' : acc, align: 'right' });
+    y += 52;
+    if (inv.note) { y = doc.para(M, y + 4, inv.note, { size: 9.5, color: '#333833', maxW: W }) + 4; }
     // how to pay
     if (inv.status === 'open') {
-      y += 34; const b = s.banks[inv.currency] || {};
-      const rows = [['Bank', b.bank], ['Account title', b.title], ['Account number', b.number], [inv.currency === 'usd' ? 'IBAN' : 'IBAN', b.iban], ['SWIFT code', b.swift], ['Reference', inv.number]].filter((x) => x[1]);
-      const h = 44 + rows.length * 16 + 34;
-      if (y + h > 800) { doc.page(); y = 60; }
-      doc.rect(M, y, R - M, h, { fill: '#F6F7F3' });
-      doc.text(M + 16, y + 24, 'How to pay', { size: 11.5, bold: true, color: ink });
+      const b = s.banks[inv.currency] || {};
+      const rows = [['Bank', b.bank], ['Account title', b.title], ['Account number', b.number], ['IBAN', b.iban], ['SWIFT code', b.swift], ['Reference', inv.number]].filter((x) => x[1]);
+      const h = 40 + rows.length * 17 + 30;
+      if (y + h > 790) { doc.page(); y = 60; }
+      y += 8;
+      doc.rect(M, y, 3, h, { fill: acc });
+      doc.rect(M + 3, y, W - 3, h, { fill: soft });
+      doc.text(M + 20, y + 24, 'How to pay', { size: 11.5, bold: true, color: ink });
       let yy = y + 44;
-      for (const [k, v] of rows) { doc.text(M + 16, yy, k, { size: 10, color: mute }); doc.text(M + 140, yy, v, { size: 10, bold: k === 'Reference', color: ink, maxW: R - M - 160 }); yy += 16; }
-      doc.para(M + 16, yy + 6, 'Please put the invoice number in the transfer’s reference, so we can match your payment. You’ll get a receipt by email once it’s in.', { size: 9, color: '#333833', maxW: R - M - 32 });
+      for (const [k, v] of rows) { doc.text(M + 20, yy, k, { size: 9.5, color: mute }); doc.text(M + 140, yy, v, { size: 10, bold: true, color: ink, maxW: W - 160 }); yy += 17; }
+      doc.para(M + 20, yy + 4, 'Please use the invoice number as the transfer’s reference, so we can match your payment. A receipt is emailed once it’s in.', { size: 8.8, color: '#333833', maxW: W - 40 });
     }
     doc.line(M, 806, R, 806, { color: rule });
-    doc.text(M, 820, 'Questions about this invoice: billing@staffwarden.com', { size: 8.5, color: mute });
+    doc.text(M, 821, `${s.business || 'Staffwarden'} · billing@staffwarden.com`, { size: 8.5, color: mute });
+    doc.text(R, 821, inv.number, { size: 8.5, color: mute, align: 'right' });
     return doc.toBuffer({ title: `Invoice ${inv.number}`, author: s.business || 'Staffwarden' });
   }
   const attachment = (inv) => ({ filename: `${inv.number}.pdf`, type: 'application/pdf', content: pdf(inv) });

@@ -348,18 +348,18 @@ async function company(slug, again = false) {
       <div class="rise" style="--i:5"><div class="kp-h"><span class="cn-ic a">${ic('clock')}</span>Last used</div><b class="w">${esc(ago(c.last_used_at).replace(/^./, (x) => x.toUpperCase()))}</b><span class="kp-s">${c.tracked_today ? `${c.tracked_today} tracked time in the last day` : 'Nobody tracked time in the last day'}</span></div>
     </div>
     ${lifecycle(c)}
+    <section class="panel rise cap-wide" style="--i:6" id="cap-panel" hidden></section>
     <div class="cn-cols">
       <div class="cn-col">
-        <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
-        <section class="panel rise" style="--i:6" id="blk-panel" hidden></section>
+        <section class="panel rise" style="--i:6" id="blk-panel" data-flow hidden></section>
         ${limitBox(c)}
-        ${c.comped && c.manual_billing ? `<section class="panel rise" style="--i:6" data-flow><h2>Billing by invoice</h2><p class="cn-note">${esc(c.name)} is free, so it’s never invoiced, even with bank transfer on. To invoice it, press “Stop it being free” first.</p></section>` : ''}${c.demo || c.comped ? '' : c.manual_billing ? '<section class="panel rise iv-co" style="--i:6" id="inv-panel"><h2>Billing by invoice</h2><p class="cn-note">Loading…</p></section>' : priceBox(c)}
+        ${c.comped && c.manual_billing ? `<section class="panel rise" style="--i:6" data-flow><h2>Billing by invoice</h2><p class="cn-note">${esc(c.name)} is free, so it’s never invoiced, even with bank transfer on. To invoice it, press “Stop it being free” first.</p></section>` : ''}${c.demo || c.comped ? '' : c.manual_billing ? '<section class="panel rise iv-co" style="--i:6" id="inv-panel" data-flow><h2>Billing by invoice</h2><p class="cn-note">Loading…</p></section>' : priceBox(c)}
         <section class="panel rise" style="--i:6" data-flow><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7" data-flow><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
       <div class="cn-col">
-        <section class="panel rise" style="--i:6"><h2>What happened</h2><ol class="tl">${c.events.map((e, i) => { const [label, icon, tone] = EVENT[e.kind] || [e.kind, 'star', '']; return `<li style="--i:${Math.min(i, 12)}"><span class="cn-ev ${tone}">${ic(icon)}</span><div><b>${esc(label)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div><time>${day(e.at)}</time></li>`; }).join('')}</ol></section>
-        <section class="panel rise" style="--i:7"><h2>Their data</h2><p class="cn-note" style="font-size:14px;color:var(--ink2)">You see usage and billing only. ${esc(c.name)}’s hours, screenshots, pay and messages stay in their own database and can’t be opened from this console.</p>
+        <section class="panel rise" style="--i:6" data-pin="b"><h2>What happened</h2><ol class="tl">${c.events.map((e, i) => { const [label, icon, tone] = EVENT[e.kind] || [e.kind, 'star', '']; return `<li style="--i:${Math.min(i, 12)}"><span class="cn-ev ${tone}">${ic(icon)}</span><div><b>${esc(label)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div><time>${day(e.at)}</time></li>`; }).join('')}</ol></section>
+        <section class="panel rise" style="--i:7" data-flow><h2>Their data</h2><p class="cn-note" style="font-size:14px;color:var(--ink2)">You see usage and billing only. ${esc(c.name)}’s hours, screenshots, pay and messages stay in their own database and can’t be opened from this console.</p>
           ${c.delete_after ? `<p class="cn-note">Kept until ${day(c.delete_after)}.${c.due_for_deletion ? ' Past that date: Remove moves its folder out of the service; nothing is erased here.' : ''}</p>` : ''}</section>
       </div>
     </div></main>`;
@@ -430,32 +430,49 @@ async function company(slug, again = false) {
   balanceCols(root);
 }
 
-// The company page has two columns of boxes of very different heights. Boxes marked data-flow (people
-// limit, price, payments, emails) go to whichever column leaves the least empty space, and move again when the window or a box
-// changes size. One column on a narrow screen: they stay in their reading order.
+// The company page has two columns. Every box (what happened, blacked-out apps, billing, people limit,
+// payments, emails, their data) goes into whichever column gives the closest heights: all ways of splitting
+// them are tried (there are only a few boxes) and the most even one wins, so neither column is left with a
+// gap. Within a column the boxes keep their reading order, with what happened at the top of its column. It
+// runs again when a box changes size (the rules and billing load after the page) or the window does. Moving
+// a box never changes its height (both columns are the same width; the last box of each column is stretched to the bottom, and measured unstretched), so it settles at once. One column on a
+// narrow screen: everything stays in reading order.
 let colsObs = null, colsTimer = 0;
 function balanceCols(root) {
   const cols = root.querySelectorAll('.cn-cols > .cn-col');
   if (cols.length !== 2) return;
   const [a, b] = cols;
+  const pinA = [...a.querySelectorAll(':scope > .panel:not([data-flow]):not([data-pin])')];
+  const boxes = [...root.querySelectorAll('.cn-cols [data-pin="b"]'), ...root.querySelectorAll('.cn-cols [data-flow]')];
+  let last = '';
   const run = () => {
     if (!a.isConnected) { if (colsObs) colsObs.disconnect(); colsObs = null; return; }
-    const flow = [...root.querySelectorAll('[data-flow]')];
-    flow.forEach((p) => a.append(p));                       // home first, in order
-    if (Math.abs(a.offsetTop - b.offsetTop) > 4) return;     // stacked: nothing to balance
+    pinA.forEach((p) => a.append(p));
+    const stacked = Math.abs(a.offsetTop - b.offsetTop) > 4;
+    if (stacked) { boxes.filter((p) => p.dataset.pin).forEach((p) => a.prepend(p)); boxes.filter((p) => !p.dataset.pin).forEach((p) => a.append(p)); return; }
     const gap = parseFloat(getComputedStyle(a).rowGap) || 20;
-    let first = null;
-    for (const p of flow.reverse()) {                        // the last box first, so the order is kept
-      const ha = a.offsetHeight, hb = b.offsetHeight, hp = p.offsetHeight + gap;
-      if (Math.abs((ha - hp) - (hb + hp)) >= Math.abs(ha - hb)) break;
-      b.insertBefore(p, first); first = p;
+    const wrap = a.parentElement; wrap.classList.add('measuring');
+    const base = pinA.reduce((h, p) => h + (p.hidden ? 0 : p.offsetHeight + gap), 0);
+    const hs = boxes.map((p) => (p.hidden ? 0 : p.offsetHeight + gap));
+    wrap.classList.remove('measuring');
+    const n = Math.min(boxes.length, 12);
+    let best = 0, bestD = Infinity;
+    for (let m = 0; m < (1 << n); m++) {
+      let ha = base, hb = 0;
+      for (let i = 0; i < n; i++) if (m & (1 << i)) hb += hs[i]; else ha += hs[i];
+      // a tie goes to the split that keeps the first box (what happened) on the right, as before
+      const d = Math.abs(ha - hb) + (m & 1 ? 0 : 0.5);
+      if (d < bestD) { bestD = d; best = m; }
     }
+    const key = `${best}`;
+    if (key === last && boxes.every((p, i) => p.parentElement === ((best & (1 << i)) ? b : a))) return;
+    last = key;
+    boxes.forEach((p, i) => ((best & (1 << i)) ? b : a).append(p));
   };
   run();
   if (colsObs) colsObs.disconnect();
-  colsObs = new ResizeObserver(() => { clearTimeout(colsTimer); colsTimer = setTimeout(run, 120); });
-  // the boxes that change size by themselves (company rules load after the page), and the page width
-  root.querySelectorAll('.cn-col > .panel:not([data-flow])').forEach((p) => colsObs.observe(p));
+  colsObs = new ResizeObserver(() => { clearTimeout(colsTimer); colsTimer = setTimeout(run, 80); });
+  [...pinA, ...boxes].forEach((p) => colsObs.observe(p));
   colsObs.observe(root.querySelector('.cn-cols'));
 }
 

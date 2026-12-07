@@ -61,7 +61,22 @@ class Pdf {
   rect(x, y, w, h, { fill = '#F2F4F6' } = {}) { this.ops.push(`${rgb(fill)} rg ${x.toFixed(2)} ${(H - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`); return this; }
   // wraps text to a width; returns the y below the last line
   para(x, y, s, { size = 10, color = '#4B5B68', maxW = 480, lead = 1.45 } = {}) {
-    const words = clean(s).split(/\s+/);
+    // a word longer than the line (an email address, an IBAN) is broken across lines rather than spilling out
+    const words = [];
+    for (const w of clean(s).split(/\s+/)) {
+      if (width(w, size) <= maxW) { words.push(w); continue; }
+      // break at a natural point first (before the @ of an email, after a dot or dash), else at the last letter that fits
+      let rest = w;
+      while (width(rest, size) > maxW) {
+        let cut = 0;
+        for (let i = 1; i < rest.length; i++) if (width(rest.slice(0, i), size) <= maxW) cut = i; else break;
+        const atSign = rest.lastIndexOf('@', cut);
+        const nice = atSign > 0 ? atSign : Math.max(rest.lastIndexOf('.', cut - 1) + 1, rest.lastIndexOf('-', cut - 1) + 1);
+        const at = nice > cut / 3 ? nice : Math.max(1, cut);
+        words.push(rest.slice(0, at)); rest = rest.slice(at);
+      }
+      if (rest) words.push(rest);
+    }
     let line = '';
     for (const w of words) {
       const next = line ? `${line} ${w}` : w;

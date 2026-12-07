@@ -64,9 +64,11 @@
 .rl-empty { display: flex; flex-direction: column; gap: 4px; padding: 22px 18px; border-radius: 16px; border: 1px dashed var(--edge); color: var(--muted); font-size: 14px; }
 .rl-empty b { color: var(--ink); font-weight: 600; }
 .rl-none p { margin: 0; color: var(--muted); }
-.rl-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.rl-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
 .rl-row > .panel { flex: 999 1 520px; }
 .rl-side { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+/* both sides end on one line: the last box on the right reaches the bottom of the release list, and the other way round */
+.rl-side > .panel:last-child { flex-grow: 1; }
 .rl-cli { background: var(--lead); border-color: transparent; color: var(--lead-ink); }
 .rl-cli h2 { color: var(--lead-ink); }
 .rl-cli .cn-note { color: var(--lead-sub) !important; }

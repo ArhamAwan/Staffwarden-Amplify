@@ -103,9 +103,14 @@
 .iv-unit { display: grid; place-items: center; padding: 0 14px; color: var(--muted); background: var(--pane2); border-left: 1px solid var(--edge); }
 
 /* Invoice details */
-.iv-cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.iv-cols > .panel { flex: 1 1 420px; min-width: 0; }
-.iv-stack { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+/* what's on the invoice runs the full width with its fields side by side; the two bank accounts sit under it
+   as a pair of equal height, so no column is left shorter than the other */
+.iv-cols { display: flex; flex-direction: column; gap: 20px; }
+.iv-cols > .panel.iv-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); column-gap: 14px; align-items: start; }
+.iv-cols > .panel.iv-f > h2, .iv-cols > .panel.iv-f > .cn-note { grid-column: 1 / -1; }
+.iv-cols > .panel.iv-f > .rq-2 { display: contents; }
+.iv-stack { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: stretch; }
+.iv-stack > .cn-note { grid-column: 1 / -1; margin: 0; }
 .iv-ph { display: flex; justify-content: space-between; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
 .iv-ph h2, .iv-ph h3 { margin: 0; }
 .iv-ph h3 { font-size: 15.5px; }
@@ -146,3 +151,8 @@
 }
 .iv-mini small { white-space: normal; }
 .nw { white-space: nowrap; }
+/* Company rules across the whole page, its switches in as many columns as fit (no empty half-page beside it) */
+#cap-panel.cap-wide:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); column-gap: 36px; row-gap: 0; }
+#cap-panel.cap-wide > :not(.cx-cap) { grid-column: 1 / -1; }
+#cap-panel.cap-wide > .pn-h { margin-bottom: 8px; }
+#cap-panel.cap-wide > .cx-upd, #cap-panel.cap-wide > .cx-cap-bar { margin-top: 12px; }

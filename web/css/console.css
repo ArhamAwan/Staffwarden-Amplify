@@ -222,9 +222,12 @@ tr.go:hover .lg { transform: scale(1.08) rotate(-4deg); }
 .life-pt.last span { right: -6px; text-align: right; align-items: flex-end; }
 .life-now { position: absolute; top: -8px; bottom: -8px; width: 2px; background: var(--ink); border-radius: 2px; }
 .life-now::after { content: "Today"; position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 11.5px; font-weight: 600; color: var(--ink); }
-.cn-cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.cn-cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
 .cn-col { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.cn-col:first-child { flex-grow: 1.4; }
+/* the last box in each column reaches the bottom, so the two columns end on the same line */
+.cn-col > .panel:not([hidden]):last-of-type { flex-grow: 1; }
+.cn-cols.measuring { align-items: flex-start; }
+.cn-cols.measuring .cn-col > .panel { flex-grow: 0; }
 .tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .tl li { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line2); transition: transform .25s var(--ease); }
 .tl li:first-child { border-top: 0; }
