@@ -344,3 +344,13 @@ html.solid .pn { border-radius: 0; border: 0; }
 .wk .wd.today .dn { color: var(--ink); font-weight: 600; }
 .wk .wd.today i { outline: 2px solid var(--acc, #9C88FF); outline-offset: 2px; }
 .hint { text-align: center; font-size: 12.5px; color: var(--ink2); margin-top: 6px; }
+
+/* check in and check out (a company rule): a card above the timer until the person checks in, then one row */
+.ckcard { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.cktext { margin: 0; color: var(--ink2); font-size: 13px; line-height: 1.45; }
+.ckwhere { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink2); white-space: nowrap; }
+.ckwhere.ok svg { color: var(--okdot); }
+.ckcard .note.warn > svg { flex: none; align-self: flex-start; margin-top: 2px; }
+.ckcard .ctl .btn { width: 100%; }
+.tsq.ok { background: var(--oks); color: var(--okdot); }
+.ckrow .tt small { white-space: normal; }

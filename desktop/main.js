@@ -975,6 +975,8 @@ handle('panel-size', (h) => {
 });
 handle('open-main', () => { if (panel && !panel.isDestroyed()) panel.hide(); showWin(); return { ok: true }; });
 handle('open-dashboard', () => { if (panel && !panel.isDestroyed()) panel.hide(); shell.openExternal(config.serverUrl); return { ok: true }; });
+// the website's Remote work page, to ask for a remote day when a check-in needs the office
+handle('open-remote', () => { shell.openExternal(`${String(config.serverUrl).replace(/\/+$/, '')}/#/remote`); return { ok: true }; });
 handle('quit-app', () => { if (panel && !panel.isDestroyed()) panel.hide(); app.quit(); return { ok: true }; });
 
 async function loadSettings() {
@@ -1097,6 +1099,9 @@ handle('my-tasks', async () => { const t = await client.myTasks(); if (Array.isA
 // paid by the hour: this week's paid hours, day by day, and how last week stands
 handle('hours-me', async () => { try { return await client.req('GET', '/api/hours/me'); } catch (e) { return { error: e.message }; } });
 handle('task-status', async (id, status) => { const r = await client.setTaskStatus(id, status); taskNudge().catch(() => {}); return r; });
+handle('checkin', () => client.checkinState());
+handle('check-in', () => client.checkIn());
+handle('check-out', () => client.checkOut());
 handle('request-permission', async () => { const p = await requestScreenAccess(); maybeAutoStart(); push(); return { permission: p }; });
 
 // Takes one capture and returns a small preview so the person can see exactly what gets recorded.

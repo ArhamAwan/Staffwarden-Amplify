@@ -73,6 +73,9 @@ const ICON = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   tablet: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
+  pin: '<path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  login: '<path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/>',
+  home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
 };
 const ico = (name, size = 16) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -484,6 +487,7 @@ function mainView(st) {
     el('div', { id: 'perm' }),
     el('div', { id: 'idlebox' }),
     el('div', { id: 'donebox' }),
+    el('div', { id: 'ckbox' }),
     hero,
     el('div', { id: 'taskbox' }),
     el('div', { id: 'acts' }),
@@ -504,7 +508,71 @@ function mainView(st) {
   bar = window.WhBar.create($('barhost'));
   update(st);
   renderUpdate();
+  renderCheckin();
+  loadCheckin();
   enter(body);
+}
+
+// ---------- check in and check out (a company rule) ----------
+// Attendance only: pressing Check in marks the person present (or late); the timer, screenshots and hours are
+// not touched by it. A check-out not pressed is made at the end of the shift by itself. Shown only when the
+// company has the rule on for this person (me.capabilities.check_in).
+let ck = null, ckBusy = false, ckTimer = null;
+const ckOn = () => !!(me && me.capabilities && me.capabilities.check_in);
+const clockText = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const agoText = (iso) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)}h ${pad(m % 60)}m ago`; };
+async function loadCheckin() {
+  if (!ckOn()) { ck = null; renderCheckin(); return; }
+  const r = await API.checkinState().catch(() => null);
+  if (r && !r.error) ck = r;
+  renderCheckin();
+  if (!ckTimer) ckTimer = setInterval(() => { if ($('ckbox')) loadCheckin(); }, 60000);
+}
+function renderCheckin() {
+  const box = $('ckbox'); if (!box) return;
+  clear(box);
+  if (!ckOn() || !ck || !ck.on) return;
+  const k = ck.check_in;
+  if (k) {
+    // checked in: one line, with Check out (or when it was made)
+    const lateMin = Math.max(0, Math.round((Date.parse(k.in_at) - Date.parse(ck.shift.start)) / 60000));
+    const onTime = Date.parse(k.in_at) <= Date.parse(ck.on_time_until);
+    const where = k.via === 'remote' ? 'remote' : k.place ? `at ${k.place}` : '';
+    const lbl = `Checked in · ${onTime ? 'on time' : `late by ${lateMin >= 60 ? `${Math.floor(lateMin / 60)}h ${pad(lateMin % 60)}m` : `${lateMin} min`}`}`;
+    const out = k.out_at ? (k.out_auto ? `Checked out by itself at ${clockText(k.out_at)}, the end of your shift` : `Checked out at ${clockText(k.out_at)}`) : agoText(k.in_at);
+    box.append(el('div', { class: 'card task ckrow', id: 'ckrow' },
+      el('span', { class: 'tsq ok' }, ico('check')),
+      el('span', { class: 'tt' }, el('span', { class: 'lbl' }, lbl), el('b', {}, `${clockText(k.in_at)}${where ? ` ${where}` : ''}`), el('small', {}, out)),
+      k.out_at ? null : el('button', { class: 'btn sm sec', id: 'ckout', 'aria-haspopup': 'dialog', onclick: (e) => openOverlay('checkout', e.currentTarget) }, 'Check out')));
+    return;
+  }
+  // not checked in yet
+  const w = ck.where || {};
+  const place = w.state === 'inside' ? el('span', { class: 'ckwhere ok' }, ico('pin', 14), `At ${w.place}`)
+    : w.state === 'remote_day' || w.state === 'remote_worker' ? el('span', { class: 'ckwhere' }, ico('home', 14), 'Remote today')
+      : null;
+  const now = Date.now(), until = Date.parse(ck.on_time_until), start = Date.parse(ck.shift.start);
+  const line = !ck.workday ? 'Today isn’t one of your work days. Check in if you’re working.'
+    : now <= until ? `Check in when you start your day. That’s what marks you present. You’re on time until ${clockText(ck.on_time_until)}.`
+      : `Your shift started at ${clockText(ck.shift.start)}. Check in now; it counts as late.`;
+  const btn = el('button', { class: 'btn go wide big', id: 'checkin', disabled: !ck.can_check_in || ckBusy, onclick: async (e) => {
+    e.currentTarget.disabled = true; ckBusy = true;
+    const r = await API.checkIn();
+    ckBusy = false;
+    if (r && r.error) { toast(r.error); await loadCheckin(); return; }
+    ck = r; renderCheckin();
+    toast(`Checked in at ${clockText(r.check_in.in_at)}.`);
+  } }, ico('login'), 'Check in');
+  const parts = [el('div', { class: 'hrow' }, el('span', { class: 'pill' }, el('i'), el('span', {}, 'Not checked in')), el('span', { class: 'sp' }), place || el('span', { class: 'shift' }, `Shift ${clockText(ck.shift.start)} – ${clockText(ck.shift.end)}`)),
+    ck.can_check_in ? el('p', { class: 'cktext' }, line) : null];
+  if (ck.can_check_in) parts.push(btn);
+  else {
+    parts.push(el('div', { class: 'note warn', role: 'status' }, ico('pin'), el('div', {}, el('b', {}, `You’re not at ${w.place || 'the office'}`), el('div', {}, ck.outside_text))));
+    parts.push(el('div', { class: 'ctl' },
+      el('button', { class: 'btn sec', id: 'ckagain', onclick: async (e) => { e.currentTarget.disabled = true; await loadCheckin(); } }, 'Check again'),
+      el('button', { class: 'btn sec', id: 'ckremote', onclick: () => API.openRemote() }, 'Ask for a remote day')));
+  }
+  box.append(el('section', { class: 'card ckcard', id: 'ckcard', 'aria-label': 'Attendance' }, ...parts));
 }
 
 // the task picked now, or before Start
@@ -667,6 +735,22 @@ function renderOverlay() {
       el('h2', { id: 'st-h' }, 'Stop for today?'),
       el('p', { id: 'st-p' }, s.paused ? 'You are on a break. Stopping ends your session; you can start again any time.' : 'Your time is saved and screenshots stop. You can start again any time.'),
       el('div', { class: 'dsum' }, el('div', {}, el('b', { class: 'num' }, dur(s.todayWorkedSecs)), el('span', {}, 'Worked')), el('div', {}, el('b', { class: 'num' }, dur(s.todayBreakSecs)), el('span', {}, 'Breaks')), el('div', {}, el('b', { class: 'num' }, s.activityPct != null ? s.activityPct + '%' : '–'), el('span', {}, 'Activity'))),
+      el('div', { class: 'ctl' }, keep, go)));
+    keep.focus();
+  } else if (overlay === 'checkout') {
+    const k = ck && ck.check_in;
+    const keep = el('button', { class: 'btn sec', id: 'ck-keep', onclick: () => closeOverlay() }, 'Not yet');
+    const go = el('button', { class: 'btn pri', id: 'ck-confirm', onclick: async () => {
+      go.disabled = true; go.textContent = 'Checking out…';
+      const r = await API.checkOut();
+      closeOverlay(false);
+      if (r && r.error) { toast(r.error); await loadCheckin(); return; }
+      ck = r; renderCheckin(); toast(`Checked out at ${clockText(r.check_in.out_at)}.`);
+    } }, 'Check out');
+    const early = ck && Date.now() < Date.parse(ck.shift.end);
+    ov.append(el('div', { class: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'ck-h', 'aria-describedby': 'ck-p' },
+      el('h2', { id: 'ck-h' }, 'Check out for today?'),
+      el('p', { id: 'ck-p' }, `${k ? `You checked in at ${clockText(k.in_at)}. ` : ''}Checking out now ends your attendance day${early ? `, before your shift ends at ${clockText(ck.shift.end)}. The timer keeps running until then` : ''}.`),
       el('div', { class: 'ctl' }, keep, go)));
     keep.focus();
   } else if (overlay === 'settings') {
@@ -933,7 +1017,7 @@ function update(st) {
   if (!st.running && overlay === 'reasons') closeOverlay(false);
   if (st.active) { selectedTask = st.taskId ? String(st.taskId) : ''; selectedProject = st.projectId ? String(st.projectId) : ''; }
   // the company's switches (no stop, no breaks, hidden screenshots) arrive with every status, so a change in the console shows up here without a restart
-  if (st.caps && me) me.capabilities = st.caps;
+  if (st.caps && me) { const was = ckOn(); me.capabilities = st.caps; if (ckOn() !== was) loadCheckin(); }
   const cp = (me && me.capabilities) || {};
   const key = `${st.mode}|${st.screenPermission}|${st.taskId || ''}|${selectedTask}|${st.pause ? st.pause.reason : ''}|${myTasks.map((t) => t.id + t.status).join(',')}|${me && me.account && me.account.paused ? 1 : 0}|${st.shiftOver ? 1 : 0}|${cp.no_stop ? 1 : 0}${cp.no_breaks ? 1 : 0}${cp.hide_shots ? 1 : 0}|${st.breakGrace ? 1 : 0}|${cp.hourly ? 1 : 0}${tasksLoaded ? 1 : 0}`;
   { // screenshot tile and card: shown unless the company keeps screenshots from its staff

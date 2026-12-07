@@ -268,8 +268,33 @@ function createCalc(ctx) {
   const joinStmt = () => db.prepare('SELECT joined_on FROM hr_records WHERE user_id = ?');
   let joinQ = null;
   const joinedOn = (id) => { try { joinQ = joinQ || joinStmt(); const r = joinQ.get(id); return (r && r.joined_on) || null; } catch { return null; } };
+  // ---------- check in and check out (a company rule) ----------
+  // The shift's start and end on a work day, as moments.
+  function shiftSpan(u, day) {
+    const [ws] = T.dayWindow(day, dayTz(u, day));
+    const st = shiftStartMin(u, day), len = ((shiftEndMin(u, day) - st + 1440) % 1440) || 1440;
+    const s = ws + relMin(u, st) * 60000;
+    return { start: s, end: s + len * 60000 };
+  }
+  // someone's check-in for a work day, with the check-out made by itself at the end of the shift when they
+  // didn't press it (only once the shift is over, and only for a check-in made before it ended)
+  function checkinFor(u, day) {
+    let r;
+    try { r = db.prepare('SELECT * FROM attendance_marks WHERE user_id = ? AND day = ?').get(u.id, day); } catch { r = null; }
+    if (!r) return null;
+    const sp = shiftSpan(u, day);
+    let out = r.out_at, auto = !!r.out_auto;
+    if (!out && nowMs() >= sp.end && Date.parse(r.in_at) < sp.end) { out = T.iso(sp.end); auto = true; }
+    const by = r.added_by ? (db.prepare('SELECT name FROM users WHERE id = ?').get(r.added_by) || {}).name || null : null;
+    return { in_at: r.in_at, out_at: out || null, out_auto: auto, via: r.in_via, place: r.place || null, added_by: by, shift_start: T.iso(sp.start), shift_end: T.iso(sp.end) };
+  }
+
   function attendanceFor(u, day, m, cal) {
     const tz = dayTz(u, day);
+    // with check-ins on, being there is pressing Check in: the timer still counts the hours, not the attendance
+    const ckOn = !!(ctx.checkInFor && ctx.checkInFor(u));
+    const ck = ckOn ? checkinFor(u, day) : null;
+    if (ckOn) m = { ...m, first_start: ck ? ck.in_at : null, _worked: m.worked_secs > 0 || m.running, worked_secs: ck ? Math.max(1, m.worked_secs) : 0, running: false, last_end: ck ? ck.out_at : null, _ck: ck };
     const now = nowMs();
     const today = todayOf(u);
     const workday = workDaySet(u).has(T.dow(day));
@@ -321,6 +346,7 @@ function createCalc(ctx) {
     return {
       status, expected_secs: expected, expected_done_secs: expectedDone, late_by_min: lateBy, extra: hasWork && !planned,
       holiday: hol, leave_kind: lv ? lv.kind : null, first_in: m.first_start, last_out: m.running ? null : m.last_end,
+      ...(ckOn ? { check_in: m._ck, by_check_in: true, worked_no_check_in: !m._ck && !!m._worked } : {}),
     };
   }
 
@@ -584,7 +610,7 @@ function createCalc(ctx) {
       const t = { worked_secs: 0, break_secs: 0, idle_secs: 0, tracked: 0, activeSum: 0, expected_secs: 0, expected_done_secs: 0, present: 0, late: 0, absent: 0, leave: 0, shots: 0 };
       for (const d of days) {
         const m = range.get(u, d);
-        cells[d] = { worked_secs: m.worked_secs, break_secs: m.break_secs, idle_secs: m.idle_secs, activity_pct: m.activity_pct, status: m.att.status, late_by_min: m.att.late_by_min, first_in: m.first_start, last_out: m.running ? null : m.last_end, expected_secs: m.att.expected_secs, expected_done_secs: m.att.expected_done_secs, running: m.running, extra: m.att.extra, holiday: m.att.holiday, leave_kind: m.att.leave_kind, shots: m.shots };
+        cells[d] = { worked_secs: m.worked_secs, break_secs: m.break_secs, idle_secs: m.idle_secs, activity_pct: m.activity_pct, status: m.att.status, late_by_min: m.att.late_by_min, first_in: m.att.by_check_in ? m.att.first_in : m.first_start, last_out: m.att.by_check_in ? m.att.last_out : (m.running ? null : m.last_end), ...(m.att.by_check_in ? { check_in: m.att.check_in, by_check_in: true, worked_no_check_in: m.att.worked_no_check_in } : {}), expected_secs: m.att.expected_secs, expected_done_secs: m.att.expected_done_secs, running: m.running, extra: m.att.extra, holiday: m.att.holiday, leave_kind: m.att.leave_kind, shots: m.shots };
         t.worked_secs += m.worked_secs; t.break_secs += m.break_secs; t.idle_secs += m.idle_secs; t.shots += m.shots;
         t.tracked += m.tracked_secs; t.activeSum += m.tracked_secs ? (m.activity_pct / 100) * m.tracked_secs : 0;
         if (d <= todayOf(u)) t.expected_secs += m.att.expected_secs;
@@ -646,7 +672,7 @@ function createCalc(ctx) {
     };
   }
 
-  return { hourlyOf, forgetHourly, paidDay, bump, touchedAt, userTz, zoneOf, tzOn, companyTz, companyDayTz, companyToday, dayTz, dayStart, relMin, breakOf, dayHours, hoursOn, shiftLenMin, shiftStartMin, shiftEndMin, workDaySet, weeklyTargetMin, dailyTargetMin, todayOf, computeDay, attendanceFor, loadCalendar, liveStates, makeRange, teamDashboard, myDashboard, grid, report, approvedLeaveDays, leaveWorkDays, sandwichDays, paidLeaveUsed, taskMetrics };
+  return { shiftSpan, checkinFor, hourlyOf, forgetHourly, paidDay, bump, touchedAt, userTz, zoneOf, tzOn, companyTz, companyDayTz, companyToday, dayTz, dayStart, relMin, breakOf, dayHours, hoursOn, shiftLenMin, shiftStartMin, shiftEndMin, workDaySet, weeklyTargetMin, dailyTargetMin, todayOf, computeDay, attendanceFor, loadCalendar, liveStates, makeRange, teamDashboard, myDashboard, grid, report, approvedLeaveDays, leaveWorkDays, sandwichDays, paidLeaveUsed, taskMetrics };
 }
 
 module.exports = { createCalc };

@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 45;
+const SCHEMA_VERSION = 46;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -84,6 +84,7 @@ function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
   if (version === 43) return migrateV44(db);
+  if (version === 45) return migrateV46(db);
   if (version === 44) return migrateV45(db);
   if (version === 42) return migrateV43(db);
   if (version === 41) return migrateV42(db);
@@ -1488,6 +1489,31 @@ function migrateV45(db) {
       question TEXT, asked_by INTEGER REFERENCES users(id) ON DELETE SET NULL, asked_at TEXT,
       answer TEXT, reopen_reason TEXT, reminded_at TEXT, nudged_at TEXT,
       UNIQUE (user_id, week_start)
+    )`);
+    db.exec('PRAGMA user_version = 45');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV46(db);
+}
+
+// v46: check in and check out (a company rule). One row per person per work day: when they checked in and out,
+// where (the office, a remote day, anywhere), and whether the check-out was made by itself at the end of the shift
+// or a manager added the check-in.
+function migrateV46(db) {
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS attendance_marks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      in_at TEXT NOT NULL, in_via TEXT NOT NULL DEFAULT 'anywhere', place TEXT,
+      out_at TEXT, out_auto INTEGER NOT NULL DEFAULT 0,
+      added_by INTEGER REFERENCES users(id) ON DELETE SET NULL, out_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, day)
     )`);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');

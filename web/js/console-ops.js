@@ -63,7 +63,7 @@ export async function encryptionPage(api, again = false) {
 
 // ---------------- Capabilities (per company) ----------------
 export async function mountCapabilities(api, slug, c) {
-  const { call, esc, toast } = api;
+  const { call, esc, toast, confirmDlg } = api;
   const host = document.getElementById('cap-panel');
   if (!host) return;
   let data;
@@ -86,6 +86,8 @@ export async function mountCapabilities(api, slug, c) {
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
     no_how_to: 'The “How it works” link is removed from the desktop app’s Settings. Staff still read and agree to what’s recorded on the first-run screen before tracking starts, and again whenever what’s captured changes — this only hides the always-on link to re-read it.',
     no_open_web: 'The “Open the website” shortcut is removed from the desktop app’s menu and tray. Staff can still open the website in a browser; this only drops the shortcut.',
+    check_in: 'Staff press Check in when they arrive and Check out when they leave, in the desktop app. That decides present, late or absent, instead of when the timer starts. Hours and pay still come from the timer.',
+    check_in_office: 'Check in works only on a work location’s network (or “I’m at the office” on the website). Remote days and remote workers check in from anywhere, marked Remote. Needs “Check in and check out”.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
   const rowFor = (k) => `<div class="cx-cap"><div><b id="cap-${k}">${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c">${sw(k)}</div></div>`;
@@ -98,7 +100,19 @@ export async function mountCapabilities(api, slug, c) {
       <div class="cx-cap-bar" hidden><span class="cn-note" id="cap-n"></span><span class="sp"></span><button class="cn-btn" type="button" id="cap-discard">Discard</button><button class="cn-btn pri" type="button" id="cap-save">Save changes</button></div>
       <div class="cx-upd"><div><b id="ch-l">App updates</b><small>${ch === 'early' ? 'They get every new desktop build as soon as it’s out.' : 'They get a desktop build once you release it to everyone.'}</small></div>
         <div class="seg" role="group" aria-labelledby="ch-l"><button type="button" data-ch="stable" aria-pressed="${ch === 'stable'}">Stable</button><button type="button" data-ch="early" aria-pressed="${ch === 'early'}">Early access</button></div></div>`;
-    host.querySelectorAll('.cx-sw').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.k; flags[k] = !flags[k]; b.setAttribute('aria-checked', String(flags[k])); dirty(); }));
+    host.querySelectorAll('.cx-sw').forEach((b) => b.addEventListener('click', async () => {
+      const k = b.dataset.k, on = !flags[k];
+      // check-ins are for a timer that runs the whole shift by itself: turning them on brings those two rules with them
+      if (k === 'check_in' && on && !(flags.auto_start && flags.no_stop)) {
+        if (!await confirmDlg({ title: 'Turn on check in and check out?', text: `${esc(c.name)}’s attendance will come from check-ins. So the timer runs through each shift by itself, <b>Start when the laptop opens</b> and <b>Staff can’t stop the timer</b> go on with it. Staff see the new card the next time they open the app.`, action: 'Turn on', safe: true })) return;
+        flags.auto_start = true; flags.no_stop = true;
+      }
+      if (k === 'check_in_office' && on) flags.check_in = true;
+      flags[k] = on;
+      if (k === 'check_in' && !on) flags.check_in_office = false;
+      host.querySelectorAll('.cx-sw').forEach((x) => x.setAttribute('aria-checked', String(!!flags[x.dataset.k])));
+      dirty();
+    }));
     host.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', async () => { try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/channel`, { channel: b.dataset.ch }); c.channel = b.dataset.ch; toast('Saved'); render(); } catch (e) { toast(e.message, true); } }));
     host.querySelector('#cap-discard').addEventListener('click', () => { flags = { ...data.flags }; render(); });
     host.querySelector('#cap-save').addEventListener('click', save);

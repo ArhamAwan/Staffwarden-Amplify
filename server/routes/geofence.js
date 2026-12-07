@@ -196,7 +196,21 @@ module.exports = (ctx) => {
     return brief(loc);
   }
   const brief = (loc) => ({ state: loc.state, place: loc.place || null });
-  ctx.geofence = { onStart, afterStart, onPing, locate: (u, req) => locate(u, clientIp(req)), netOf, netMatches };
+  // Where someone is for a check-in, whether or not the timer's location checking is on: remote workers and
+  // approved remote days anywhere, else a work location's network or a live "I'm at the office". 'none' when
+  // the company has no usable location set up (then a check-in can't be tied to one).
+  function where(user, ip) {
+    if (user.work_mode === 'remote') return { state: 'remote_worker' };
+    const ok = remoteDay(user.id, today(user), 'approved');
+    if (ok) return { state: 'remote_day', by: nameOf(ok.decided_by) };
+    const ls = locations().filter(usable);
+    if (!ls.length) return { state: 'none' };
+    for (const l of ls) if (nets(l).some((n) => netMatches(n.net, ip))) return { state: 'inside', place: l.name, via: 'network' };
+    const pass = livePass(user.id);
+    if (pass) return { state: 'inside', place: pass.name, via: 'check' };
+    return { state: 'outside', place: ls[0].name, pin: ls.some(hasPin), waiting: !!remoteDay(user.id, today(user), 'pending') };
+  }
+  ctx.geofence = { onStart, afterStart, onPing, locate: (u, req) => locate(u, clientIp(req)), where: (u, req) => where(u, clientIp(req)), netOf, netMatches };
 
   // Seconds of a marked stretch that were actually worked (breaks inside it don't count).
   function spanSecs(s, e) {

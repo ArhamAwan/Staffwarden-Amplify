@@ -42,6 +42,10 @@ class Client {
   myTasks() { return this.req('GET', '/api/tasks?assignee=me&status=todo,in_progress,in_review'); }
   taskSummary() { return this.req('GET', '/api/tasks/summary'); }
   setTaskStatus(id, status) { return this.req('PATCH', `/api/tasks/${id}`, { status }); }
+  // check in and check out (a company rule): attendance only, the timer is not touched
+  checkinState() { return this.req('GET', '/api/checkin'); }
+  checkIn() { return this.req('POST', '/api/checkin/in', {}); }
+  checkOut() { return this.req('POST', '/api/checkin/out', {}); }
   notifications({ after, limit = 30 } = {}) { return this.req('GET', `/api/notifications?limit=${limit}${after != null ? `&after=${after}` : ''}`); }
   readNotifications(ids) { return this.req('POST', '/api/notifications/read', ids === 'all' ? { all: true } : { ids }); }
   notifyPrefs() { return this.req('GET', '/api/me/notify-prefs'); }

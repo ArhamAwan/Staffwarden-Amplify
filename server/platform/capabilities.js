@@ -44,6 +44,12 @@
 //                    It only removes the always-available link to re-read the walkthrough from Settings.
 //   no_open_web      desktop app, staff: removes the “Open the website” item from the app menu and the tray panel.
 //                    The website still exists and staff can open it in a browser; this only drops the shortcut.
+//   check_in         attendance: staff press Check in and Check out in the desktop app, and that (not when the timer
+//                    starts) makes them present, late or absent. Hours, screenshots and pay still come from the timer.
+//                    Server (the check-in APIs, attendance) + desktop app (the Check in card) + website (Attendance).
+//                    A check-out not pressed is made at the end of the shift, marked as made by itself.
+//   check_in_office  with check_in: a check-in counts only from a work location (office network or "I'm at the office"),
+//                    like the timer's location check; remote workers and approved remote days check in anywhere.
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
@@ -69,6 +75,8 @@ const FLAGS = {
   apply_managers: { def: false, owner: true, label: 'Apply to managers too' },
   no_how_to: { def: false, owner: true, label: 'No “How it works” link in Settings' },
   no_open_web: { def: false, owner: true, label: 'No “Open the website” link' },
+  check_in: { def: false, owner: true, label: 'Check in and check out' },
+  check_in_office: { def: false, owner: true, label: 'Check in only at the office' },
 };
 const KEYS = Object.keys(FLAGS);
 

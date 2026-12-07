@@ -9,7 +9,7 @@ function statusTag(c) {
     case 'present': return c.running ? tag('working', 'On time, working') : tag('present', 'On time');
     case 'late': return tag('late', c.late_by_min ? `Late by ${lateText(c.late_by_min)}` : 'Late');
     case 'absent': return tag('absent', 'Absent');
-    case 'not_started': return tag('not_started', 'Not started');
+    case 'not_started': return tag('not_started', c.by_check_in ? 'Not checked in' : 'Not started');
     case 'leave': return tag('leave', c.leave_kind ? LEAVE_KIND[c.leave_kind] || 'Time off' : 'Time off');
     case 'holiday': return tag('holiday', c.holiday || 'Holiday');
     case 'upcoming': return tag('off', 'Shift not started');
@@ -57,7 +57,9 @@ export default {
     return html`
       <div class="page-h"><div><h1>Attendance</h1><p class="sub">${sub}</p></div><div class="tools">${tools}</div></div>
       ${body}
-      <p class="small muted foot-note">On time means the first start of the day was within ${S.settings.grace_min} minutes of the shift start. Absent means a working day with no tracked time and no approved time off.</p>`;
+      ${(d.g && d.g.rows || []).some((r) => Object.values(r.cells || {}).some((c) => c && c.by_check_in))
+        ? html`<p class="small muted foot-note">Attendance comes from check-ins in the desktop app. On time means checking in within ${S.settings.grace_min} minutes of the shift start. Absent means a working day with no check-in and no approved time off, even if the timer ran. Worked is still the timer’s.</p>`
+        : html`<p class="small muted foot-note">On time means the first start of the day was within ${S.settings.grace_min} minutes of the shift start. Absent means a working day with no tracked time and no approved time off.</p>`}`;
   },
 };
 
@@ -66,31 +68,46 @@ function monthNav(month, today) {
   return dateNav({ label: monthLabel(month), prevQ: qAttr('month', addMonths(month, -1)), nextQ: qAttr('month', addMonths(month, 1)), nextDisabled: month >= now, todayQ: qAttr('month', ''), todayShown: month !== now });
 }
 
+// the check-in and check-out cells: where it was made, made by itself, added by a manager; and for a manager, a way
+// to add a missed one or fix one (it opens a small dialog; the row itself still opens the person's day)
+const hm24 = (iso, tz) => { const m = ((Math.floor(Date.parse(iso) / 60000) + (tz || 0)) % 1440 + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const canFixCk = () => isMgr() || !!(S.me && S.me.hr);
+function ckCells(r, c, day, today) {
+  const k = c.check_in;
+  const fix = canFixCk() && r.user_id !== S.me.id && ['absent', 'not_started', 'present', 'late'].includes(c.status)
+    ? html`<button type="button" class="linkbtn at-ckfix" data-act="ck-set" data-u="${r.user_id}" data-n="${r.name}" data-d="${day}" data-in="${k ? hm24(k.in_at, r.tz_offset_min) : ''}" data-out="${k && k.out_at && !k.out_auto ? hm24(k.out_at, r.tz_offset_min) : ''}">${k ? 'Change' : 'Add'}</button>` : '';
+  const inTxt = k ? html`${tod(k.in_at, r.tz_offset_min)}${k.via === 'remote' ? html`<span class="muted"> · remote</span>` : ''}${k.added_by ? html`<span class="muted" title="Added by ${k.added_by}"> · added</span>` : ''}` : (fix ? '' : html`<span class="faint">–</span>`);
+  const outTxt = k && k.out_at ? html`${tod(k.out_at, r.tz_offset_min)}${k.out_auto ? html`<span class="muted"> · by itself</span>` : ''}` : k && day === today ? html`<span class="muted">Checked in</span>` : html`<span class="faint">–</span>`;
+  return html`<td class="num">${inTxt} ${fix}</td><td class="num">${outTxt}</td>`;
+}
+
 // ---------- one day, everyone: who came in, when, and who didn't ----------
 function dayView({ g, mg, day, today }, q) {
   const rows = g.rows.map((r) => ({ r, c: r.cells[day] })).sort((a, b) => (ORDER[a.c.status] ?? 9) - (ORDER[b.c.status] ?? 9) || a.r.name.localeCompare(b.r.name));
   const n = (s) => rows.filter((x) => s.includes(x.c.status)).length;
   const came = n(['present', 'late']), absent = n(['absent']), waiting = n(['not_started']);
+  // the company's attendance comes from check-ins (a company rule): the words and the columns say so
+  const ck = rows.some((x) => x.c.by_check_in);
   const planned = came + absent + waiting;
   const rate = planned ? Math.round((100 * came) / planned) : null;
   const cells = [
     { label: 'Present', value: `${came}`, unit: planned ? `of ${planned}` : '', tone: toneFor(rate, 70, 90), meter: rate, foot: planned ? `${pctText(rate)} of people due to work` : 'Nobody was due to work' },
-    { label: 'Late', value: String(n(['late'])), tone: n(['late']) ? 'warn' : '', foot: 'Started after the grace period' },
-    { label: 'Absent', value: String(absent), tone: absent ? 'bad' : '', foot: 'No time tracked, no time off' },
-    { label: 'Not started yet', value: String(waiting), tone: waiting ? 'warn' : '', foot: 'Shift has begun, timer not started' },
+    { label: 'Late', value: String(n(['late'])), tone: n(['late']) ? 'warn' : '', foot: ck ? 'Checked in after the grace period' : 'Started after the grace period' },
+    { label: 'Absent', value: String(absent), tone: absent ? 'bad' : '', foot: ck ? 'Never checked in, no time off' : 'No time tracked, no time off' },
+    { label: ck ? 'Not checked in yet' : 'Not started yet', value: String(waiting), tone: waiting ? 'warn' : '', foot: ck ? 'Shift has begun, no check-in' : 'Shift has begun, timer not started' },
     { label: 'On time off', value: String(n(['leave', 'holiday'])), foot: 'Approved leave or a holiday' },
   ];
   if (!rows.length) return html`${kpis(cells)}<section class="panel">${empty('Nobody to show', 'Pick another team or person.')}</section>`;
   const found = findPeople(rows, q, (x) => x.r.name), pg = longList(found, q);
-  return html`${dayBento(rows, { came, absent, waiting, planned, rate }, day === today)}
+  return html`${dayBento(rows, { came, absent, waiting, planned, rate, ck }, day === today)}
     <section class="panel flush"><header><h2>Everyone</h2><span class="muted small">Problems first</span>${findBox(q)}</header>${found.length ? html`<div class="tbl-wrap"><table class="t att-day stack"><thead><tr>
-      <th>Person</th><th>Status</th><th>Shift</th><th>Started</th><th>Stopped</th><th class="r">Worked</th></tr></thead><tbody>
+      <th>Person</th><th>Status</th><th>Shift</th><th>${ck ? 'Checked in' : 'Started'}</th><th>${ck ? 'Checked out' : 'Stopped'}</th><th class="r">Worked</th></tr></thead><tbody>
       ${pg.items.map(({ r, c }) => html`<tr class="link" data-k="u${r.user_id}" data-act="go" data-href="#/timeline?user=${r.user_id}&day=${day}" tabindex="0">
         <td class="nm">${person(r, withZone(r.title || '', r))}</td>
         <td>${statusTag(c)}</td>
         <td class="num muted">${shiftOf(r.user_id) || '–'}</td>
-        <td class="num">${c.first_in ? tod(c.first_in, r.tz_offset_min) : html`<span class="faint">–</span>`}</td>
-        <td class="num">${c.running ? html`<span class="muted">Still working</span>` : c.last_out ? tod(c.last_out, r.tz_offset_min) : html`<span class="faint">–</span>`}</td>
+        ${c.by_check_in ? ckCells(r, c, day, today) : html`<td class="num">${c.first_in ? tod(c.first_in, r.tz_offset_min) : html`<span class="faint">–</span>`}</td>
+        <td class="num">${c.running ? html`<span class="muted">Still working</span>` : c.last_out ? tod(c.last_out, r.tz_offset_min) : html`<span class="faint">–</span>`}</td>`}
         <td class="num r"><b>${c.worked_secs ? dur(c.worked_secs) : html`<span class="faint">–</span>`}</b></td></tr>`)}
     </tbody></table></div>${pg.more}` : html`<div class="body">${noMatch(q)}</div>`}</section>
     ${mg ? monthGlance(mg, day) : ''}`;
@@ -109,7 +126,7 @@ function began(x) {
   return `Began ${hhmmText(e.shift_start)}${gone > 0 ? ` · ${gone >= 60 ? `${Math.floor(gone / 60)}h ${String(gone % 60).padStart(2, '0')}m` : `${gone} min`} ago` : ''}`;
 }
 
-function dayBento(rows, { came, absent, waiting, planned, rate }, isToday) {
+function dayBento(rows, { came, absent, waiting, planned, rate, ck }, isToday) {
   const by = (st) => rows.filter((x) => st.includes(x.c.status));
   const inn = by(['present', 'late']), late = by(['late']), wait = by(['not_started']), off = by(['leave', 'holiday']), abs = by(['absent']);
   const working = inn.filter((x) => x.c.running).length;
@@ -121,18 +138,18 @@ function dayBento(rows, { came, absent, waiting, planned, rate }, isToday) {
   return html`<section class="kpis bento at-bento" aria-label="The day at a glance">
     <div class="kpi bt-pr ${tone}"><div class="l">${icon('users')}Present</div>
       <div class="at-pr"><div class="bt-ringw">${ring(rate, tone)}<span class="bt-rv"><b class="num">${came} of ${planned}</b><small>present</small></span></div>
-        <ul class="at-leg">${[[working, isToday ? 'working now' : 'worked', 'ok'], [inn.length - working, isToday ? 'stopped or on a break' : '', 'brk'], [wait.length, 'not started', 'late'], [off.length, 'on time off', 'leave']].filter(([n, t]) => n && t).map(([n, t, c]) => html`<li><i class="d-${c}"></i><b class="num">${n}</b> ${t}</li>`)}${!inn.length && !wait.length && !off.length ? html`<li class="muted">Nobody was due to work</li>` : ''}</ul></div>
+        <ul class="at-leg">${[[working, isToday ? 'working now' : 'worked', 'ok'], [inn.length - working, isToday ? 'stopped or on a break' : '', 'brk'], [wait.length, ck ? 'not checked in' : 'not started', 'late'], [off.length, 'on time off', 'leave']].filter(([n, t]) => n && t).map(([n, t, c]) => html`<li><i class="d-${c}"></i><b class="num">${n}</b> ${t}</li>`)}${!inn.length && !wait.length && !off.length ? html`<li class="muted">Nobody was due to work</li>` : ''}</ul></div>
       ${inn.length ? html`<div class="at-in"><span class="stack">${inn.slice(0, 5).map((x) => face(x.r))}</span><span class="muted small">${names(inn)} ${inn.length === 1 ? 'is' : 'are'} in</span></div>` : ''}</div>
     <div class="kpi bt-la ${late.length ? 'warn' : ''}"><div class="l">${icon('clock')}Late</div>
-      <div class="at-top"><div class="v">${late.length}</div><span class="at-sub">after the ${S.settings.grace_min}-minute grace</span></div>
+      <div class="at-top"><div class="v">${late.length}</div><span class="at-sub">${ck ? 'checked in ' : ''}after the ${S.settings.grace_min}-minute grace</span></div>
       ${late.length ? html`<ul class="at-rows">${lateSorted.slice(0, 4).map((x) => html`<li>${face(x.r)}<span class="at-nm"><b>${first(x.r.name)}</b></span><span class="at-pill ${(x.c.late_by_min || 0) >= 30 ? 'red' : ''}">${lateText(x.c.late_by_min || 0)} late</span></li>`)}</ul>
-        ${late.length > 4 ? html`<button type="button" class="linkbtn at-more" data-act="at-late">and ${late.length - 4} more · Show all late</button>` : ''}` : html`<p class="at-none">${chk}Everyone who started was on time</p>`}</div>
-    <div class="kpi bt-ab ${absent ? 'bad' : ''}"><div class="l">${icon('alert')}Absent</div><div class="at-top"><div class="v">${absent}</div>${abs.length ? faces(abs) : ''}</div><div class="f">${abs.length ? names(abs) : 'No time tracked and no time off'}</div></div>
+        ${late.length > 4 ? html`<button type="button" class="linkbtn at-more" data-act="at-late">and ${late.length - 4} more · Show all late</button>` : ''}` : html`<p class="at-none">${chk}${ck ? 'Everyone who checked in was on time' : 'Everyone who started was on time'}</p>`}</div>
+    <div class="kpi bt-ab ${absent ? 'bad' : ''}"><div class="l">${icon('alert')}Absent</div><div class="at-top"><div class="v">${absent}</div>${abs.length ? faces(abs) : ''}</div><div class="f">${abs.length ? names(abs) : ck ? 'Nobody missed a check-in' : 'No time tracked and no time off'}</div></div>
     <div class="kpi bt-of"><div class="l">${icon('sun')}On time off</div><div class="at-top"><div class="v">${off.length}</div>${off.length ? faces(off) : ''}</div><div class="f">${off.length ? `${names(off)}, approved leave or a holiday` : 'Approved leave or a holiday'}</div></div>
-    <div class="kpi bt-ns ${waiting ? 'warn' : ''}"><div class="l">${icon('bell')}Not started yet</div>
-      <div class="at-top"><div class="v">${waiting}</div><span class="at-sub">shift began, timer not on</span></div>
-      ${wait.length ? html`<ul class="at-rows">${wait.slice(0, 4).map((x) => html`<li>${face(x.r)}<span class="at-nm"><b>${x.r.name}</b>${began(x) ? html`<small>${began(x)}</small>` : ''}</span><button type="button" class="ib at-msg" data-act="ci-reply" data-id="${x.r.user_id}" title="Message ${first(x.r.name)}" aria-label="Message ${first(x.r.name)}">${icon('chat')}</button></li>`)}</ul>${wait.length > 4 ? html`<p class="at-more">and ${wait.length - 4} more in the list below</p>` : ''}${wait.length > 1 ? html`<button type="button" class="btn sm at-all" data-act="at-msg-all" data-ids="${wait.map((x) => x.r.user_id).join(',')}">${icon('chat')}Message all ${wait.length}</button>` : ''}`
-        : html`<p class="at-none">${chk}${isToday ? 'Everyone due has started' : 'Nobody was left waiting'}</p>`}</div>
+    <div class="kpi bt-ns ${waiting ? 'warn' : ''}"><div class="l">${icon('bell')}${ck ? 'Not checked in yet' : 'Not started yet'}</div>
+      <div class="at-top"><div class="v">${waiting}</div><span class="at-sub">${ck ? 'shift began, no check-in' : 'shift began, timer not on'}</span></div>
+      ${wait.length ? html`<ul class="at-rows">${wait.slice(0, 4).map((x) => html`<li>${face(x.r)}<span class="at-nm"><b>${x.r.name}</b>${began(x) ? html`<small>${began(x)}</small>` : ''}</span><button type="button" class="ib at-msg" data-act="ci-reply" data-id="${x.r.user_id}" title="Message ${first(x.r.name)}" aria-label="Message ${first(x.r.name)}">${icon('chat')}</button></li>`)}</ul>${wait.length > 4 ? html`<p class="at-more">and ${wait.length - 4} more in the list below</p>` : ''}${wait.length > 1 ? html`<button type="button" class="btn sm at-all" data-act="at-msg-all" data-ck="${ck ? '1' : ''}" data-ids="${wait.map((x) => x.r.user_id).join(',')}">${icon('chat')}Message all ${wait.length}</button>` : ''}`
+        : html`<p class="at-none">${chk}${isToday ? (ck ? 'Everyone due has checked in' : 'Everyone due has started') : 'Nobody was left waiting'}</p>`}</div>
   </section>`;
 }
 
@@ -242,12 +259,29 @@ actions['at-msg-all'] = (el) => {
   const ids = el.dataset.ids.split(',').map(Number).filter(Boolean);
   openModal({
     title: `Message ${ids.length} people`, submit: 'Send', sub: 'Each person gets it in their own chat with you.',
-    body: `<label class="f" for="at-mm">Message</label><textarea id="at-mm" name="body" rows="3" required maxlength="4000">Your shift has started. Please start your timer when you're ready.</textarea>`,
+    body: `<label class="f" for="at-mm">Message</label><textarea id="at-mm" name="body" rows="3" required maxlength="4000">${el.dataset.ck ? 'Your shift has started. Please check in in the Staffwarden app.' : 'Your shift has started. Please start your timer when you’re ready.'}</textarea>`,
     onSubmit: async (fd) => {
       const body = String(fd.get('body') || '').trim();
       if (!body) throw new Error('Write a message first');
       for (const id of ids) { const t = await post('/api/team/dm', { user_id: id }); await post(`/api/chat/threads/${t.id}/messages`, { body }); }
       toast(`Sent to ${ids.length} people`);
+    },
+  });
+};
+
+// a manager adds a missed check-in, or fixes one: clock times in the person's own time zone
+actions['ck-set'] = (el) => {
+  const { u, n, d } = el.dataset;
+  const had = !!el.dataset.in;
+  openModal({
+    title: had ? `Change ${n}’s check-in` : `Add a check-in for ${n}`, submit: 'Save', sub: `${dayLong(d)}. It’s marked as added by you.`,
+    body: `<div class="grid2"><div><label class="f" for="ck-in">Checked in</label><input id="ck-in" name="in" type="time" required value="${el.dataset.in || ''}"></div><div><label class="f" for="ck-out">Checked out <span class="muted">(optional)</span></label><input id="ck-out" name="out" type="time" value="${el.dataset.out || ''}"></div></div>${had ? '<p class="small muted" style="margin:12px 0 0">To take it away, clear both times and save.</p>' : ''}`,
+    onSubmit: async (fd) => {
+      const tin = String(fd.get('in') || ''), tout = String(fd.get('out') || '');
+      if (!tin && had && !tout) { await (await import('../api.js')).del(`/api/checkin/set?user_id=${u}&day=${d}`); toast('Check-in removed'); S.refresh(); return; }
+      if (!tin) throw new Error('Give the time they checked in');
+      await post('/api/checkin/set', { user_id: Number(u), day: d, in: tin, out: tout || null });
+      toast(had ? 'Check-in changed' : 'Check-in added'); S.refresh();
     },
   });
 };
