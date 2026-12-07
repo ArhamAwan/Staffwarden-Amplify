@@ -403,7 +403,7 @@ function createApp(opts = {}) {
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       // The timer rules (no stop, no breaks, auto-start) are for staff: a manager's or owner's own app and timer keep every control.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u), ruled = timerRuled(u); return { hide_shots: !!c.hide_from_staff, no_breaks: ruled && !!c.no_breaks, no_stop: ruled && !!c.no_stop, auto_start: ruled && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, no_how_to: mine && !!c.no_how_to, no_open_web: mine && !!c.no_open_web, lock_on_break: ruled && !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: mine && !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: ruled && !!c.no_quit,
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u), ruled = timerRuled(u); return { hide_shots: !!c.hide_from_staff, no_breaks: ruled && !!c.no_breaks, no_stop: ruled && !!c.no_stop, auto_start: ruled && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, no_how_to: mine && !!c.no_how_to, no_open_web: mine && !!c.no_open_web, off_shift: ruled && !!c.off_shift, attendance: !!c.attendance, lock_on_break: ruled && !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: mine && !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: ruled && !!c.no_quit,
         // paid by the hour: the desktop app needs a task to start, has no break button and shows the week's hours
         hourly: (() => { const h = hourlyOf(u); return h ? { own_tasks: !!h.own_tasks, pay_idle: !!h.pay_idle, paid_leave: !!h.paid_leave } : null; })() }; })(),
       // for managers and the owner: the timer rules their staff work under (set for the company by Staffwarden)
@@ -412,7 +412,7 @@ function createApp(opts = {}) {
       // someone in the company is paid by the hour: managers, the owner and HR get "Approve hours"
       hourly_people: (isManager(u) || isHR(u)) ? (() => { try { return db.prepare("SELECT COUNT(*) n FROM pay_setup p JOIN users x ON x.id = p.user_id WHERE p.kind = 'hourly' AND x.active = 1").get().n; } catch { return 0; } })() : undefined,
       people_limit: isManager(u) && peopleLimit() != null ? { max: peopleLimit(), used: peopleCount() } : null,
-      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro, lock_on_break: !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: !!c.no_quit, apply_managers: !!c.apply_managers, no_how_to: !!c.no_how_to, no_open_web: !!c.no_open_web }; })() : undefined,
+      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro, lock_on_break: !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: !!c.no_quit, apply_managers: !!c.apply_managers, no_how_to: !!c.no_how_to, no_open_web: !!c.no_open_web, off_shift: !!c.off_shift, attendance: !!c.attendance }; })() : undefined,
       // which app builds they are offered: their own pick (stable, or early = the newest right away), and whether their company already gets everything
       update_channel: u.update_channel === 'early' ? 'early' : 'stable',
       update_channel_company: opts.tenant && opts.tenant.desktopRelease && opts.tenant.desktopRelease().channel === 'early' ? 'early' : 'stable',
@@ -654,9 +654,11 @@ function createApp(opts = {}) {
   ctx.notify = createNotify(ctx);
   ctx.breakGrace = require('./services/breakgrace').createBreakGrace(ctx);
   ctx.pnotify = createPortalNotify(ctx);
+  ctx.offShift = () => !!capabilities().off_shift;
+  ctx.attendanceOn = () => !!capabilities().attendance;
   ctx.changes = createChanges(ctx);
   ctx.payroll = createPayroll(ctx);
-  for (const f of ['auth', 'people', 'projects', 'tasks', 'performance', 'timer', 'capture', 'views', 'timeoff', 'admin', 'notifications', 'explain', 'hr', 'payroll', 'clients', 'portal', 'chat', 'portal2', 'team', 'shift', 'gifs', 'dev', 'leaderboard', 'shiftreport', 'assets', 'company', 'plans', 'themes', 'notes', 'account', 'geofence', 'approvals', 'hours', 'bulk', 'calendar']) require(`./routes/${f}`)(ctx);
+  for (const f of ['auth', 'people', 'projects', 'tasks', 'performance', 'timer', 'capture', 'views', 'timeoff', 'admin', 'notifications', 'explain', 'hr', 'payroll', 'clients', 'portal', 'chat', 'portal2', 'team', 'shift', 'gifs', 'dev', 'leaderboard', 'shiftreport', 'assets', 'company', 'plans', 'themes', 'notes', 'account', 'geofence', 'approvals', 'hours', 'bulk', 'calendar', 'attendance']) require(`./routes/${f}`)(ctx);
 
   // ---------- server ----------
   // a file sent as it is (not as JSON), for uploads bigger than a JSON body allows

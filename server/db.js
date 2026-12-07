@@ -3,7 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 // Schema v2. Fresh installs and v1 databases go through the same path: the v1 tables are created
 // if missing, then migrate() adds everything v2 needs without touching existing rows.
-const SCHEMA_VERSION = 45;
+const SCHEMA_VERSION = 46;
 
 function hasColumn(db, table, col) {
   return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
@@ -84,6 +84,7 @@ function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version >= SCHEMA_VERSION) return;
   if (version === 43) return migrateV44(db);
+  if (version === 45) return migrateV46(db);
   if (version === 44) return migrateV45(db);
   if (version === 42) return migrateV43(db);
   if (version === 41) return migrateV42(db);
@@ -1489,6 +1490,33 @@ function migrateV45(db) {
       answer TEXT, reopen_reason TEXT, reminded_at TEXT, nudged_at TEXT,
       UNIQUE (user_id, week_start)
     )`);
+    db.exec('PRAGMA user_version = 45');
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  migrateV46(db);
+}
+
+// v46: the Check in / Check out attendance log (the `attendance` company rule). Each row is one check-in,
+// closed when the person checks out. It records the hours the person says they worked, shown to managers.
+// It is separate from capture and from pay: the company handles pay on its own, and checking out never
+// stops screenshots.
+function migrateV46(db) {
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS attendance_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      checked_in_at TEXT NOT NULL,
+      checked_out_at TEXT,
+      out_auto INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'app'
+    )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_attendance_user_day ON attendance_log (user_id, day)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_attendance_open ON attendance_log (user_id) WHERE checked_out_at IS NULL');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (e) {

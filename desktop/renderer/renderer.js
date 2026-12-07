@@ -274,21 +274,29 @@ function wizardSteps(review) {
   const list = [
     { title: first ? `Welcome, ${first}` : 'Welcome', text: 'Staffwarden records your working time, and only while you choose to. Here is exactly what it does, step by step.', points: [
       ['shield', `Only for ${co}`, 'Your time and screenshots go only to your company’s Staffwarden account. They aren’t sold or shared with anyone else.'],
-      ['clock', 'Only while the timer runs', cap.auto_start
-        ? 'Nothing is recorded outside your shift.'
-        : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
-    { title: 'You are in control', text: cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
+      ['clock', 'Only while the timer runs', cap.off_shift
+        ? 'On this account the timer is not limited to your shift: it runs any time Staffwarden is open and you are using the computer — evenings and weekends included. Nothing is recorded while you are idle or the computer is asleep.'
+        : cap.auto_start
+          ? 'Nothing is recorded outside your shift.'
+          : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
+    { title: 'You are in control', text: cap.off_shift ? 'Your company has set this account to track by itself any time the app is open, not only during your shift.' : cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
       cap.no_breaks
         ? ['cup', 'Your break happens by itself', me && me.break_start && me.break_end ? `There’s no break button on this account. Your timer goes on break by itself at ${ampmTxt(me.break_start)}, and starts again when you’re back after ${ampmTxt(me.break_end)}, or 15 minutes later at the latest.` : 'There’s no break button on this account. If your company sets a break time, the timer goes on break by itself then.']
         : ['cup', 'Breaks are yours', 'Take a break any time and pick why: a short break, lunch, prayer or something personal. Breaks are not counted.'],
       cap.no_breaks ? null : ['list', 'Every break is saved', 'Each one is kept with its start and end, so your day adds up.'],
-      ['moon', 'If the computer sleeps', 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
-      ['gear', 'Opening and closing', cap.auto_start
-        ? 'Staffwarden opens by itself when this computer starts, and your timer starts with it once a shift begins. You never need to press Start.'
-        : 'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.'],
-      cap.no_stop
-        ? ['check', 'The timer ends with your shift', 'There is no Stop button on this account. Your timer ends automatically at the end of your shift; it doesn’t stop if you simply close or quit the app.']
-        : ['check', 'A reminder at the end', 'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks “are you sure?” first.']].filter(Boolean) },
+      ['moon', 'If the computer sleeps', cap.off_shift
+        ? 'The timer carries on when the computer is back; the time it was off counts as work and shows as idle. It stops only after hours asleep.'
+        : 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
+      ['gear', 'Opening and closing', cap.off_shift
+        ? 'Staffwarden opens by itself when this computer starts, and the timer starts with it whenever you are using the computer. You never need to press Start.'
+        : cap.auto_start
+          ? 'Staffwarden opens by itself when this computer starts, and your timer starts with it once a shift begins. You never need to press Start.'
+          : 'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.'],
+      cap.off_shift
+        ? ['clock', 'Runs any time the app is open', `On this account the timer is not tied to your shift: it runs whenever Staffwarden is open and you are using the computer, evenings and weekends included.${cap.no_stop ? ' There is no Stop button.' : ''}`]
+        : cap.no_stop
+          ? ['check', 'The timer ends with your shift', 'There is no Stop button on this account. Your timer ends automatically at the end of your shift; it doesn’t stop if you simply close or quit the app.']
+          : ['check', 'A reminder at the end', 'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks “are you sure?” first.']].filter(Boolean) },
     shotsN() === 0
       ? { title: 'Screenshots are off for you', text: 'Your manager has turned screenshots off for you. Only your working time, breaks and activity level are tracked.', points: [] }
       : { title: 'Screenshots while the timer runs', text: `A screenshot is taken ${everyText()}, at random moments.`, points: [
@@ -391,7 +399,7 @@ function shortPolicyView() {
   const cap = (me && me.capabilities) || {};
   const shots = shotsN() > 0;
   const points = [
-    ['clock', 'Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
+    ['clock', 'Only while the timer runs', cap.off_shift ? 'Runs any time the app is open and in use, including outside your shift. Never while idle or asleep.' : cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
     shots
       ? ['screen', 'Screenshots while you work', `A screenshot is taken ${everyText()}, at random moments. Private and banking windows are blacked out first, on this computer, and it never records what you type.`]
       : ['eye', 'Time and activity', 'Your working time and keyboard and mouse activity level are recorded — never what you type.'],
@@ -485,6 +493,7 @@ function mainView(st) {
     el('div', { id: 'idlebox' }),
     el('div', { id: 'donebox' }),
     hero,
+    el('div', { id: 'attbox' }),
     el('div', { id: 'taskbox' }),
     el('div', { id: 'acts' }),
     el('div', { class: 'err', role: 'alert', id: 'err' }),
@@ -504,7 +513,39 @@ function mainView(st) {
   bar = window.WhBar.create($('barhost'));
   update(st);
   renderUpdate();
+  renderAttendance();
   enter(body);
+}
+
+// Check in / Check out attendance (the `attendance` company rule). Records the hours the person says they
+// worked, for their managers. It is NOT the capture timer and NOT pay: when screenshots run all the time
+// (off_shift), checking out says plainly that screenshots keep going, so "Check out" is never mistaken for
+// turning monitoring off.
+function clockOf(iso) { const d = new Date(iso); const h = d.getHours(); return `${((h + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
+async function renderAttendance() {
+  const box = $('attbox'); if (!box) return;
+  const cap = (me && me.capabilities) || {};
+  if (!cap.attendance) { box.replaceChildren(); return; }
+  const st = await API.attendance().catch(() => null);
+  if (!st || st.error || !st.enabled) { box.replaceChildren(); return; }
+  const inNow = !!st.open;
+  const note = cap.off_shift
+    ? 'Checking out records your attendance. Screenshots continue while this computer is on.'
+    : 'Checking out records your attendance for your managers; it does not stop the timer.';
+  const btn = el('button', { class: inNow ? 'btn sec' : 'btn pri', id: 'att-btn', onclick: async () => {
+    btn.disabled = true; btn.textContent = inNow ? 'Checking out…' : 'Checking in…';
+    const r = inNow ? await API.checkOut() : await API.checkIn();
+    if (!r || r.error) { btn.disabled = false; btn.textContent = inNow ? 'Check out' : 'Check in'; return; }
+    renderAttendance();
+  } }, inNow ? 'Check out' : 'Check in');
+  box.replaceChildren(el('section', { class: 'card', style: 'padding:14px' },
+    el('div', { style: 'display:flex;align-items:center;gap:12px' },
+      el('span', { class: 'chipi' }, ico('clock')),
+      el('div', { style: 'flex:1;min-width:0' },
+        el('b', { style: 'display:block' }, inNow ? 'Checked in' : 'Not checked in'),
+        el('span', { class: 'ts' }, inNow ? `Since ${clockOf(st.open.checked_in_at)}` : 'Check in to record your attendance')),
+      btn),
+    el('div', { class: 'ts', style: 'margin-top:10px;white-space:normal;overflow:visible;line-height:1.4' }, note)));
 }
 
 // the task picked now, or before Start
@@ -733,14 +774,14 @@ function pickerSheet(st) {
 }
 function settingsSheet() {
   const cap = (me && me.capabilities) || {};
-  const login = cap.auto_start
+  const login = (cap.auto_start || cap.off_shift)
     ? el('span', { class: 'ts' }, 'Always on')
     : el('button', { class: 'sw', role: 'switch', 'aria-checked': 'false', 'aria-label': 'Open when this computer starts', onclick: async () => {
       const want = login.getAttribute('aria-checked') !== 'true';
       login.setAttribute('aria-checked', String(want));
       const r = await API.setOpenAtLogin(want); if (r && !r.error) login.setAttribute('aria-checked', String(!!r.openAtLogin));
     } });
-  if (!cap.auto_start) API.prefs().then((p) => { if (p && !p.error) login.setAttribute('aria-checked', String(!!p.openAtLogin)); });
+  if (!(cap.auto_start || cap.off_shift)) API.prefs().then((p) => { if (p && !p.error) login.setAttribute('aria-checked', String(!!p.openAtLogin)); });
   const seg = (label, opts, value, pick) => el('div', { class: 'seg2', role: 'group', 'aria-label': label }, opts.map(([v, t]) => el('button', { 'aria-pressed': String(v === value), onclick: () => pick(v) }, t)));
   const boostRow = el('div', { class: 'set' });
   const drawBoost = (p) => {
@@ -788,7 +829,7 @@ function settingsSheet() {
     el('div', { class: 'sh' }, el('h2', { id: 'se-h' }, 'Settings'), el('button', { class: 'ib', id: 'se-x', 'aria-label': 'Close', onclick: () => closeOverlay() }, ico('x'))),
     el('div', { class: 'scroller' },
       monitorRow,
-      el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, cap.auto_start ? 'Your company requires this' : 'So the timer is ready when your shift begins')), login),
+      el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, (cap.auto_start || cap.off_shift) ? 'Your company requires this' : 'So the timer is ready when your shift begins')), login),
       boostRow, themeRow, chRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, `Version ${(upd && upd.current) || ''}`), verMsg), chk)));
 }

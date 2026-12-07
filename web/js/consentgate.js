@@ -20,7 +20,7 @@ function points() {
   const n = me.shots_per_10 ?? s.shots_per_10 ?? 2;
   const every = shotsWords(n, me.shots_window ?? s.shots_window);
   return [
-    ['Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start in the desktop app, on a break, or after you stop.'],
+    ['Only while the timer runs', cap.off_shift ? 'The timer runs any time the desktop app is open and in use, including outside your shift — evenings and weekends. Never while idle or asleep.' : cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start in the desktop app, on a break, or after you stop.'],
     n > 0
       ? ['Screenshots while you work', `A screenshot is taken ${every}, at random moments. Private and banking windows are blacked out first, on your computer, and it never records what you type.`]
       : ['Time and activity', 'Your working time and keyboard and mouse activity level are recorded — never what you type.'],

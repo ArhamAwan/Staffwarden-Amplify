@@ -44,6 +44,19 @@
 //                    It only removes the always-available link to re-read the walkthrough from Settings.
 //   no_open_web      desktop app, staff: removes the “Open the website” item from the app menu and the tray panel.
 //                    The website still exists and staff can open it in a browser; this only drops the shortcut.
+//   attendance       desktop app, staff: shows a Check in / Check out control that records the person's own
+//                    attendance (the hours they say they worked) as a simple log, shown to managers. It is
+//                    separate from capture and from pay: checking out records attendance only and does NOT
+//                    stop screenshots — the app says so plainly, so it is never mistaken for "monitoring off".
+//                    Pay and worked-hours are unchanged (the company handles pay separately).
+//   off_shift        desktop app, staff: monitoring is NOT limited to the shift. The timer auto-starts and
+//                    screenshots are taken any time the app is open and in use — evenings and weekends
+//                    included — instead of only between shift start and end. The ordinary idle and sleep
+//                    pauses still apply (nothing while idle or asleep). This is a real expansion of what is
+//                    captured, so it is a disclosed consent term: turning it on changes "When monitoring
+//                    happens" from "Only during your shift" to "Any time the app is open", which forces every
+//                    affected employee to re-accept the monitoring policy before tracking resumes, and the
+//                    first-run walkthrough and Settings state it plainly. It is never covert.
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
@@ -69,6 +82,8 @@ const FLAGS = {
   apply_managers: { def: false, owner: true, label: 'Apply to managers too' },
   no_how_to: { def: false, owner: true, label: 'No “How it works” link in Settings' },
   no_open_web: { def: false, owner: true, label: 'No “Open the website” link' },
+  off_shift: { def: false, owner: true, label: 'Monitor outside shift hours too' },
+  attendance: { def: false, owner: true, label: 'Check in / out for attendance' },
 };
 const KEYS = Object.keys(FLAGS);
 
