@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 10;
+const VERSION = 11;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -131,6 +131,62 @@ function openStore(file) {
   if (v < 10) {
     const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
     if (!cols.includes('people_limit')) db.exec('ALTER TABLE companies ADD COLUMN people_limit INTEGER');
+  }
+  // 11: invoices for companies paying by bank transfer: the most people each month (in the company's own
+  // time zone), each company's price history and extra lines, the invoices with their lines, payments and
+  // every email sent about them
+  if (v < 11) {
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    const add = (c, t) => { if (!cols.includes(c)) db.exec(`ALTER TABLE companies ADD COLUMN ${c} ${t}`); };
+    add('billing_starts', 'TEXT');          // the day invoicing starts counting (end of the trial, or when switched to transfer)
+    add('billing_ends', 'TEXT');            // switched back to a card, or closed: the last day invoiced
+    add('inv_days', 'INTEGER');             // days to pay; empty = the default in the invoice details
+    add('inv_emails', "TEXT NOT NULL DEFAULT '[]'");
+    add('inv_billed_to', 'TEXT');
+    add('inv_tax_pct', 'REAL NOT NULL DEFAULT 0');
+    add('inv_auto', 'INTEGER NOT NULL DEFAULT 1');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS seat_months (slug TEXT NOT NULL, month TEXT NOT NULL, peak INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (slug, month));
+      CREATE TABLE IF NOT EXISTS inv_prices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, from_month TEXT NOT NULL, currency TEXT NOT NULL CHECK (currency IN ('usd','pkr')),
+        amount INTEGER NOT NULL, note TEXT, set_by TEXT, set_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_inv_prices ON inv_prices(slug, from_month, id);
+      CREATE TABLE IF NOT EXISTS inv_extras (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, label TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('amount','percent')), value INTEGER NOT NULL,   -- amount: in cents (signed); percent: basis points (signed)
+        applies TEXT NOT NULL DEFAULT 'staffwarden' CHECK (applies IN ('staffwarden','all')),
+        once INTEGER NOT NULL DEFAULT 0, from_month TEXT NOT NULL, until_month TEXT, used_by INTEGER,
+        active INTEGER NOT NULL DEFAULT 1, created_by TEXT, created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_inv_extras ON inv_extras(slug, active);
+      CREATE TABLE IF NOT EXISTS invoices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL UNIQUE, year INTEGER NOT NULL, seq INTEGER NOT NULL,
+        slug TEXT NOT NULL, company_name TEXT NOT NULL, period TEXT, kind TEXT NOT NULL CHECK (kind IN ('monthly','final','manual')),
+        currency TEXT NOT NULL, issued_on TEXT NOT NULL, due_on TEXT NOT NULL, created_at TEXT NOT NULL,
+        subtotal INTEGER NOT NULL, tax_pct REAL NOT NULL DEFAULT 0, tax INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, paid INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','paid','cancelled')), paid_on TEXT,
+        cancelled_at TEXT, cancel_reason TEXT, replaces INTEGER, replaced_by INTEGER,
+        billed_to TEXT, emails TEXT NOT NULL DEFAULT '[]', token TEXT NOT NULL UNIQUE,
+        reminders TEXT NOT NULL DEFAULT '{}', seats INTEGER, note TEXT, created_by TEXT, UNIQUE (year, seq)
+      );
+      CREATE INDEX IF NOT EXISTS idx_invoices_slug ON invoices(slug, id);
+      CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status, due_on);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_period ON invoices(slug, period) WHERE period IS NOT NULL AND status != 'cancelled';
+      CREATE TABLE IF NOT EXISTS invoice_lines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL REFERENCES invoices(id), pos INTEGER NOT NULL,
+        label TEXT NOT NULL, detail TEXT, qty INTEGER, unit INTEGER, amount INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS invoice_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL REFERENCES invoices(id), paid_on TEXT NOT NULL,
+        amount INTEGER NOT NULL, reference TEXT, recorded_by TEXT, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS invoice_emails (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL REFERENCES invoices(id), kind TEXT NOT NULL,
+        at TEXT NOT NULL, to_addr TEXT NOT NULL, ok INTEGER NOT NULL, error TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_invoice_emails ON invoice_emails(invoice_id, id);
+    `);
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;

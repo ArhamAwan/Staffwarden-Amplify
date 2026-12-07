@@ -102,3 +102,19 @@
 .iv-links { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; }
 .iv-links li { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 12px; border: 1px dashed var(--c-833); font-size: 13.5px; }
 .iv-links li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* paid by bank transfer: the bank details and the invoices (a list that becomes cards on a phone) */
+.bl-bank { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13.5px; }
+.bl-bank dt { color: var(--muted); }
+.bl-bank dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.bl-invs { list-style: none; margin: 0; padding: 0; }
+.bl-invs li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 44px; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line-2, var(--c-94)); }
+.bl-invs li:last-child { border-bottom: 0; }
+.bl-inv-t { display: flex; flex-direction: column; min-width: 0; }
+.bl-inv-t small { color: var(--muted); font-size: 12.5px; }
+.bl-invs .btn.icon-only { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; }
+.bl-invs .btn.icon-only .ic { width: 18px; height: 18px; }
+.bl .hint { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .bl-invs li { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "t dl" "a dl" "s dl"; row-gap: 4px; }
+  .bl-invs .bl-inv-t { grid-area: t; } .bl-invs li > b { grid-area: a; } .bl-invs li > .tag { grid-area: s; justify-self: start; } .bl-invs .btn.icon-only { grid-area: dl; align-self: center; }
+}

@@ -58,7 +58,7 @@ export function accountBar() {
   if (a.status === 'past_due') return { tone: 'bad', html: `<b>Your card was declined.</b> <span>Update it${a.grace_ends_at ? ` by <b>${esc(longDay(a.grace_ends_at))}</b>` : ''} or tracking pauses for everyone. Only you see this.</span>`, act: ['Update card', '#/settings?sec=billing'] };
   if (a.closing_at) return { tone: 'warn', html: `<b>The account closes on ${esc(shortDay(a.closing_at))}.</b> <span>Everyone can keep working until then.</span>`, act: ['Keep the account', '#/settings?sec=billing'] };
   if (a.status === 'trial' && !a.has_card && a.trial_days_left != null && a.trial_days_left <= 7) {
-    return { tone: 'warn', html: `<b>${a.trial_days_left === 0 ? 'Your free trial ends today.' : `${plural(a.trial_days_left, 'day')} left in your free trial.`}</b> <span>${a.cards === false ? `We’ll email you an invoice before it ends${a.trial_ends_at ? ` on ${esc(longDay(a.trial_ends_at))}` : ''}. Nothing pauses while we sort it out.` : `Add a card any time; you’re only charged when the trial ends${a.trial_ends_at ? ` on ${esc(longDay(a.trial_ends_at))}` : ''}.`}</span>`, act: a.cards === false ? null : ['Add a card', '#/settings?sec=billing'] };
+    return { tone: 'warn', html: `<b>${a.trial_days_left === 0 ? 'Your free trial ends today.' : `${plural(a.trial_days_left, 'day')} left in your free trial.`}</b> <span>${a.manual_billing ? `After that you pay by bank transfer: an invoice comes on the 1st of each month for the month before. Nothing pauses.` : a.cards === false ? `We’ll email you an invoice before it ends${a.trial_ends_at ? ` on ${esc(longDay(a.trial_ends_at))}` : ''}. Nothing pauses while we sort it out.` : `Add a card any time; you’re only charged when the trial ends${a.trial_ends_at ? ` on ${esc(longDay(a.trial_ends_at))}` : ''}.`}</span>`, act: a.cards === false ? null : ['Add a card', '#/settings?sec=billing'] };
   }
   return null;
 }
@@ -85,6 +85,7 @@ function billRows(b) {
 export function billingBlock({ bill: b, acc }) {
   if (!b) return '';
   if (account() && account().demo) { const a = account(); return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>This is a demo, so nothing is billed.${a.demo_ends_at ? ` It runs until ${esc(longDay(a.demo_ends_at))}, then pauses.` : ''} To keep using Staffwarden after that, <a href="mailto:hello@staffwarden.com">talk to us</a> and we’ll turn it into a real account with everything in it kept.</p>${scopeLine('billing')}</div></header></section>`; }
+  if (b.invoicing && !b.comped) return transferBlock(b, acc);
   const plan = planOf(b, b.plan), people = Math.max(1, b.seats);
   const status = b.comped ? html`<span class="tag working"><i></i>Free</span>` : b.status === 'trial' ? html`<span class="tag late"><i></i>Trial</span>` : b.status === 'past_due' ? html`<span class="tag absent"><i></i>Payment due</span>` : b.status === 'paused' ? html`<span class="tag absent"><i></i>Paused</span>` : b.closing_at ? html`<span class="tag late"><i></i>Closing</span>` : html`<span class="tag working"><i></i>Active</span>`;
   const priceLine = `${usd(b.each_cents != null ? b.each_cents : each(plan, b.interval))} a person a month${b.custom ? ', your own price' : ''}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.`;
@@ -102,7 +103,7 @@ export function billingBlock({ bill: b, acc }) {
   const third = b.comped ? html`<p class="lbl">Paying with</p><p class="bl-strong">Nothing to pay</p>`
     : graceLeft != null ? html`<p class="lbl">Days left before pausing</p><div class="bl-big num">${graceLeft}</div><div class="bl-days" aria-label="${b.grace_days - graceLeft} of ${b.grace_days} grace days used">${Array.from({ length: b.grace_days }, (_, i) => html`<i class="${i < b.grace_days - graceLeft ? 'bad' : ''}"></i>`)}</div><p class="muted">Nothing changes for your team until then.</p>`
     : b.card ? html`<p class="lbl">Paying with</p><div class="bl-card"><i>${esc((b.card.brand || 'card').slice(0, 4).toUpperCase())}</i><span><b>${cardWord(b.card)}</b><small>Expires ${esc(b.card.exp || '')}</small></span></div><p class="muted">Receipts go to ${esc(b.owner_email)}.</p><button class="btn sm" type="button" data-act="bill-portal">Update card</button>`
-    : b.manual_billing ? html`<p class="lbl">Paying with</p><p class="bl-strong">Bank transfer</p><p class="muted">We send an invoice to ${esc(b.owner_email)} before each period.</p>`
+    : b.manual_billing ? html`<p class="lbl">Paying with</p><p class="bl-strong">Bank transfer</p><p class="muted">We email an invoice to ${esc(b.owner_email)} on the 1st of each month, for the month before.</p>`
     : !b.stripe_ready ? html`<p class="lbl">Paying with</p><p class="bl-strong">Invoice</p><p class="muted">We email an invoice to ${esc(b.owner_email)} before ${b.status === 'trial' ? 'your trial ends' : 'each period'}, and you pay by bank transfer. Questions? <a href="mailto:hello@staffwarden.com">hello@staffwarden.com</a></p>`
     : html`<p class="lbl">Paying with</p><p class="bl-strong">No card yet</p><p class="muted">Any card, Apple Pay or Google Pay, paid securely through Stripe. Receipts go to ${esc(b.owner_email)}.</p><button class="btn primary sm" type="button" data-act="bill-checkout">Add a card</button>`;
   const days = b.status === 'trial' && b.trial_day != null ? html`<div class="bl-days" aria-label="Day ${b.trial_day} of ${b.trial_days}">${Array.from({ length: b.trial_days }, (_, i) => html`<i class="${i < b.trial_day ? 'on' : ''}"></i>`)}</div>` : '';
@@ -125,6 +126,37 @@ export function billingBlock({ bill: b, acc }) {
     <p class="bl-leave muted">Leaving? <button type="button" class="linkbtn" data-act="acc-export">Download all your data</button>${acc && b.status !== 'closed' && !b.closing_at ? html` or <button type="button" class="linkbtn" data-act="bill-close">close the account</button>` : ''}. We keep everything for ${b.keep_days || 60} days in case you come back.</p>
   </div></section>`;
 }
+
+// paid by bank transfer: their own price, invoices made on the 1st for the month before, our bank details
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dShort = (d) => (d ? `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}` : '');
+const dLong = (d) => (d ? `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : '');
+function invTag(i) {
+  if (i.status === 'paid') return html`<span class="tag working"><i></i>Paid ${dShort(i.paid_on)}</span>`;
+  if (i.late_days > 0) return html`<span class="tag absent"><i></i>${i.part ? `${i.left_text} left, ` : ''}${i.late_days} ${i.late_days === 1 ? 'day' : 'days'} late</span>`;
+  if (i.part) return html`<span class="tag late"><i></i>Part paid, ${i.left_text} left</span>`;
+  return html`<span class="tag late"><i></i>${i.due_in === 0 ? 'Due today' : i.due_in === 1 ? 'Due tomorrow' : `Due ${dShort(i.due_on)}`}</span>`;
+}
+function transferBlock(b, acc) {
+  const v = b.invoicing, bank = v.bank || {};
+  const open = v.invoices.filter((i) => i.status === 'open');
+  const first = open[open.length - 1];
+  const dueBar = first ? html`<div class="${first.late_days > 0 ? 'bl-bad' : 'bl-warn'}" role="status"><span>${icon('flag')}</span><div><b>${first.left_text} ${first.late_days > 0 ? `was due ${dLong(first.due_on)}` : first.due_in === 0 ? 'is due today' : first.due_in === 1 ? `is due tomorrow, ${dLong(first.due_on)}` : `is due on ${dLong(first.due_on)}`}.</b> <span>Invoice ${esc(first.number)}${first.period_label ? ` for ${esc(first.period_label)}` : ''}. Use the invoice number as your transfer’s reference.</span></div><button class="btn sm primary" type="button" data-act="inv-pdf" data-id="${first.id}" data-num="${esc(first.number)}">Download the invoice</button></div>` : '';
+  const pausedBar = b.status === 'paused' ? html`<div class="bl-bad" role="status"><span>${icon('pause')}</span><div><b>Paused since ${brief(b.paused_at)}, read-only.</b> <span>Nothing is lost, and it turns back on as soon as the invoice is marked paid. Questions? Write to billing@staffwarden.com.</span></div></div>` : '';
+  const rows = [['Bank', bank.bank], ['Account title', bank.title], ['Account number', bank.number], ['IBAN', bank.iban], ['SWIFT code', bank.swift]].filter((x) => x[1]);
+  return html`<section class="panel sset bl" id="set-billing" data-k="set-billing"><header><div><h2>Billing</h2><p>Paid by bank transfer, invoiced monthly in ${v.currency.toUpperCase()}.</p>${scopeLine('billing')}</div></header><div class="body">
+    ${pausedBar}${dueBar}
+    <div class="bl-tops">
+      <div class="bl-tile"><p class="lbl">Your price</p><div class="bl-big num">${esc(v.price_text)}</div><p class="muted">A person a month, for the most people you had in the month. You, the owner, are free.</p></div>
+      <div class="bl-tile"><p class="lbl">Next invoice</p><div class="bl-big num">${v.next_about ? esc(v.next_about) : '–'}</div><p class="muted">${dLong(v.next_on)}, due ${v.days} ${v.days === 1 ? 'day' : 'days'} later${v.next_people != null ? `. ${esc(v.month_label.split(' ')[0])} so far: ${plural(v.next_people, 'person', 'people')}` : ''}${v.has_extras ? ', with your extra lines' : ''}.</p></div>
+      <div class="bl-tile"><p class="lbl">How to pay</p>${rows.length ? html`<dl class="bl-bank">${rows.map(([k, x]) => html`<dt>${k}</dt><dd>${esc(x)}</dd>`)}<dt>Reference</dt><dd>The invoice number</dd></dl>` : html`<p class="muted">The bank details are on each invoice.</p>`}</div>
+    </div>
+    <div class="bl-bills"><h3>Invoices</h3>${v.invoices.length ? html`<ul class="bl-invs">${v.invoices.map((i) => html`<li><span class="bl-inv-t"><b>${i.period_label ? esc(i.period_label) : 'Invoice'}</b><small>${esc(i.number)}${i.seats != null ? ` · ${plural(i.seats, 'person', 'people')}` : ''} · ${i.status === 'paid' ? `paid ${dShort(i.paid_on)}` : `due ${dShort(i.due_on)}`}</small></span><b class="num">${esc(i.total_text)}</b>${invTag(i)}<button class="btn sm icon-only" type="button" data-act="inv-pdf" data-id="${i.id}" data-num="${esc(i.number)}" aria-label="Download ${esc(i.number)}" title="Download the PDF">${icon('download')}</button></li>`)}</ul>` : html`<p class="muted">No invoices yet. The first comes on ${dLong(v.next_on)}.</p>`}
+      <p class="hint">Invoices go to ${esc(v.emails.length ? `${v.emails.join(', ')} and you` : b.owner_email)}. To change the price, the invoice addresses or the company details on them, write to billing@staffwarden.com.</p></div>
+    <p class="bl-leave muted">Leaving? <button type="button" class="linkbtn" data-act="acc-export">Download all your data</button>${acc && b.status !== 'closed' && !b.closing_at ? html` or <button type="button" class="linkbtn" data-act="bill-close">close the account</button>` : ''}. We keep everything for ${b.keep_days || 60} days in case you come back.</p>
+  </div></section>`;
+}
+actions['inv-pdf'] = async (el) => { el.disabled = true; try { await download(`/api/billing/invoices/${el.dataset.id}/pdf`, `${el.dataset.num}.pdf`); } catch (e) { toast(errMsg(e), true); } el.disabled = false; };
 
 // ---------------- Settings › Account (the owner) ----------------
 export function accountBlock({ acc, bill }) {

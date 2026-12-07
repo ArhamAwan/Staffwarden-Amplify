@@ -17,6 +17,7 @@ const { openStore } = require('./store');
 const { createMailer, money, shortDay } = require('./mail');
 const { createStripe } = require('./stripe');
 const P = require('./plans');
+const { createInvoicing } = require('./invoicing');
 const { COUNTRIES, byCode } = require('./countries');
 const { LISTS } = require('../lib/holidays');
 const T = require('../lib/time');
@@ -158,7 +159,7 @@ function createPlatform(opts) {
           Object.assign(out, {
             billing: true, chosen_plan: r.plan, interval: r.interval, comped: !!r.comped,
             trial_ends_at: r.trial_ends_at, trial_days_left: r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - t) / DAY)) : null,
-            has_card: !!r.stripe_subscription, cards: stripe.ready, grace_ends_at: r.grace_ends_at, closing_at: r.closing_at, delete_after: r.delete_after,
+            has_card: !!r.stripe_subscription, cards: r.manual_billing ? false : stripe.ready, manual_billing: !!r.manual_billing, grace_ends_at: r.grace_ends_at, closing_at: r.closing_at, delete_after: r.delete_after,
           });
         }
         return out;
@@ -167,6 +168,7 @@ function createPlatform(opts) {
       takeHandoff(code) { return takeHandoff(slug, code); },
       // billing and the account, for the owner's Settings › Billing and Company
       billing: () => billingInfo(slug),
+      invoicePdf: (id) => invc.ownerPdf(slug, id),
       checkout: (plan, interval) => checkout(slug, plan, interval),
       portal: () => portal(slug),
       previewChange: (plan, interval) => changePlan(slug, plan, interval, true),
@@ -216,10 +218,13 @@ function createPlatform(opts) {
   // everyone active but the owner; someone invited who hasn't joined only until they sign in or track time
   const countSeats = (slug) => { const app = tenantApp(slug); return app ? app.db.prepare(`SELECT COUNT(*) AS n FROM users u WHERE active = 1 AND role != 'owner' AND NOT (invited_at IS NOT NULL AND joined_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id) AND NOT EXISTS (SELECT 1 FROM time_entries e WHERE e.user_id = u.id))`).get().n : 0; };
+  // invoices for companies paying by bank transfer
+  const invc = createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantApp, countSeats, urlOf, apexUrl, consoleUrl: `${scheme}://admin.${base}${portPart}`, adminEmails: [...adminEmails], markActive, listCents: P.seatCents(P.DEFAULT_PLAN, 'month'), webDir, log });
   async function syncSeats(slug) {
     const r = row(slug);
     if (!r) return;
     const n = countSeats(slug);
+    try { invc.recordSeats(slug, n); } catch (e) { log.error('seat months', slug, e.message); }
     // the most people each month: what a company paying by bank transfer is invoiced for, so archiving
     // people the day before the invoice and bringing them back after saves nothing
     const month = iso().slice(0, 7);
@@ -363,7 +368,7 @@ function createPlatform(opts) {
       grace_ends_at: r.grace_ends_at, grace_days: P.GRACE_DAYS, paused_at: r.paused_at, closing_at: r.closing_at, closed_at: r.closed_at, delete_after: r.delete_after, paid_through: r.paid_through,
       card: r.card_last4 ? { brand: r.card_brand, last4: r.card_last4, exp: r.card_exp } : null, has_subscription: !!r.stripe_subscription,
       owed: r.status === 'past_due' && failed ? { amount_cents: failed.amount_cents, currency: failed.currency, at: failed.at, next_try_at: failed.next_try_at, failure: failed.failure } : null,
-      next, payments: pays, stripe_ready: stripe.ready,
+      next, payments: pays, stripe_ready: stripe.ready, invoicing: r.manual_billing ? invc.ownerInfo(slug) : null,
       each_cents: Math.round(eachCents(r) / (r.interval === 'year' ? 12 : 1)), custom: r.custom_cents != null, legacy: !P.ORDER.includes(r.plan),
       plans: [...new Set([...P.ORDER, r.plan, ...(r.pending_plan ? [r.pending_plan] : [])])].filter((k) => P.PLANS[k]).map((k) => ({ id: k, name: P.PLANS[k].name, blurb: P.PLANS[k].blurb, year_cents: P.offers(k, 'year') ? eachCents(r, k, 'year') : null, month_cents: P.offers(k, 'month') ? eachCents(r, k, 'month') : null, features: P.featuresOf(k) })),
     };
@@ -500,6 +505,7 @@ function createPlatform(opts) {
     const t = now();
     setRow(slug, { status: 'closed', closed_at: iso(t), closing_at: null, delete_after: iso(t + P.KEEP_DAYS * DAY), paused_plan: row(slug).plan });
     event(slug, 'closed', why);
+    invc.finalInvoice(slug, why).catch((e) => log.error('final invoice', slug, e.message));
     stopTracking(slug, why);
     const app = tenantApp(slug);
     if (app) { app.db.prepare('DELETE FROM sessions').run(); app.db.prepare('DELETE FROM client_sessions').run(); app.ctx.emitAll('me'); }
@@ -642,7 +648,8 @@ function createPlatform(opts) {
             const app = tenantApp(r.slug);
             const secs = app ? (app.db.prepare("SELECT COALESCE(SUM((julianday(COALESCE(ended_at, ?)) - julianday(started_at)) * 86400), 0) AS s FROM time_entries").get(iso(t)) || {}).s : 0;
             const seats = Math.max(1, countSeats(r.slug));
-            await mailer.send('trial_ending', r.owner_email, { ...owner, cards: stripe.ready, trialEnds: r.trial_ends_at, hours: secs > 3600 ? Math.round(secs / 3600).toLocaleString('en-US') : null, planName: `${P.PLANS[r.plan].name}`, seats, price: `${money(seats * P.seatCents(r.plan, r.interval))} a ${r.interval}` }, r.slug);
+            const tp = r.manual_billing ? invc.priceFor(r, invc.localDay(r.slug).slice(0, 7)) : null;   // paying by transfer: their own price, invoiced monthly
+            await mailer.send('trial_ending', r.owner_email, { ...owner, cards: r.manual_billing ? false : stripe.ready, trialEnds: r.trial_ends_at, hours: secs > 3600 ? Math.round(secs / 3600).toLocaleString('en-US') : null, planName: `${P.PLANS[r.plan].name}`, seats, price: tp ? `${invc.fmt(seats * tp.amount, tp.currency)} a month (${invc.fmt(tp.amount, tp.currency)} a person), invoiced on the 1st for the month before` : `${money(seats * P.seatCents(r.plan, r.interval))} a ${r.interval}` }, r.slug);
           }
           // Without card payments set up, nobody could have paid: the trial isn't cut off. The console
           // admins are told once, and they bill by invoice, make it free, or decide what happens next.
@@ -691,6 +698,7 @@ function createPlatform(opts) {
         }
       } catch (e) { log.error('sweep', r.slug, e.message); }
     }
+    try { await invc.sweep(); } catch (e) { log.error('invoices', e.message); }
     eraseRemoved();
     // when each company was last used (for your console)
     for (const [slug, app] of tenants) {
@@ -733,7 +741,7 @@ function createPlatform(opts) {
     const each = eachCents(r);
     const monthly = r.comped ? 0 : Math.round((r.seats || 0) * (r.interval === 'year' ? each / 12 : each));
     const late = store.prepare("SELECT at FROM payments WHERE slug = ? AND status = 'failed' ORDER BY at DESC LIMIT 1").get(r.slug);
-    return { people_limit: Number.isInteger(r.people_limit) && r.people_limit > 0 ? r.people_limit : null, channel: r.channel === 'early' ? 'early' : 'stable', slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: r.seats_peak_month === iso().slice(0, 7) ? Math.max(r.seats_peak || 0, r.seats || 0) : r.seats || 0, seats_peak_last: r.seats_peak_month === iso().slice(0, 7) ? r.seats_peak_last || 0 : r.seats_peak || 0, monthly_cents: ['active', 'past_due'].includes(r.status) ? monthly : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
+    return { people_limit: Number.isInteger(r.people_limit) && r.people_limit > 0 ? r.people_limit : null, channel: r.channel === 'early' ? 'early' : 'stable', slug: r.slug, name: r.name, address: hostOf(r.slug), url: urlOf(r.slug), country: (byCode(r.country) || {}).name || r.country, owner_email: r.owner_email, owner_name: r.owner_name, status: r.status, plan: r.plan, interval: r.interval, seats: r.seats, seats_peak: (() => { const m = invc.localDay(r.slug).slice(0, 7); return Math.max(invc.seatsIn(r.slug, m) || 0, r.seats || 0); })(), seats_peak_last: (() => { const d = invc.localDay(r.slug); const pm = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7); return invc.seatsIn(r.slug, pm) || 0; })(), invoice_price: r.manual_billing ? (() => { const pr = invc.priceFor(r, invc.localDay(r.slug).slice(0, 7)); return { currency: pr.currency, amount: pr.amount, text: invc.fmt(pr.amount, pr.currency), monthly: Math.round((r.seats || 0) * pr.amount), monthly_text: invc.fmt(Math.round((r.seats || 0) * pr.amount), pr.currency) }; })() : null, monthly_cents: ['active', 'past_due'].includes(r.status) && !(r.manual_billing && invc.priceFor(r, invc.localDay(r.slug).slice(0, 7)).currency !== 'usd') ? (r.manual_billing ? Math.round((r.seats || 0) * invc.priceFor(r, invc.localDay(r.slug).slice(0, 7)).amount) : monthly) : 0, after_trial_cents: r.status === 'trial' ? monthly : 0, comped: !!r.comped, manual_billing: !!r.manual_billing, each_cents: Math.round(each / (r.interval === 'year' ? 12 : 1)), custom_cents: r.custom_cents, custom_note: r.custom_note, list_cents: P.seatCents(P.DEFAULT_PLAN, 'month'), legacy: !P.ORDER.includes(r.plan), plan_name: (P.PLANS[r.plan] || {}).name || r.plan, pending_plan: r.pending_plan, trial_ends_at: r.trial_ends_at, grace_ends_at: r.grace_ends_at, paused_at: r.paused_at, closing_at: r.closing_at, delete_after: r.delete_after, created_at: r.created_at, last_used_at: lastUsed(r), trial_days: P.TRIAL_DAYS, failed_at: late ? late.at : null, due_for_deletion: !!(r.delete_after && Date.parse(r.delete_after) <= now() && paused(r)), removable: removable(r), never_paid: neverPaid(r), demo: !!r.demo, demo_left: r.demo && r.status === 'trial' && r.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(r.trial_ends_at) - now()) / DAY)) : null, demo_samples: !!(r.demo && (() => { const a = tenantApp(r.slug); return a && a.ctx.cfg.demoSample; })()), owner_waiting: r.demo ? (() => { const a = tenantApp(r.slug); const o = a && a.db.prepare("SELECT must_change_pw FROM users WHERE role = 'owner' ORDER BY id LIMIT 1").get(); return !!(o && o.must_change_pw); })() : false };
   };
 
   // ---------------- the plain address and the console: their API ----------------
@@ -1058,6 +1066,7 @@ function createPlatform(opts) {
       mrr_cents: paying.reduce((a, c) => a + c.monthly_cents, 0), paid_30d_cents: last, paid_prev_30d_cents: before,
       paying: paying.length, trials: list.filter((c) => c.status === 'trial' && !c.demo).length, demos: list.filter((c) => c.demo).length, trials_ending_week: list.filter((c) => c.status === 'trial' && !c.demo && c.trial_ends_at && Date.parse(c.trial_ends_at) - now() < 7 * DAY).length,
       people: paying.reduce((a, c) => a + (c.seats || 0), 0), attention: list.filter((c) => c.status === 'past_due' || c.due_for_deletion).length,
+      invoices_late: (() => { try { return invc.list(new URLSearchParams('show=late&limit=10')).counts.late; } catch { return 0; } })(), transfer_companies: list.filter((c) => c.manual_billing && !c.demo && !c.comped).map((c) => ({ slug: c.slug, name: c.name })),
       companies: list, mail: mailer.configured, payments: stripe.ready, signup: signupMode,
       requests_waiting: store.prepare("SELECT COUNT(*) AS n FROM access_requests WHERE status = 'waiting'").get().n,
       months: (() => {
@@ -1167,14 +1176,19 @@ function createPlatform(opts) {
     event(r.slug, 'price', `${cents == null ? 'List price' : `$${(cents / 100).toFixed(2)} a person a month`}${note ? `: ${note}` : ''} by ${who}`);
     return companyOut(row(r.slug));
   });
-  on('POST', '/api/console/companies/:slug/flags', ({ req, params, body }) => {
+  on('POST', '/api/console/companies/:slug/flags', async ({ req, params, body }) => {
     const who = consoleUser(req);
     const r = row(params.slug);
     need(r && r.status !== 'deleted', 404, 'No such company');
     const f = {};
     if (body.comped != null) f.comped = body.comped ? 1 : 0;
     if (body.manual_billing != null) f.manual_billing = body.manual_billing ? 1 : 0;
+    // never billed twice: a card subscription still running has to end before invoices start
+    if (f.manual_billing === 1 && !r.manual_billing) need(!(r.stripe_subscription && ['active', 'past_due', 'trialing', 'unpaid'].includes(r.stripe_status)), 409, `${r.name} still has a card subscription. Cancel it in Stripe (or let them close it) before switching to bank transfer, so they aren’t charged twice.`);
+    // back to a card (or off): the days since the last invoice are invoiced now
+    if (f.manual_billing === 0 && r.manual_billing) await invc.finalInvoice(r.slug, `Switched off bank transfer by ${who}`);
     setRow(r.slug, f);
+    if (f.manual_billing === 1 && !r.manual_billing) invc.transferOn(row(r.slug));
     if (f.comped || f.manual_billing) { const fresh = row(r.slug); if (fresh.status === 'paused' && !fresh.closed_at) markActive(r.slug, f.comped ? 'Made free' : 'Paid by bank transfer'); }
     event(r.slug, 'flags', `${JSON.stringify(f)} by ${who}`);
     return companyOut(row(r.slug));
@@ -1196,6 +1210,64 @@ function createPlatform(opts) {
     app.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(o.id);   // anyone signed in with the old one is signed out
     return password;
   }
+  // ---------------- invoices (companies paying by bank transfer) ----------------
+  const invId = (p) => { const id = Number(p.id); need(Number.isInteger(id) && id > 0, 404, 'No such invoice'); return id; };
+  const transferCo = (slug) => { const r = row(slug); need(r && r.status !== 'deleted', 404, 'No such company'); return r; };
+  on('GET', '/api/console/invoices', ({ req, query }) => { consoleUser(req); return invc.list(query); });
+  on('GET', '/api/console/invoices/:id', ({ req, params }) => { consoleUser(req); return invc.detail(invId(params)); });
+  on('GET', '/api/console/invoices/:id/pdf', ({ req, params }) => {
+    consoleUser(req);
+    const i = invc.get(invId(params)); need(i, 404, 'No such invoice');
+    return { raw: invc.pdfOf(i.id), type: 'application/pdf', headers: { 'Content-Disposition': `attachment; filename="${i.number}.pdf"`, 'Cache-Control': 'private, no-store' } };
+  });
+  on('POST', '/api/console/invoices/:id/pay', async ({ req, params, body }) => invc.pay(invId(params), body, consoleUser(req)));
+  on('POST', '/api/console/invoices/:id/cancel', async ({ req, params, body }) => invc.cancel(invId(params), body, consoleUser(req)));
+  on('POST', '/api/console/invoices/:id/send', async ({ req, params }) => {
+    const who = consoleUser(req);
+    const i = invc.get(invId(params)); need(i, 404, 'No such invoice');
+    need(i.status === 'open', 409, 'Only an invoice still to be paid is sent again');
+    need(mailer.configured, 409, 'Sending email isn’t set up on the server yet');
+    const r = await invc.sendEmail(i, 'invoice_new');
+    event(i.slug, 'invoice.sent', `${i.number} sent again by ${who}`);
+    need(r && r.ok, 502, `It couldn’t be sent: ${(r && r.error) || 'the mail server refused it'}`);
+    return invc.detail(i.id);
+  });
+  on('GET', '/api/console/invoice-settings', ({ req }) => { consoleUser(req); return { ...invc.settings(), mail: mailer.configured, blockers: { usd: invc.blockers('usd'), pkr: invc.blockers('pkr') } }; });
+  on('POST', '/api/console/invoice-settings', ({ req, body }) => { const who = consoleUser(req); invc.saveSettings(body, who); return { ...invc.settings(), mail: mailer.configured, blockers: { usd: invc.blockers('usd'), pkr: invc.blockers('pkr') } }; });
+  on('POST', '/api/console/invoice-settings/sample', async ({ req }) => {
+    const who = consoleUser(req);
+    need(mailer.configured, 409, 'Sending email isn’t set up on the server yet, so nothing can be sent');
+    const r = await invc.sample(who);
+    need(r && r.ok, 502, `It couldn’t be sent: ${(r && r.error) || 'the mail server refused it'}`);
+    return { sent_to: who };
+  });
+  on('GET', '/api/console/companies/:slug/invoicing', ({ req, params }) => { consoleUser(req); return invc.companyBilling(transferCo(params.slug)); });
+  on('POST', '/api/console/companies/:slug/invoicing', ({ req, params, body }) => { const who = consoleUser(req); return invc.saveCompany(transferCo(params.slug), body, who); });
+  on('POST', '/api/console/companies/:slug/invoicing/extras', ({ req, params, body }) => { const who = consoleUser(req); return invc.addExtra(transferCo(params.slug), body, who); });
+  on('DELETE', '/api/console/companies/:slug/invoicing/extras/:id', ({ req, params }) => { const who = consoleUser(req); return invc.removeExtra(transferCo(params.slug), Number(params.id), who); });
+  on('POST', '/api/console/companies/:slug/invoices', async ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = transferCo(params.slug);
+    need(mailer.configured || body.send === false, 409, 'Sending email isn’t set up on the server yet');
+    return invc.manual(r, body, who);
+  });
+  // pausing for a late invoice is your call: read-only until it's paid (marking it paid turns it back on)
+  on('POST', '/api/console/companies/:slug/pause', ({ req, params, body }) => {
+    const who = consoleUser(req);
+    const r = transferCo(params.slug);
+    need(!r.comped && !r.demo, 409, 'A free or demo company isn’t paused for billing');
+    need(!paused(r), 409, `${r.name} is already paused`);
+    markPaused(r.slug, `${String(body.reason || 'Invoice not paid').slice(0, 120)}, by ${who}`);
+    return companyOut(row(r.slug));
+  });
+  on('POST', '/api/console/companies/:slug/resume', ({ req, params }) => {
+    const who = consoleUser(req);
+    const r = transferCo(params.slug);
+    need(r.status === 'paused' && !r.closed_at, 409, `${r.name} isn’t paused`);
+    markActive(r.slug, `Turned back on by ${who}`);
+    return companyOut(row(r.slug));
+  });
+
   on('GET', '/api/console/demos/config', ({ req }) => {
     consoleUser(req);
     return { base_domain: base, countries: COUNTRIES.map((c) => ({ code: c.code, name: c.name })), plans: P.ORDER.map((k) => ({ id: k, name: P.PLANS[k].name })), mail: mailer.configured };
@@ -1348,7 +1420,9 @@ function createPlatform(opts) {
       const rawBody = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : '';
       let body = {};
       if (!r.raw && rawBody) { try { body = JSON.parse(rawBody); } catch { throw new HttpError(400, 'Invalid JSON'); } }
-      send(200, await r.handler({ req, body, rawBody, params, query: url.searchParams }));
+      const result = await r.handler({ req, body, rawBody, params, query: url.searchParams });
+      if (result && result.raw) { res.writeHead(200, { 'Content-Type': result.type || 'application/octet-stream', ...(result.headers || {}), ...SEC }); res.end(result.raw); return; }
+      send(200, result);
     } catch (e) {
       try {
         if (res.headersSent) { res.end(); return; }
@@ -1410,6 +1484,7 @@ function createPlatform(opts) {
       if (a) return a.handle(req, res);
       res.writeHead(404, { 'Content-Type': 'application/json', ...SEC }); res.end('{"error":"Route not found"}'); return;
     }
+    if (url.pathname.startsWith('/invoice/')) return invc.servePublic(req, res, url.pathname, SEC);
     if (url.pathname === '/index.html' || url.pathname === '/app') { res.writeHead(302, { Location: '/signin', ...SEC }); res.end(); return; }
     return serveWeb(req, res, url.pathname, APEX_PAGES);
   }
@@ -1418,7 +1493,7 @@ function createPlatform(opts) {
   const closeServer = server.close.bind(server);
   server.close = (cb) => { clearInterval(sweeper); for (const a of tenants.values()) a.stop(); return closeServer(cb); };
 
-  return { server, handle, store, tenants, tenantApp, row, sweep, onStripeEvent, createCompany, makeHandoff, mailer, urlOf, hostOf, companiesOf, syncSeats, billingInfo };
+  return { server, handle, store, tenants, tenantApp, row, sweep, onStripeEvent, createCompany, makeHandoff, mailer, urlOf, hostOf, companiesOf, syncSeats, billingInfo, invoicing: invc };
 }
 
 module.exports = { createPlatform, RESERVED };

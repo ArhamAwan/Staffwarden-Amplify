@@ -240,6 +240,7 @@ module.exports = (ctx) => {
   const billingOwner = (user) => { realOwner(user); need(T, 404, 'Billing isn’t used on this server'); };
   const planArgs = (b) => [String(b.plan || ''), String(b.interval || '')];
   route('GET', '/api/billing', ({ user }) => { billingOwner(user); return T.billing(); });
+  route('GET', '/api/billing/invoices/:id/pdf', ({ user, params }) => { billingOwner(user); need(T.invoicePdf, 404, 'No invoices here'); return T.invoicePdf(params.id); });
   route('POST', '/api/billing/checkout', async ({ user, body }) => { billingOwner(user); const r = await T.checkout(...planArgs(body)); audit(user, 'billing.checkout', null, `${body.plan} ${body.interval}`); return r; });
   route('POST', '/api/billing/portal', async ({ user }) => { billingOwner(user); return T.portal(); });
   route('POST', '/api/billing/preview', async ({ user, body }) => { billingOwner(user); return T.previewChange(...planArgs(body)); });

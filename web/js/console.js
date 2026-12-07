@@ -4,6 +4,7 @@
 import { owl } from './util.js';
 import { initPickers } from './picker.js';
 import * as ops from './console-ops.js';
+import * as inv from './console-invoices.js';
 initPickers();
 
 const root = document.getElementById('st');
@@ -64,17 +65,19 @@ const ic = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICN[k]
 let env = null;
 // the shell: a side rail with every page, what needs you on each, the service's status and signing out
 let waiting = null;
-const rail = { companies: null, early: null, keyWarn: false };
+const rail = { companies: null, early: null, keyWarn: false, lateInvoices: 0 };
 const NAV = [
   ['companies', '#/', 'Overview', 'M4 12l8-7 8 7M6 10.5V20h12v-9.5'],
   ['requests', '#/requests', 'Requests', 'M4 6h16v12H4zM4 7l8 6 8-6'],
+  ['invoices', '#/invoices', 'Invoices', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3'],
   ['releases', '#/releases', 'Releases', 'M12 3v12M7 10l5 5 5-5M5 21h14'],
   ['encryption', '#/encryption', 'Encryption', 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'],
 ];
-const here = () => (/^#\/requests/.test(location.hash) ? 'requests' : /^#\/encryption/.test(location.hash) ? 'encryption' : /^#\/releases?/.test(location.hash) ? 'releases' : 'companies');
+const here = () => (/^#\/requests/.test(location.hash) ? 'requests' : /^#\/invoices/.test(location.hash) ? 'invoices' : /^#\/encryption/.test(location.hash) ? 'encryption' : /^#\/releases?/.test(location.hash) ? 'releases' : 'companies');
 const navCount = (k) => {
   if (k === 'companies') return rail.companies != null ? `<span class="cn-n">${rail.companies}</span>` : '';
   if (k === 'requests') return waiting ? `<span class="cn-n hot" aria-label="${waiting} waiting">${waiting}</span>` : '';
+  if (k === 'invoices') return rail.lateInvoices ? `<span class="cn-n warm">${rail.lateInvoices} late</span>` : '';
   if (k === 'releases') return rail.early ? `<span class="cn-n warm">${rail.early} early</span>` : '';
   if (k === 'encryption') return rail.keyWarn ? '<span class="cn-dot" role="img" aria-label="needs attention"></span>' : '';
   return '';
@@ -214,7 +217,7 @@ async function overview(quiet = false) {
   const { rel, enc } = extras;
   freshenExtras();
   const first = !lastOverview; lastOverview = d; env = { mail: d.mail, payments: d.payments }; waiting = d.requests_waiting || 0;
-  rail.companies = d.companies.length;
+  rail.companies = d.companies.length; rail.lateInvoices = d.invoices_late || 0; transferList = d.transfer_companies || [];
   const earlyDesk = rel ? rel.releases.filter((r) => r.kind === 'desktop' && r.audience !== 'everyone' && !r.paused && r.version) : [];
   rail.early = earlyDesk.length;
   const keyBackedUp = !enc || !!(enc.backup && enc.backup.password_manager && enc.backup.offline);
@@ -274,7 +277,7 @@ async function overview(quiet = false) {
       <td><div class="co"><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><div><b>${mark(c.name)}</b><span>${mark(c.address)}${c.owner_name ? `, ${mark(c.owner_name)}` : ''}</span></div></div></td>
       <td><span class="cn-st">${statusPill(c)}<span class="plan">${c.demo ? 'Demo' : c.comped ? 'Free' : PLAN[c.plan] || ''}${c.interval === 'month' && !c.comped && !c.demo ? ', monthly' : ''}</span>${trialPct != null ? `<span class="tbar" aria-hidden="true"><i style="width:${trialPct}%"></i></span>` : ''}</span></td>
       <td class="r num">${c.seats || 0}</td>
-      <td class="r num">${c.demo ? '<span class="faint">nothing</span>' : c.monthly_cents ? usd(c.monthly_cents) : c.after_trial_cents ? `<span class="faint">${usd(c.after_trial_cents)} after trial</span>` : '<span class="faint">nothing</span>'}</td>
+      <td class="r num">${c.demo ? '<span class="faint">nothing</span>' : c.manual_billing && c.invoice_price && c.invoice_price.currency !== 'usd' && c.status !== 'trial' ? esc(c.invoice_price.monthly_text) : c.monthly_cents ? usd(c.monthly_cents) : c.after_trial_cents ? `<span class="faint">${usd(c.after_trial_cents)} after trial</span>` : '<span class="faint">nothing</span>'}</td>
       <td>${c.channel === 'early' ? '<span class="chip warm">Early access</span>' : '<span class="faint">Stable</span>'}</td>
       <td>${day(c.created_at)}</td><td>${esc(ago(c.last_used_at))}</td><td class="ch">${ic('chev')}</td></tr>`; }).join('')}</tbody></table>`
       : `<div class="empty"><b>${q ? `Nothing matches “${esc(find)}”` : filter === 'attention' ? 'Nothing needs you' : filter === 'paying' ? 'No paying companies yet' : filter === 'trial' ? 'No trials right now' : filter === 'demos' ? 'No demo companies' : 'No companies yet'}</b>${q ? 'Check the spelling, or clear the search.' : filter === 'all' ? 'Companies appear here as soon as they sign up.' : filter === 'demos' ? 'Make one with New demo company, for someone you’re showing Staffwarden to.' : ''}</div>`;
@@ -339,7 +342,7 @@ async function company(slug, again = false) {
         ${c.removable ? `<button class="cn-btn danger" type="button" data-a="remove">${ic('trash')}Remove</button>` : ''}</div></section>
     ${c.demo ? `<p class="dm-strip rise" style="--i:1">${ic('demo')}<span>A demo for ${esc(c.owner_name || 'them')}. ${c.owner_waiting ? `They haven’t signed in yet.` : 'They’ve signed in and chosen their own password.'} ${c.demo_samples ? 'It has sample people and hours.' : 'No sample data in it.'} Free while it lasts; it pauses on ${day(c.trial_ends_at)}.</span></p>` : ''}
     <div class="kp">
-      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('star')}</span>Plan</div><b class="w">${c.demo ? 'Demo' : c.comped ? 'Free' : c.custom_cents != null ? 'Custom price' : PLAN[c.plan]}</b><span class="kp-s">${c.demo ? 'Never billed' : c.comped ? 'Every feature, nothing charged' : `${usd(c.each_cents)} a person a month${c.interval === 'year' ? ', paid yearly' : ''}`}</span></div>
+      <div class="rise" style="--i:2"><div class="kp-h"><span class="cn-ic">${ic('star')}</span>Plan</div><b class="w">${c.demo ? 'Demo' : c.comped ? 'Free' : c.manual_billing ? 'By invoice' : c.custom_cents != null ? 'Custom price' : PLAN[c.plan]}</b><span class="kp-s">${c.demo ? 'Never billed' : c.comped ? 'Every feature, nothing charged' : c.manual_billing && c.invoice_price ? `${esc(c.invoice_price.text)} a person a month, bank transfer` : `${usd(c.each_cents)} a person a month${c.interval === 'year' ? ', paid yearly' : ''}`}</span></div>
       <div class="rise" style="--i:3"><div class="kp-h"><span class="cn-ic b">${ic('ppl')}</span>${c.demo ? 'People in it' : 'People paid for'}</div><b class="num" data-count="${c.seats || 0}">${c.seats || 0}</b><span class="kp-s">${c.demo ? (c.demo_samples ? 'Mostly samples, never billed' : 'Never billed') : c.manual_billing ? `Most this month ${c.seats_peak}${c.seats_peak_last ? `, last month ${c.seats_peak_last}` : ''}. Invoice for the most.` : c.monthly_cents ? `${usd(c.monthly_cents)} a month` : c.after_trial_cents ? `${usd(c.after_trial_cents)} a month after the trial` : 'Nothing charged now'}</span></div>
       <div class="rise" style="--i:4"><div class="kp-h"><span class="cn-ic g">${ic('money')}</span>Paid so far</div><b class="num" data-count="${c.paid_total_cents}" data-fmt="usd">${usd(c.paid_total_cents)}</b><span class="kp-s">${paid} payment${paid === 1 ? '' : 's'}${waiting ? `, ${waiting} declined` : ''}</span></div>
       <div class="rise" style="--i:5"><div class="kp-h"><span class="cn-ic a">${ic('clock')}</span>Last used</div><b class="w">${esc(ago(c.last_used_at).replace(/^./, (x) => x.toUpperCase()))}</b><span class="kp-s">${c.tracked_today ? `${c.tracked_today} tracked time in the last day` : 'Nobody tracked time in the last day'}</span></div>
@@ -350,7 +353,7 @@ async function company(slug, again = false) {
         <section class="panel rise" style="--i:6" id="cap-panel" hidden></section>
         <section class="panel rise" style="--i:6" id="blk-panel" hidden></section>
         ${limitBox(c)}
-        ${c.demo || c.comped ? '' : priceBox(c)}
+        ${c.demo || c.comped ? '' : c.manual_billing ? '<section class="panel rise iv-co" style="--i:6" id="inv-panel"><h2>Billing by invoice</h2><p class="cn-note">Loading…</p></section>' : priceBox(c)}
         <section class="panel rise" style="--i:6" data-flow><h2>Payments</h2>${c.payments.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>What</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${c.payments.map((p) => `<tr><td>${day(p.at)}</td><td>${esc(p.description || '')}</td><td class="r num">${usd(p.amount_cents)}</td><td>${p.status === 'paid' ? '<span class="pill green"><i></i>Paid</span>' : '<span class="pill red"><i></i>Declined</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:18px 8px"><b>No payments yet</b>${c.demo ? 'A demo is never billed.' : c.status === 'trial' ? `Their first bill comes when the trial ends, ${day(c.trial_ends_at)}.` : ''}</div>`}</section>
         <section class="panel rise" style="--i:7" data-flow><h2>Emails sent</h2>${c.mail.length ? `<ul class="mails">${c.mail.map((m) => `<li class="${m.ok ? '' : 'bad'}"><span class="cn-ev ${m.ok ? '' : 'r'}">${ic('mail')}</span><span class="k">${esc(m.kind.replace(/_/g, ' '))}</span><span class="to">${esc(m.to_addr)}${m.ok ? '' : `, failed: ${esc(m.error || '')}`}</span><time>${day(m.at)}</time></li>`).join('')}</ul>` : '<p class="cn-note">None yet.</p>'}</section>
       </div>
@@ -408,7 +411,13 @@ async function company(slug, again = false) {
     }
     if (a === 'real' && await confirmDlg({ title: `Make ${esc(c.name)} a real account?`, text: `The sample people and their hours are taken out. What ${esc(first)} added stays. The demo banner goes, and a normal ${c.trial_days || 7}-day trial starts today.`, action: 'Make it real', safe: true })) return act(b, 'make-real', {}, `${c.name} is a real account now`);
     if (a === 'comp') return act(b, 'flags', { comped: !c.comped }, c.comped ? `${c.name} pays again from its next bill` : `${c.name} is free now`);
-    if (a === 'man') return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
+    if (a === 'man') {
+      const text = c.manual_billing
+        ? `${esc(c.name)} goes back to paying by card. The days since their last invoice are invoiced now, and no more invoices are made.`
+        : `From now on ${esc(c.name)} is invoiced on the 1st of each month for the month before: the most people they had × their price, due in 7 days. ${c.status === 'trial' ? `Billing starts when the trial ends, ${day(c.trial_ends_at)}, so the first invoice covers the rest of that month.` : 'Billing starts today, so the first invoice covers the rest of this month.'} Set their price and billing email on this page next.`;
+      if (!await confirmDlg({ title: c.manual_billing ? `Stop invoicing ${esc(c.name)}?` : `Invoice ${esc(c.name)} by bank transfer?`, text, action: c.manual_billing ? 'Stop and send the last invoice' : 'Start invoicing', safe: !c.manual_billing })) return;
+      return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
+    }
     if (a === 'remove' && await confirmDlg({ title: `Remove ${c.name}?`, text: `${c.never_paid ? `${esc(c.name)} never paid, so it can go now. ` : ''}Its address stops working and everyone there is signed out. The folder moves out of the service, to <b>removed/</b> on the server; it isn’t erased, so it can still be restored by hand.`, word: c.slug, action: 'Remove the company' })) {
       b.disabled = true;
       try { await call('POST', `/api/console/companies/${encodeURIComponent(slug)}/remove`, { confirm: c.slug }); toast(`${c.name} was removed`); lastOverview = null; location.hash = '#/'; }
@@ -417,6 +426,7 @@ async function company(slug, again = false) {
   }));
   ops.mountCapabilities(opsApi, slug, c);
   ops.mountBlackout(opsApi, slug, c);
+  if (c.manual_billing && !c.demo && !c.comped) inv.mountCompany(opsApi, slug, c, () => company(slug, true));
   balanceCols(root);
 }
 
@@ -675,13 +685,22 @@ function demoDone() {
   history.replaceState(null, '', '#/demo/ready');
 }
 
-const opsApi = { call, top, get root() { return root; }, esc, toast, wireOut, get signOut() { return signOut; }, enter, skeleton, confirmDlg, rail, refreshRail, ago };
+// a file from the console's API (an invoice PDF): fetched with the sign-in, then saved
+async function download(url, filename) {
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) { let m = 'It couldn’t be downloaded'; try { m = (await r.json()).error || m; } catch { /* not json */ } throw new Error(m); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+let transferList = null;
+const opsApi = { call, top, get root() { return root; }, esc, toast, wireOut, get signOut() { return signOut; }, enter, skeleton, confirmDlg, rail, refreshRail, ago, download, get transferList() { return transferList; }, set transferList(v) { transferList = v; } };
 function route() {
   if (!token) return signIn();
   const on = here(); root.querySelectorAll('.cn-nav a').forEach((a, i) => { if (NAV[i] && NAV[i][0] === on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const m = /^#\/c\/([a-z0-9-]+)/.exec(location.hash);
   window.scrollTo(0, 0);
   if (/^#\/requests/.test(location.hash)) return requests();
+  if (location.hash === '#/invoices/details') return inv.detailsPage(opsApi);
+  if (/^#\/invoices/.test(location.hash)) return inv.invoicesPage(opsApi);
   if (location.hash === '#/encryption') return ops.encryptionPage(opsApi);
   if (location.hash === '#/releases') return ops.releasesPage(opsApi);
   { const rm = /^#\/release\/([\w.-]+)/.exec(location.hash); if (rm) return ops.releaseDetail(opsApi, rm[1]); }
