@@ -230,7 +230,7 @@ export async function detailsPage(api, again = false) {
         ${f('business', 'Business name', s.business, { ph: 'Amplify Media Technologies', max: 120 })}
         ${f('address', 'Address', s.address, { area: true, ph: 'Street, city, country' })}
         <div class="rq-2">${f('tax_no', 'Tax number (optional)', s.tax_no, { ph: 'NTN', max: 60 })}${f('days', 'Days to pay, for new companies', s.days, { num: true, max: 2 })}</div>
-        ${f('prefix', 'Number prefix', s.prefix, { max: 8, hint: `Invoices are numbered ${E(s.prefix)}-${year}-0001, ${E(s.prefix)}-${year}-0002…, starting again each year. A number is never reused.` })}
+        <p class="cn-note">Invoice numbers are made for you, in order: <span class="nw">${E(s.prefix)}-${year}-0001</span>, <span class="nw">${E(s.prefix)}-${year}-0002</span>…, starting again each year. A number is never reused, even when an invoice is cancelled.</p>
         <p class="cn-note">Tax is set per company, on its page: some pay it and some don’t.</p>
       </section>
       <div class="iv-stack">
@@ -245,7 +245,7 @@ export async function detailsPage(api, again = false) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = (n) => form.elements[n] ? form.elements[n].value : undefined;
-    const body = { business: v('business'), address: v('address'), tax_no: v('tax_no'), days: v('days'), prefix: v('prefix'), banks: { pkr: { bank: v('pkr_bank'), title: v('pkr_title'), number: v('pkr_number'), iban: v('pkr_iban') }, usd: { bank: v('usd_bank'), title: v('usd_title'), number: v('usd_number'), iban: v('usd_iban'), swift: v('usd_swift') } } };
+    const body = { business: v('business'), address: v('address'), tax_no: v('tax_no'), days: v('days'), banks: { pkr: { bank: v('pkr_bank'), title: v('pkr_title'), number: v('pkr_number'), iban: v('pkr_iban') }, usd: { bank: v('usd_bank'), title: v('usd_title'), number: v('usd_number'), iban: v('usd_iban'), swift: v('usd_swift') } } };
     try { await call('POST', '/api/console/invoice-settings', body); toast('Invoice details saved'); detailsPage(api, true); } catch (err) { toast(err.message, true); }
   });
   const sb = api.root.querySelector('#iv-sample');
