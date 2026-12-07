@@ -327,7 +327,8 @@ html.solid .pn { border-radius: 0; border: 0; }
 
 /* the first moment after opening, before anything is known: the mark and a thin moving line, never a blank window */
 .bootsplash { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; animation: bsIn .3s .15s both; }
-.bootsplash .bs-mark { width: 44px; height: 44px; border-radius: 12px; background: var(--pris); border: 1px solid var(--prie); }
+.bootsplash .bs-mark { width: 56px; height: 56px; border-radius: 14px; background: #1A1238; border: 1px solid var(--prie); display: grid; place-items: center; }
+.bootsplash .bs-mark svg { width: 46px; height: 46px; }
 .bootsplash .bs-bar { width: 120px; height: 3px; border-radius: 2px; background: var(--edge); overflow: hidden; }
 .bootsplash .bs-bar i { display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--prit); animation: bsRun 1.1s ease-in-out infinite; }
 @keyframes bsIn { from { opacity: 0; } }
