@@ -15,7 +15,7 @@ const { hashPassword } = require('../auth');
 const caps = require('../platform/capabilities');
 
 test('a normal company (empty bag) reads exactly as today', () => {
-  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false, apply_managers: false, no_how_to: false });
+  assert.deepEqual(caps.read(null), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false, apply_managers: false, no_how_to: false, no_open_web: false });
   assert.equal(caps.anyOn('{}'), false);
   assert.equal(caps.anyOn('{"hide_from_staff":true}'), true);
 });
@@ -40,6 +40,13 @@ test('no_how_to hides the Settings "How it works" link for staff only, and never
     assert.equal(emp.capabilities.no_how_to, true, 'staff: the Settings link is hidden');
     assert.equal(mgr.capabilities.no_how_to, false, 'a manager keeps the link');
     assert.equal(mgr.staff_rules.no_how_to, true, 'the owner/manager sees it listed in the staff rules');
+    // the sibling flag that drops the "Open the website" shortcut behaves the same way
+    bag.no_open_web = true;
+    emp = await ok('GET', '/api/me', { token: tokens.emp });
+    mgr = await ok('GET', '/api/me', { token: tokens.mgr });
+    assert.equal(emp.capabilities.no_open_web, true, 'staff: the website shortcut is hidden');
+    assert.equal(mgr.capabilities.no_open_web, false, 'a manager keeps it');
+    assert.equal(mgr.staff_rules.no_open_web, true);
     // the consent gate is untouched: the flag does not consent on anyone's behalf
     assert.notEqual(emp.capabilities.no_how_to, undefined);
   } finally { await env.close(); }
@@ -182,7 +189,7 @@ test('the console writes one company only, logs it, and never touches another co
     assert.equal(upd.flags.hide_from_staff, true); assert.equal(upd.flags.no_breaks, false); assert.equal(upd.any_on, true);
     // beta is byte-for-byte untouched
     assert.equal((await call('GET', '/api/console/companies/beta/capabilities')).any_on, false);
-    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false, apply_managers: false, no_how_to: false });
+    assert.deepEqual(P.tenantApp('beta').ctx.capabilities(), { hide_from_staff: false, silent: false, auto_start: false, no_stop: false, no_breaks: false, quiet: false, short_intro: false, lock_on_break: false, no_tours: false, web_consent: false, no_test_shot: false, no_quit: false, apply_managers: false, no_how_to: false, no_open_web: false });
     // alpha's own app reads it, and the change is in alpha's event log
     assert.equal(P.tenantApp('alpha').ctx.capabilities().hide_from_staff, true);
     const d = await call('GET', '/api/console/companies/alpha');

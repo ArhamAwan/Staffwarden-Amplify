@@ -63,6 +63,7 @@ function taskName(id) {
 async function loadAll() {
   info = await API.panelInfo();
   $('quit').hidden = !!(info && info.quitLockedUntil);   // the no_quit rule: no Quit during the shift
+  $('dash').hidden = !!(info && info.capabilities && info.capabilities.no_open_web);   // the no_open_web rule: no "Open the website" link
   if (info && info.loggedIn && info.consented) {
     const [t, p] = await Promise.all([API.myTasks(), API.projects()]);
     tasks = Array.isArray(t) ? t : []; projects = Array.isArray(p) ? p : [];

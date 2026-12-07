@@ -9,7 +9,7 @@
 set -euo pipefail
 KEY="$1"; OUT="$2"; V="$3"
 DIST="$(cd "$(dirname "$0")/../desktop/dist" && pwd)"
-mkdir -p "$OUT"
+mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"   # absolute, so the zip step (run after cd into a temp dir) writes to the right place
 for pair in arm64:AppleSilicon x64:Intel; do
   arch="${pair%%:*}"; name="${pair##*:}"
   work="$(mktemp -d)"

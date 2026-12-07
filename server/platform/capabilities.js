@@ -42,6 +42,8 @@
 //                    touch the first-run consent screen or the re-accept-on-change: every employee is still shown
 //                    what is recorded and still agrees before tracking starts, and again whenever capture changes.
 //                    It only removes the always-available link to re-read the walkthrough from Settings.
+//   no_open_web      desktop app, staff: removes the “Open the website” item from the app menu and the tray panel.
+//                    The website still exists and staff can open it in a browser; this only drops the shortcut.
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
@@ -66,6 +68,7 @@ const FLAGS = {
   no_quit: { def: false, owner: true, label: 'Can’t quit during the shift' },
   apply_managers: { def: false, owner: true, label: 'Apply to managers too' },
   no_how_to: { def: false, owner: true, label: 'No “How it works” link in Settings' },
+  no_open_web: { def: false, owner: true, label: 'No “Open the website” link' },
 };
 const KEYS = Object.keys(FLAGS);
 

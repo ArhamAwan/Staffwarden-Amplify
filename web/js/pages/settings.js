@@ -316,6 +316,7 @@ function staffRules() {
     r.apply_managers && ['user', 'Managers too', 'The timer rules above also apply to managers. They keep everything else a manager can do.'],
     r.short_intro && ['help', 'Shorter welcome screen', 'New staff get a one-screen welcome instead of the step-by-step walkthrough. The full “How it works” stays in the app’s Settings.'],
     r.no_how_to && ['help', 'No “How it works” link', 'The “How it works” link is removed from the desktop app’s Settings. Staff still read and agree to what’s recorded before tracking starts, and again when it changes.'],
+    r.no_open_web && ['ext', 'No “Open the website” link', 'The “Open the website” shortcut is removed from the desktop app’s menu and tray. Staff can still reach the website in a browser.'],
   ].filter(Boolean);
   if (!on.length) return '';
   return html`<section class="panel sx-rules" aria-labelledby="sx-rules-h"><header><h2 id="sx-rules-h">Rules for your staff</h2><p>Set for your company by Staffwarden. You and your managers keep every control. To change them, contact Staffwarden.</p></header>

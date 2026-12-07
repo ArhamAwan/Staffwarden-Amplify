@@ -635,7 +635,7 @@ function renderOverlay() {
       me && me.capabilities && (me.capabilities.hide_shots || me.capabilities.no_test_shot) ? null : mi('camera', 'Test a screenshot', () => { closeOverlay(false); testCapture(); }, { disabled: st.screenPermission !== 'granted' }),
       mi('gear', 'Settings', () => { openOverlay('settings', $('menubtn')); }),
       el('div', { class: 'sepl', role: 'separator' }),
-      mi('ext', 'Open the website', () => { closeOverlay(); API.openDashboard(); }),
+      me && me.capabilities && me.capabilities.no_open_web ? null : mi('ext', 'Open the website', () => { closeOverlay(); API.openDashboard(); }),
       mi('out', 'Sign out', async () => { closeOverlay(false); const r = await API.logout(); if (r.error) toast(r.error); else boot(); }, { disabled: active, hint: active ? 'Stop first' : '' }));
     ov.append(pop); menuKeys(pop);
   } else if (overlay === 'reasons') {
