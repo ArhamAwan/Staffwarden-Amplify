@@ -247,3 +247,13 @@ test('the dollar rate for switching to PKR, and a test invoice emailed only to y
   assert.equal(last.attachments.length, 1);
   assert.equal((await con('GET', '/api/console/invoices?show=all')).rows.length, before);
 });
+
+test('a test invoice still shows something for a company on its trial with nobody on it', async () => {
+  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name: 'Tess Tee', email: 'tess@trial.test', password: 'a-long-pass-123' } });
+  await ok(apex, 'POST', '/api/platform/signup/verify', { body: { token: s.token, code: codeFor('tess@trial.test') } });
+  await ok(apex, 'POST', '/api/platform/signup/company', { body: { token: s.token, company: 'Trial Co', slug: 'trialco', country: 'PK', size: '1-10' } });
+  await con('POST', '/api/console/companies/trialco/flags', { manual_billing: true });
+  const r = await con('POST', '/api/console/companies/trialco/invoicing/test');
+  assert.ok(r.notes.length >= 1, JSON.stringify(r));
+  assert.match(r.amount, /\$/);
+});

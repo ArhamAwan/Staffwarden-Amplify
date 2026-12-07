@@ -155,11 +155,11 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   }
 
   // the lines for a month (nothing is saved)
-  function compute(r, month) {
+  function compute(r, month, { minPeople = 0 } = {}) {
     const price = priceFor(r, month), cur = price.currency;
     const span = billableDays(r, month);
     if (span.days <= 0) return null;
-    const people = seatsIn(r.slug, month) ?? countSeats(r.slug);
+    const people = Math.max(minPeople, seatsIn(r.slug, month) ?? countSeats(r.slug));
     const lines = [];
     const part = span.days < span.of;
     const base = round(people * price.amount * (span.days / span.of), cur);
@@ -653,18 +653,23 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   // isn't billed), emailed with its real PDF to you alone: not saved, not numbered, nobody billed
   async function testFor(r, to) {
     need(mailer.configured, 409, 'Sending email isn’t set up on the server yet, so nothing can be sent');
-    const rr = { ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at };
+    // a test always shows an invoice: last month's, else this month's; still on a trial (nothing billed yet)
+    // shows a whole month, and nobody on it yet shows 1 person, said so in the email
     const m = localDay(r.slug).slice(0, 7);
-    let month = monthAdd(m, -1), calc = compute(rr, month);
-    if (!calc || calc.total <= 0) { month = m; calc = compute(rr, month); }
-    need(calc && calc.total > 0, 409, 'There’s nothing to bill yet: no paid days or no people');
+    const notes = [];
+    let use = { ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at };
+    let month = monthAdd(m, -1), calc = compute(use, month);
+    if (!calc || calc.total <= 0) { month = m; calc = compute(use, month); }
+    if (!calc) { use = { ...r, billing_starts: null, billing_ends: null }; calc = compute(use, month); if (calc) notes.push('They aren’t billed for any of this month yet (still on the trial), so this shows a whole month.'); }
+    if (calc && calc.seats === 0) { calc = compute(use, month, { minPeople: 1 }); notes.push('Nobody is on it yet, so this shows 1 person.'); }
+    need(calc && calc.total > 0, 409, 'Their price is 0, so there’s nothing to show. Give them a price first.');
     const s = settings();
     const fake = { id: -1, slug: r.slug, number: `${s.prefix}-TEST`, currency: calc.currency, total: calc.total, paid: 0, subtotal: calc.subtotal, tax: calc.tax, tax_pct: calc.tax_pct, status: 'open', issued_on: localDay(r.slug), due_on: addDays(localDay(r.slug), daysToPay(r)), emails: JSON.stringify(emailsOf(r)), billed_to: r.inv_billed_to || '', company_name: r.name, note: null };
     const buf = pdf(fake, calc.lines, []);
-    const res = await mailer.send('invoice_test', [to], { company: r.name, month: monthLabel(month), amount: fmt(calc.total, calc.currency), real: r.inv_auto ? dayLong(`${monthAdd(month, 1)}-01`) : null, to: recipients(r).join(', ') }, r.slug, { attachments: [{ filename: `${r.slug}-${month}-test.pdf`, type: 'application/pdf', content: buf }] });
+    const res = await mailer.send('invoice_test', [to], { company: r.name, month: monthLabel(month), amount: fmt(calc.total, calc.currency), real: r.inv_auto ? dayLong(`${monthAdd(month, 1)}-01`) : null, to: recipients(r).join(', '), notes }, r.slug, { attachments: [{ filename: `${r.slug}-${month}-test.pdf`, type: 'application/pdf', content: buf }] });
     need(res && res.ok !== false, 502, `The email didn’t send: ${(res && res.error) || 'unknown error'}`);
     event(r.slug, 'invoice.test', `Test invoice for ${monthLabel(month)} (${fmt(calc.total, calc.currency)}) emailed to ${to}`);
-    return { ok: true, to, month: monthLabel(month), amount: fmt(calc.total, calc.currency) };
+    return { ok: true, to, month: monthLabel(month), amount: fmt(calc.total, calc.currency), notes };
   }
 
   return {

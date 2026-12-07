@@ -328,7 +328,7 @@ function draw(api, box, slug, c, b, reloadCompany) {
   const tb = box.querySelector('#ivc-test');
   tb.addEventListener('click', async () => {
     tb.disabled = true;
-    try { const r = await api.call('POST', `/api/console/companies/${encodeURIComponent(slug)}/invoicing/test`, {}); api.toast(`Test invoice for ${r.month} (${r.amount}) emailed to ${r.to}`); }
+    try { const r = await api.call('POST', `/api/console/companies/${encodeURIComponent(slug)}/invoicing/test`, {}); api.toast(`Test invoice for ${r.month} (${r.amount}) emailed to ${r.to}${r.notes && r.notes.length ? `. ${r.notes.join(' ')}` : ''}`); }
     catch (err) { api.toast(err.message, true); }
     tb.disabled = false;
   });
