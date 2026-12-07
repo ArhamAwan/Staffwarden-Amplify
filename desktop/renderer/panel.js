@@ -140,8 +140,10 @@ function render() {
   if (k !== key) {
     key = k;
     const task = st.active ? taskName(st.taskId) : null;
+    // a company that keeps screenshots from its staff (capabilities.hide_shots): the tray, like the main window, doesn't show or mention them
+    const hideShots = !!(info.capabilities && info.capabilities.hide_shots);
     let note = null;
-    if (st.running && st.idle) note = el('div', { class: 'note idl' }, 'No keyboard or mouse for a while. It still counts, shown as idle; no screenshots until you’re back.');
+    if (st.running && st.idle) note = el('div', { class: 'note idl' }, hideShots ? 'No keyboard or mouse for a while. It still counts, shown as idle.' : 'No keyboard or mouse for a while. It still counts, shown as idle; no screenshots until you’re back.');
     else if (st.active && st.shiftOver) note = el('div', { class: 'note warn' }, (info && info.capabilities && info.capabilities.no_stop) ? `Your shift ended at ${st.shiftEnd}. It ends on its own; there's nothing you need to do.` : `Your shift ended at ${st.shiftEnd}. Finished for the day? Stop your timer.`);
     else if (st.running && st.otherDevice) note = el('div', { class: 'note' }, 'Working on another device: this computer stays awake while the timer is on.');
     else if (!st.active && info.shotsPer10 === 0) note = el('div', { class: 'note' }, 'Screenshots are off for you. Only your time is tracked.');
@@ -150,9 +152,9 @@ function render() {
         el('span', { class: 'tsq', style: projColor(task.pid) ? `background:${projColor(task.pid)}` : null }, ico('folder')),
         el('span', { class: 'tt' }, el('b', {}, task.title), el('small', {}, task.project || 'No project'))) : null,
       note, controls(),
-      view !== 'main' ? null : el('div', { class: 'nums' },
+      view !== 'main' ? null : el('div', { class: 'nums', style: hideShots ? 'grid-template-columns: repeat(2, minmax(0, 1fr))' : null },
         el('div', {}, el('b', { class: 'num', id: 'brk' }, dur(st.todayBreakSecs || 0)), el('span', {}, st.todayBreakCount ? `Breaks (${st.todayBreakCount})` : 'Breaks')),
-        el('div', {}, el('b', { class: 'num', id: 'shots' }, String(st.todayShots || 0)), el('span', {}, 'Screenshots')),
+        hideShots ? null : el('div', {}, el('b', { class: 'num', id: 'shots' }, String(st.todayShots || 0)), el('span', {}, 'Screenshots')),
         el('div', {}, el('b', { class: 'num', id: 'act' }, st.running && st.activityPct != null ? `${st.activityPct}%` : '–'), el('span', {}, 'Activity'))),
       info.update ? el('div', { class: 'note', style: 'align-items:center' }, ico('down'), el('span', { style: 'flex:1' }, `Version ${info.update} is ready`), btn('Update', 'pri sm', null, () => API.openMain())) : null].filter(Boolean));
     const f = body.querySelector('.rs button, #p-keep'); if (f) f.focus();
@@ -161,7 +163,7 @@ function render() {
   // every second: only the numbers change
   if (!$('brk')) return;
   $('brk').textContent = dur(st.todayBreakSecs || 0);
-  $('shots').textContent = String(st.todayShots || 0);
+  const sh = $('shots'); if (sh) sh.textContent = String(st.todayShots || 0);
   $('act').textContent = st.running && st.activityPct != null ? `${st.activityPct}%` : '–';
 }
 // the window fits its content
