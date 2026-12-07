@@ -735,7 +735,8 @@ function createPlatform(opts) {
   };
   // a company that never paid anything (a trial, a test, a pilot that didn't go ahead) can be removed any
   // time; one that has paid only once it is past its keep date. Either way its folder is moved aside, not erased.
-  const neverPaid = (r) => !r.stripe_subscription && !r.manual_billing && !store.prepare("SELECT 1 FROM payments WHERE slug = ? AND status IN ('paid','succeeded') LIMIT 1").get(r.slug);
+  const neverPaid = (r) => !r.stripe_subscription && !store.prepare("SELECT 1 FROM payments WHERE slug = ? AND status IN ('paid','succeeded') LIMIT 1").get(r.slug)
+    && !store.prepare('SELECT 1 FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.slug = ? LIMIT 1').get(r.slug);
   const removable = (r) => r.status !== 'deleted' && r.slug !== defaultSlug && !r.comped && (neverPaid(r) || (paused(r) && r.delete_after && Date.parse(r.delete_after) <= now()));
   const companyOut = (r) => {
     const each = eachCents(r);
@@ -1221,6 +1222,7 @@ function createPlatform(opts) {
     return { raw: invc.pdfOf(i.id), type: 'application/pdf', headers: { 'Content-Disposition': `attachment; filename="${i.number}.pdf"`, 'Cache-Control': 'private, no-store' } };
   });
   on('POST', '/api/console/invoices/:id/pay', async ({ req, params, body }) => invc.pay(invId(params), body, consoleUser(req)));
+  on('DELETE', '/api/console/invoices/:id', ({ req, params }) => invc.remove(invId(params), consoleUser(req)));
   on('POST', '/api/console/invoices/:id/cancel', async ({ req, params, body }) => invc.cancel(invId(params), body, consoleUser(req)));
   on('POST', '/api/console/invoices/:id/send', async ({ req, params }) => {
     const who = consoleUser(req);

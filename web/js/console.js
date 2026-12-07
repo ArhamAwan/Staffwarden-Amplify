@@ -165,7 +165,7 @@ function confirmDlg({ title, text, word, action, safe = false }) {
     window.addEventListener('hashchange', away);
     const esc_ = (e) => { if (e.key === 'Escape') done(false); };
     document.addEventListener('keydown', esc_);
-    if (w) { w.focus(); w.addEventListener('input', () => { go.disabled = w.value.trim().toLowerCase() !== word; }); } else go.focus();
+    if (w) { w.focus(); w.addEventListener('input', () => { go.disabled = w.value.trim().toLowerCase() !== String(word).toLowerCase(); }); } else go.focus();
     f.querySelector('[data-no]').addEventListener('click', () => done(false));
     s.addEventListener('mousedown', (e) => { if (e.target === s) done(false); });
     f.addEventListener('submit', (e) => { e.preventDefault(); done(true); });

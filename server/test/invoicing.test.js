@@ -257,3 +257,17 @@ test('a test invoice still shows something for a company on its trial with nobod
   assert.ok(r.notes.length >= 1, JSON.stringify(r));
   assert.match(r.amount, /\$/);
 });
+
+test('a test invoice can be deleted for good, and then its test company removed', async () => {
+  await con('POST', '/api/console/companies/trialco/invoicing', { currency: 'usd', price: '5' });
+  const inv = await con('POST', '/api/console/companies/trialco/invoices', { lines: [{ label: 'Test charge', amount: '10' }] });
+  const id = inv.id || (inv.invoice && inv.invoice.id);
+  assert.ok(id, JSON.stringify(inv).slice(0, 200));
+  await con('POST', `/api/console/invoices/${id}/pay`, {});
+  assert.equal((await con('GET', '/api/console/companies/trialco')).removable, false);
+  assert.equal((await creq('POST', '/api/console/companies/trialco/remove', { body: { confirm: 'trialco' } })).status, 400);
+  await con('DELETE', `/api/console/invoices/${id}`);
+  assert.equal((await creq('GET', `/api/console/invoices/${id}`)).status, 404);
+  assert.equal((await con('GET', '/api/console/companies/trialco')).removable, true);
+  await con('POST', '/api/console/companies/trialco/remove', { confirm: 'trialco' });
+});

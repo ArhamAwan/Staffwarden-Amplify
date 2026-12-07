@@ -427,7 +427,8 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       } catch (e) { log.error('invoice', r.slug, e.message); }
     }
     // reminders: before, on and after the due day; then they stop
-    for (const inv of store.prepare("SELECT * FROM invoices WHERE status = 'open'").all()) {
+    // never a reminder for a company that was removed
+    for (const inv of store.prepare("SELECT i.* FROM invoices i JOIN companies c ON c.slug = i.slug WHERE i.status = 'open' AND c.status != 'deleted'").all()) {
       try {
         if (!mailer.configured) break;
         if (localHour(inv.slug) < 10) continue;
@@ -649,6 +650,26 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     return mailer.send('invoice_sample', [to], { amount: fmt(1760000, 'pkr') }, null, { attachments: [{ filename: `${fake.number}.pdf`, type: 'application/pdf', content: buf }] });
   }
 
+  // deleting an invoice for good: for a mistake or a test, not for a real bill (cancel those). Its lines,
+  // payments and email record go with it; a one-time extra line it used is free for the next invoice, and
+  // an invoice it replaced or was replaced by no longer points at it. When it was the year's newest, its
+  // number is used again by the next invoice.
+  function remove(id, who) {
+    const inv = get(id);
+    need(inv, 404, 'No such invoice');
+    store.exec('BEGIN IMMEDIATE');
+    try {
+      for (const t of ['invoice_lines', 'invoice_payments', 'invoice_emails']) store.prepare(`DELETE FROM ${t} WHERE invoice_id = ?`).run(id);
+      store.prepare('UPDATE inv_extras SET used_by = NULL WHERE used_by = ?').run(id);
+      store.prepare('UPDATE invoices SET replaces = NULL WHERE replaces = ?').run(id);
+      store.prepare('UPDATE invoices SET replaced_by = NULL WHERE replaced_by = ?').run(id);
+      store.prepare('DELETE FROM invoices WHERE id = ?').run(id);
+      store.exec('COMMIT');
+    } catch (e) { store.exec('ROLLBACK'); throw e; }
+    event(inv.slug, 'invoice.deleted', `${inv.number} (${fmt(inv.total, inv.currency)}, ${inv.status}) deleted for good by ${who}`);
+    return { ok: true, number: inv.number };
+  }
+
   // this company's invoice as it would be made today (last month's, or this month's so far when last month
   // isn't billed), emailed with its real PDF to you alone: not saved, not numbered, nobody billed
   async function testFor(r, to) {
@@ -673,7 +694,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   }
 
   return {
-    fx, refreshFx, testFor,
+    fx, refreshFx, testFor, remove,
     settings, saveSettings, blockers, recordSeats, seatsIn, sweep, transferOn, finalInvoice, invoiceMonth, compute, priceFor,
     list, detail, pay, cancel, manual, companyBilling, saveCompany, addExtra, removeExtra, ownerInfo, ownerPdf, servePublic, sample, sendEmail,
     pdfOf: (id) => { const inv = get(Number(id)); need(inv, 404, 'No such invoice'); return pdf(inv); }, get, localDay, fmt, monthLabel,

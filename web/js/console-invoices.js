@@ -11,7 +11,7 @@ const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const ICO = {
   more: 'M5 12h.01M12 12h.01M19 12h.01', doc: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3', down: 'M12 4v11M7 10l5 5 5-5M5 20h14', send: 'M4 12l16-8-6 16-3-7z',
   ok: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12M18 6L6 18', link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
-  plus: 'M12 5v14M5 12h14', pause: 'M8 5h3v14H8zM13 5h3v14h-3z', warn: 'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  plus: 'M12 5v14M5 12h14', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', pause: 'M8 5h3v14H8zM13 5h3v14h-3z', warn: 'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 };
 const ic = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 
@@ -96,7 +96,7 @@ export async function openInvoice(api, id, done) {
       ${d.payments.map((p) => `<li class="ok"><span>Paid ${dlong(p.paid_on)}${p.reference ? `, ref ${E(p.reference)}` : ''}<small>Recorded by ${E((p.recorded_by || '').split('@')[0])}</small></span><span class="num">−${E(p.amount_text)}</span></li>`).join('')}</ul>
     <div class="iv-tot"><span>${d.status === 'cancelled' ? 'Cancelled' : d.payments.length ? 'Left to pay' : 'To pay'}</span><b class="num">${d.status === 'cancelled' ? E(d.total_text) : E(d.left_text)}</b></div>
     <h3>Emails</h3>${sent}
-    <div class="row iv-acts">${d.status === 'open' ? `<button type="button" class="cn-btn danger" data-x="cancel">${ic('x')}Cancel…</button><span class="sp"></span><button type="button" class="cn-btn" data-x="link">${ic('link')}Copy link</button><button type="button" class="cn-btn" data-x="send">${ic('send')}Send again</button>` : '<span class="sp"></span>'}<button type="button" class="cn-btn" data-x="pdf">${ic('down')}PDF</button>${d.status === 'open' ? `<button type="button" class="cn-btn pri" data-x="pay">${ic('ok')}Mark paid</button>` : '<button type="button" class="cn-btn pri" data-close>Done</button>'}</div>`, { wide: true });
+    <div class="row iv-acts">${d.status === 'open' ? `<button type="button" class="cn-btn danger" data-x="cancel">${ic('x')}Cancel…</button><span class="sp"></span><button type="button" class="cn-btn" data-x="link">${ic('link')}Copy link</button><button type="button" class="cn-btn" data-x="send">${ic('send')}Send again</button>` : '<span class="sp"></span>'}<button type="button" class="cn-btn" data-x="del" title="Delete for good">${ic('trash')}<span class="sr">Delete for good</span></button><button type="button" class="cn-btn" data-x="pdf">${ic('down')}PDF</button>${d.status === 'open' ? `<button type="button" class="cn-btn pri" data-x="pay">${ic('ok')}Mark paid</button>` : '<button type="button" class="cn-btn pri" data-close>Done</button>'}</div>`, { wide: true });
   box.querySelectorAll('[data-x]').forEach((b) => b.addEventListener('click', () => {
     const x = b.dataset.x;
     if (x === 'pdf') return pdf(api, d);
@@ -105,15 +105,24 @@ export async function openInvoice(api, id, done) {
     if (x === 'pay') payDialog(api, d, done);
     if (x === 'cancel') cancelDialog(api, d, done);
     if (x === 'send') sendAgain(api, d, done);
+    if (x === 'del') deleteInvoice(api, d, done);
   }));
 }
 
+// for a test or a mistake: gone from the list, the company and its totals. A real bill is cancelled instead,
+// so its number and history stay.
+async function deleteInvoice(api, i, done) {
+  const E = api.esc;
+  if (!await api.confirmDlg({ title: `Delete ${E(i.number)} for good?`, text: `For a test or a mistake. It’s removed with its payments and emails, and can’t be brought back. If it was a real bill, cancel it instead so its record stays.`, word: i.number, action: 'Delete the invoice' })) return;
+  try { await api.call('DELETE', `/api/console/invoices/${i.id}`); api.toast(`${i.number} deleted`); if (done) done(); }
+  catch (err) { api.toast(err.message, true); }
+}
 // the ··· menu on a row
 function rowMenu(api, btn, i, done) {
   document.querySelectorAll('.iv-menu').forEach((m) => m.remove());
   const m = document.createElement('div'); m.className = 'iv-menu'; m.setAttribute('role', 'menu');
-  const items = [['open', 'Open', 'doc'], ['pdf', 'Download PDF', 'down'], ...(i.status === 'open' ? [['link', 'Copy link', 'link'], ['send', 'Send again', 'send'], ['pay', 'Mark paid', 'ok'], ['cancel', 'Cancel…', 'x']] : [])];
-  m.innerHTML = items.map(([k, t, c]) => `<button type="button" role="menuitem" data-m="${k}"${k === 'cancel' ? ' class="bad"' : ''}>${ic(c)}${t}</button>`).join('');
+  const items = [['open', 'Open', 'doc'], ['pdf', 'Download PDF', 'down'], ...(i.status === 'open' ? [['link', 'Copy link', 'link'], ['send', 'Send again', 'send'], ['pay', 'Mark paid', 'ok'], ['cancel', 'Cancel…', 'x']] : []), ['del', 'Delete for good…', 'trash']];
+  m.innerHTML = items.map(([k, t, c]) => `<button type="button" role="menuitem" data-m="${k}"${k === 'cancel' || k === 'del' ? ' class="bad"' : ''}>${ic(c)}${t}</button>`).join('');
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   m.style.top = `${Math.min(window.innerHeight - m.offsetHeight - 8, r.bottom + 6) + window.scrollY}px`;
@@ -133,6 +142,7 @@ function rowMenu(api, btn, i, done) {
     if (k === 'send') sendAgain(api, i, done);
     if (k === 'pay') payDialog(api, i, done);
     if (k === 'cancel') cancelDialog(api, i, done);
+    if (k === 'del') deleteInvoice(api, i, done);
   }));
 }
 

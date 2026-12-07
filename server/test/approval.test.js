@@ -211,7 +211,7 @@ test('without card payments set up, a trial that ends is not paused: the console
   assert.equal(mailer.outbox.filter(mine).length, 1, 'only once');
 });
 
-test('the console removes a company that never paid; one billed by bank transfer stays until its keep date', async () => {
+test('the console removes a company that never paid; one that paid by bank transfer stays until its keep date', async () => {
   const ct = await consoleToken();
   const make = async (email, company, slug) => {
     const r = await ask(email, company);
@@ -232,9 +232,12 @@ test('the console removes a company that never paid; one billed by bank transfer
   assert.ok(!(await ok(at('admin'), 'GET', '/api/console/overview', { token: ct })).companies.some((x) => x.slug === 'trialco'), 'gone from the list');
   assert.equal((await req(at('admin'), 'GET', '/api/console/companies/trialco', { token: ct })).status, 404);
   assert.ok(fs.readdirSync(path.join(dataDir, 'removed')).some((d) => d.startsWith('trialco-')), 'moved aside, not erased');
-  // a bank-transfer customer has paid outside Stripe: not removable on a whim
+  // a bank-transfer customer with a payment recorded on an invoice has paid: not removable on a whim
   await make('bo@bankco.test', 'Bank Co', 'bankco');
   await ok(at('admin'), 'POST', '/api/console/companies/bankco/flags', { token: ct, body: { manual_billing: true } });
+  assert.equal((await ok(at('admin'), 'GET', '/api/console/companies/bankco', { token: ct })).removable, true, 'nothing received yet');
+  P.store.prepare("INSERT INTO invoices (number, year, seq, slug, company_name, period, kind, currency, issued_on, due_on, subtotal, tax_pct, tax, total, paid, status, billed_to, emails, token, created_by, created_at) VALUES ('SW-2026-0099', 2026, 99, 'bankco', 'Bank Co', NULL, 'manual', 'usd', '2026-01-01', '2026-01-08', 1000, 0, 0, 1000, 1000, 'paid', '', '[]', 'tok-bankco', 'test', '2026-01-01T00:00:00Z')").run();
+  P.store.prepare("INSERT INTO invoice_payments (invoice_id, paid_on, amount, reference, recorded_by, created_at) VALUES ((SELECT id FROM invoices WHERE token = 'tok-bankco'), '2026-01-02', 1000, NULL, 'test', '2026-01-02T00:00:00Z')").run();
   assert.equal((await ok(at('admin'), 'GET', '/api/console/companies/bankco', { token: ct })).removable, false);
   assert.equal((await req(at('admin'), 'POST', '/api/console/companies/bankco/remove', { token: ct, body: { confirm: 'bankco' } })).status, 400);
 });
