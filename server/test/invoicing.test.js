@@ -316,7 +316,8 @@ test('New invoice › Subscription: the monthly invoice for a month, worked out 
   const s0 = await con('GET', '/api/console/invoice-settings');
   await con('POST', '/api/console/invoice-settings', { banks: { ...s0.banks, usd: { bank: 'Payoneer', title: 'Staffwarden', iban: 'US00TEST0001' } } });
   const pv = await con('GET', '/api/console/companies/indus/invoicing/month');
-  assert.equal(pv.months.length, 2);
+  assert.ok(pv.months.length >= 1);
+  assert.equal(pv.months[0].this_month, true, 'this month first');
   assert.ok(pv.lines.length >= 1, JSON.stringify(pv).slice(0, 300));
   assert.ok(pv.total_text);
   const month = pv.months.find((m) => !m.invoiced && m.this_month).month;
@@ -336,8 +337,11 @@ test('End the trial: a transfer company on its trial starts paying now', async (
   await ok(apex, 'POST', '/api/platform/signup/company', { body: { token: s.token, company: 'Ena Co', slug: 'enaco', country: 'PK', size: '1-10' } });
   assert.equal((await creq('POST', '/api/console/companies/enaco/end-trial', { body: {} })).status, 409, 'needs bank transfer first');
   await con('POST', '/api/console/companies/enaco/flags', { manual_billing: true });
+  await con('POST', '/api/console/companies/enaco/invoicing', { people: 3 });
+  // still on the trial: only this month is offered (they didn't pay for last month), already worked out
+  const pv0 = await con('GET', '/api/console/companies/enaco/invoicing/month');
+  assert.deepEqual(pv0.months.map((m) => m.this_month), [true]);
+  assert.equal(pv0.nothing, false);
   const c = await con('POST', '/api/console/companies/enaco/end-trial', {});
   assert.equal(c.status, 'active');
-  const pv = await con('GET', '/api/console/companies/enaco/invoicing/month');
-  assert.ok(pv.lines.length || pv.nothing);
 });

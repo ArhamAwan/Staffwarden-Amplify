@@ -418,9 +418,13 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   // on it, the days billable from the end of the trial, extra lines, tax). Nothing to type.
   // made by hand, the month you pick is billed whole, even during the trial
   const forMonth = (r) => ({ ...r, billing_starts: null, billing_ends: null });
+  // last month and this one, but never a month before they started paying (the month billing starts in, or
+  // the month the trial ends in); this month comes first
   function monthChoices(r) {
     const m = localDay(r.slug).slice(0, 7);
-    return [monthAdd(m, -1), m].map((x) => {
+    const startAt = r.billing_starts || r.trial_ends_at || r.created_at;
+    const start = startAt ? localDay(r.slug, Date.parse(startAt)).slice(0, 7) : m;
+    return [m, monthAdd(m, -1)].filter((x) => x === m || x >= start).map((x) => {
       const had = store.prepare("SELECT number FROM invoices WHERE slug = ? AND period = ? AND status != 'cancelled'").get(r.slug, x);
       return { month: x, label: monthLabel(x), this_month: x === m, invoiced: had ? had.number : null };
     });
@@ -428,7 +432,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   function monthPreview(r, month) {
     need(r.manual_billing, 409, 'Only a company paying by bank transfer is invoiced here');
     const months = monthChoices(r);
-    const pick = months.find((x) => x.month === month) || months.find((x) => !x.invoiced) || months[1];
+    const pick = months.find((x) => x.month === month) || months.find((x) => !x.invoiced) || months[0];
     const calc = compute(forMonth(r), pick.month);
     const cur = calc ? calc.currency : priceFor(r, pick.month).currency;
     return {
@@ -441,7 +445,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   }
   async function makeMonth(r, b, who) {
     const pv = monthPreview(r, String(b.month || ''));
-    need(pv.month === String(b.month || ''), 400, 'Choose last month or this month');
+    need(pv.month === String(b.month || ''), 400, 'Choose a month they were paying for');
     need(!pv.invoiced, 409, `${pv.label} is already invoiced: ${pv.invoiced}. Cancel that one first to make it again.`);
     need(!pv.nothing, 409, `There’s nothing to bill for ${pv.label}`);
     need(!pv.blockers.length, 409, pv.blockers.join('. '));
