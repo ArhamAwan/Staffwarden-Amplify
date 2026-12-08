@@ -120,3 +120,19 @@ test('only at the office: refused away from the office network, fine on a remote
     assert.equal(att(alice.id, thu).status, 'not_started');
   } finally { await env.close(); }
 });
+
+test('a company database at version 46 from the other build (no attendance_marks) gets the table', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { openDb } = require('../db');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-v46-'));
+  const file = path.join(dir, 'co.db');
+  openDb(file).close();
+  const raw = new DatabaseSync(file);
+  raw.exec('DROP TABLE attendance_marks'); raw.exec('CREATE TABLE attendance_log (id INTEGER PRIMARY KEY)'); raw.exec('PRAGMA user_version = 46'); raw.close();
+  const db = openDb(file);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 47);
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE name = 'attendance_marks'").get());
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
