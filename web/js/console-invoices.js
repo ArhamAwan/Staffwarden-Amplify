@@ -277,7 +277,7 @@ export async function detailsPage(api, again = false) {
     <a class="cn-back rise" style="--i:0" href="#/invoices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Invoices</a>
     <header class="iv-h rise" style="--i:0"><div><h1>Invoice details</h1><p>What every invoice says about you, and where the money goes. Invoices don’t go out until this is filled in.</p></div>
       <div class="iv-hb"><button type="button" class="cn-btn" id="iv-sample"${s.mail ? '' : ' disabled'}>${ic('send')}Email me a sample</button><button type="submit" form="iv-df" class="cn-btn pri">${ic('ok')}Save</button></div></header>
-    ${s.mail ? '' : `<section class="iv-warn rise" style="--i:1" role="status">${ic('warn')}<div><b>Sending email isn’t set up on the server yet</b><span>Invoices wait until it is. Add billing@staffwarden.com’s mail server and password in /etc/workhelm.env (SMTP_HOST, SMTP_USER, SMTP_PASS), then restart.</span></div></section>`}
+    ${s.mail ? '' : `<section class="iv-warn rise" style="--i:1" role="status">${ic('warn')}<div><b>Sending email isn’t set up on the server yet</b><span>Invoices wait until it is. Add hello@staffwarden.com’s mail server and password in /etc/workhelm.env (SMTP_HOST, SMTP_USER, SMTP_PASS), then restart.</span></div></section>`}
     <form id="iv-df" class="iv-cols">
       <section class="panel rise rq-act iv-f" style="--i:2"><h2>On the invoice</h2>
         ${f('business', 'Business name', s.business, { ph: 'Amplify Media Technologies', max: 120 })}
@@ -288,9 +288,9 @@ export async function detailsPage(api, again = false) {
         <p class="cn-note">Tax is set per company, on its page: some pay it and some don’t.</p>
       </section>
       <div class="iv-stack">
-        ${['pkr', 'usd'].map((c, k) => `<section class="panel rise rq-act iv-f" style="--i:${3 + k}"><div class="iv-ph"><h2>Bank account for ${c.toUpperCase()}</h2><span class="cn-note">On ${c.toUpperCase()} invoices${s.blockers[c].some((b) => /bank/.test(b)) ? ', not filled in yet' : ''}</span></div>
+        ${['pkr', 'usd'].map((c, k) => `<section class="panel rise rq-act iv-f" style="--i:${3 + k}"><div class="iv-ph"><h2>Bank account for ${c.toUpperCase()}</h2><span class="cn-note">On ${c.toUpperCase()} invoices${s.banks[c].bank && s.banks[c].title && (s.banks[c].iban || s.banks[c].number) ? '' : `, optional: ${c === 'usd' ? 'USD' : 'PKR'} invoices show your ${c === 'usd' ? 'PKR' : 'USD'} account instead`}</span></div>
           <div class="rq-2">${f(`${c}_bank`, 'Bank', s.banks[c].bank, { ph: c === 'pkr' ? 'e.g. Meezan Bank' : '' })}${f(`${c}_title`, 'Account title', s.banks[c].title)}${f(`${c}_number`, 'Account number', s.banks[c].number)}${f(`${c}_iban`, 'IBAN', s.banks[c].iban)}${c === 'usd' ? f('usd_swift', 'SWIFT code', s.banks.usd.swift, { max: 20 }) : ''}</div></section>`).join('')}
-        <p class="cn-note rise" style="--i:5">Only console admins see this page. Each currency’s bank details show on its invoices and in that company owner’s Billing.</p>
+        <p class="cn-note rise" style="--i:5">Only console admins see this page. Each currency’s bank details show on its invoices and in that company owner’s Billing. One account is enough: invoices in the other currency show it too.</p>
       </div>
     </form></main>`;
   wireOut();
@@ -331,7 +331,7 @@ function draw(api, box, slug, c, b, reloadCompany) {
   box.innerHTML = `<div class="iv-ph"><h2>Billing by invoice</h2></div>
     <div class="iv-sws"><div class="iv-auto"><button type="button" class="cx-sw" role="switch" id="ivc-auto" aria-checked="${b.auto}" aria-labelledby="ivc-auto-l"><i></i></button><span id="ivc-auto-l">Make invoices by themselves</span></div>
     <div class="iv-auto"><button type="button" class="cx-sw" role="switch" id="ivc-send" aria-checked="${b.send}" aria-labelledby="ivc-send-l"><i></i></button><span id="ivc-send-l">Email each invoice to them</span></div></div>
-    <p class="cn-note">${b.auto ? `On the 1st for last month, at ${b.people ? `${b.people} people (set below)` : 'the most people on it at one time'}` : 'Off: nothing is made by itself. Use New invoice when you want to bill them'}${b.send ? ', emailed from billing@staffwarden.com with reminders.' : '. Not emailed: download the PDF from their invoices and send it yourself. No reminders go out.'}${b.billing_starts ? '' : ` Billing starts when the trial ends.`}</p>
+    <p class="cn-note">${b.auto ? `On the 1st for last month, at ${b.people ? `${b.people} people (set below)` : 'the most people on it at one time'}` : 'Off: nothing is made by itself. Use New invoice when you want to bill them'}${b.send ? ', emailed from hello@staffwarden.com with reminders.' : '. Not emailed: download the PDF from their invoices and send it yourself. No reminders go out.'}${b.billing_starts ? '' : ` Billing starts when the trial ends.`}</p>
     ${b.blockers.length ? `<p class="iv-warn sm" role="status">${ic('warn')}<span>${b.blockers.map(E).join('. ')}. <a href="#/invoices/details">Invoice details</a></span></p>` : ''}
     <form id="ivc-f" class="rq-act iv-f" style="border:0;padding-top:4px">
       <div class="rq-2"><label>Their price for each person, a month<span class="iv-money"><select name="currency" aria-label="Currency"><option value="pkr"${b.currency === 'pkr' ? ' selected' : ''}>PKR</option><option value="usd"${b.currency === 'usd' ? ' selected' : ''}>USD</option></select><input name="price" inputmode="decimal" autocomplete="off" value="${E(amount)}" required></span><small id="ivc-list">${listHint(b, b.currency)}${b.prices.length > 1 ? ` Was ${E(b.prices[1].amount_text)} before ${E(b.prices[0].month_label)}.` : ''}</small></label>

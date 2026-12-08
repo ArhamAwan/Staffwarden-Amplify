@@ -66,7 +66,7 @@ test('nothing goes out until the invoice details are filled in', async () => {
   const saved = await con('POST', '/api/console/invoice-settings', { business: 'Amplify Media Technologies', address: 'Office 4, F-7, Islamabad', prefix: 'sw', days: 7, banks: { pkr: { bank: 'Meezan Bank', title: 'Amplify Media Technologies', number: '0101-0001', iban: 'PK00MEZN0001' } } });
   assert.equal(saved.prefix, 'SW');
   assert.deepEqual(saved.blockers.pkr, []);
-  assert.ok(saved.blockers.usd.length, 'no USD account yet');
+  assert.deepEqual(saved.blockers.usd, [], 'one bank account is enough: USD invoices show the PKR one');
   assert.equal((await creq('POST', '/api/console/invoice-settings', { token: ctok, body: { prefix: 'S W!' } })).status, 400);
 });
 

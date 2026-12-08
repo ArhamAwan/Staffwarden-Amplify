@@ -104,10 +104,18 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     const s = settings(), out = [];
     if (!mailer.configured) out.push('Sending email isn’t set up on the server yet');
     if (!s.business) out.push('Add your business name in Invoice details');
-    const b = s.banks[cur] || {};
-    if (!b.bank || !b.title || !(b.iban || b.number)) out.push(`Add the bank account for ${cur.toUpperCase()} in Invoice details`);
+    if (!bankFor(s, cur)) out.push('Add a bank account in Invoice details');
     return out;
   }
+  // the account an invoice shows under How to pay: the one in the invoice's own currency, or else the other one
+  // (with its currency named), so one account is enough
+  const filled = (b) => !!(b && b.bank && b.title && (b.iban || b.number));
+  function bankFor(s, cur) {
+    if (filled(s.banks[cur])) return { ...s.banks[cur], cur, other: false };
+    const o = CURRENCIES.find((c) => c !== cur && filled(s.banks[c]));
+    return o ? { ...s.banks[o], cur: o, other: true } : null;
+  }
+  const bankRows = (b, number) => (b ? [['Bank', b.bank], ['Account title', b.title], ['Account number', b.number], ['IBAN', b.iban], ['SWIFT code', b.swift], ['Account currency', b.other ? b.cur.toUpperCase() : null]] : []).concat([['Reference', number]]).filter((x) => x[1]);
 
   // ---------------- a company's own time zone, months and the most people in each ----------------
   const tzOf = (slug, at = now()) => { try { const a = tenantApp(slug); return a ? a.ctx.calc.companyTz(at) : 0; } catch { return 0; } };
@@ -273,7 +281,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     const billed = String(inv.billed_to || '').trim();
     const emails = JSON.parse(inv.emails || '[]');
     const y1 = party(M, 'BILLED TO', inv.company_name, [billed && billed !== inv.company_name ? billed : '', ...emails.slice(0, 2)]);
-    const y2 = party(M + half + 28, 'FROM', s.business || 'Staffwarden', [s.address, s.tax_no ? `Tax number ${s.tax_no}` : '', 'billing@staffwarden.com']);
+    const y2 = party(M + half + 28, 'FROM', s.business || 'Staffwarden', [s.address, s.tax_no ? `Tax number ${s.tax_no}` : '', 'hello@staffwarden.com']);
     y = Math.max(y1, y2) + 18;
     // the lines
     const cQ = R - 190, cU = R - 100, dW = cQ - M - 70;
@@ -308,8 +316,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     if (inv.note) { y = doc.para(M, y + 4, inv.note, { size: 9.5, color: '#333833', maxW: W }) + 4; }
     // how to pay
     if (inv.status === 'open') {
-      const b = s.banks[inv.currency] || {};
-      const rows = [['Bank', b.bank], ['Account title', b.title], ['Account number', b.number], ['IBAN', b.iban], ['SWIFT code', b.swift], ['Reference', inv.number]].filter((x) => x[1]);
+      const rows = bankRows(bankFor(s, inv.currency), inv.number);
       const h = 40 + rows.length * 17 + 30;
       if (y + h > 790) { doc.page(); y = 60; }
       y += 8;
@@ -321,7 +328,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       doc.para(M + 20, yy + 4, `Please use the invoice number as the transfer’s reference, so we can match your payment.${emailsThem(inv.slug) ? ' A receipt is emailed once it’s in.' : ''}`, { size: 8.8, color: '#333833', maxW: W - 40 });
     }
     doc.line(M, 806, R, 806, { color: rule });
-    doc.text(M, 821, `${s.business || 'Staffwarden'} · billing@staffwarden.com`, { size: 8.5, color: mute });
+    doc.text(M, 821, `${s.business || 'Staffwarden'} · hello@staffwarden.com`, { size: 8.5, color: mute });
     doc.text(R, 821, inv.number, { size: 8.5, color: mute, align: 'right' });
     return doc.toBuffer({ title: `Invoice ${inv.number}`, author: s.business || 'Staffwarden' });
   }
@@ -680,7 +687,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     const c = companyBilling(r), s = settings();
     return {
       currency: c.currency, price_text: c.price_text, days: c.days, emails: c.emails, next_on: c.next_on, next_about: c.next_about, next_people: c.next_people, month_label: c.month_label,
-      has_extras: c.extras.length > 0, bank: { ...s.banks[c.currency] }, business: s.business,
+      has_extras: c.extras.length > 0, bank: { ...(bankFor(s, c.currency) || {}) }, business: s.business,
       invoices: store.prepare("SELECT * FROM invoices WHERE slug = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 24").all(slug).map((i) => { const o = out(i); return { id: o.id, number: o.number, period_label: o.period_label, total_text: o.total_text, left_text: o.left_text, status: o.status, part: o.part, due_on: o.due_on, paid_on: o.paid_on, late_days: o.late_days, due_in: o.due_in, seats: o.seats }; }),
     };
   }
@@ -703,13 +710,13 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     const inv = m && publicPage(m[1]);
     if (!inv) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC }); res.end('This invoice link isn’t valid any more. Reply to the invoice email and we’ll send it again.'); return; }
     if (m[2]) { const b = pdf(inv); res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${inv.number}.pdf"`, 'Cache-Control': 'private, no-store', ...SEC }); res.end(b); return; }
-    const o = detail(inv.id), s = settings(), b = s.banks[inv.currency] || {};
+    const o = detail(inv.id), s = settings();
     const state = o.status === 'cancelled' ? `<p class="iv-tag bad">Cancelled${o.replaced_by ? `, replaced by ${H(o.replaced_by)}` : ''}</p>` : o.status === 'paid' ? `<p class="iv-tag ok">Paid ${H(dayLong(o.paid_on))}</p>` : o.late_days ? `<p class="iv-tag warn">${o.late_days} ${o.late_days === 1 ? 'day' : 'days'} late</p>` : `<p class="iv-tag">Due ${H(dayLong(o.due_on))}</p>`;
     const rows = o.lines.map((l) => `<tr><td><b>${H(l.label)}</b>${l.detail ? `<span>${H(l.detail)}</span>` : ''}${l.qty != null ? `<span>${l.qty} × ${H(l.unit_text)}</span>` : ''}</td><td>${H(l.amount_text)}</td></tr>`).join('');
     const pays = o.payments.map((p) => `<tr class="iv-paid"><td>Paid ${H(dayLong(p.paid_on))}${p.reference ? `, ref ${H(p.reference)}` : ''}</td><td>−${H(p.amount_text)}</td></tr>`).join('');
-    const bank = o.status === 'open' ? `<section class="iv-pay"><h2>How to pay</h2><dl>${[['Bank', b.bank], ['Account title', b.title], ['Account number', b.number], ['IBAN', b.iban], ['SWIFT code', b.swift], ['Reference', o.number]].filter((x) => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${H(v)}</dd>`).join('')}</dl><p>Please put the invoice number in the transfer’s reference.</p></section>` : '';
+    const bank = o.status === 'open' ? `<section class="iv-pay"><h2>How to pay</h2><dl>${bankRows(bankFor(s, inv.currency), o.number).map(([k, v]) => `<dt>${k}</dt><dd>${H(v)}</dd>`).join('')}</dl><p>Please put the invoice number in the transfer’s reference.</p></section>` : '';
     const css = 'body{margin:0;background:#EDEFEA;color:#1A1D1B;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}.iv{max-width:640px;margin:0 auto;padding:28px 16px 48px}.iv-card{background:#fff;border:1px solid #D6DAD2;border-radius:16px;padding:24px}.iv-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.iv-brand{display:flex;align-items:center;gap:10px;font-weight:600}.iv-brand img{width:36px;height:36px;border-radius:9px}h1{margin:18px 0 2px;font-size:28px}.iv-sub{margin:0;color:#4B524D}.iv-tag{display:inline-block;margin:12px 0 0;padding:4px 12px;border-radius:99px;background:#E9E7FB;color:#3A30A8;font-weight:600;font-size:14px}.iv-tag.ok{background:#DDF1E5;color:#1B6E44}.iv-tag.warn{background:#FBE7CC;color:#8A4300}.iv-tag.bad{background:#F8DEDA;color:#A3261B}table{width:100%;border-collapse:collapse;margin:20px 0 8px}td{padding:12px 0;border-bottom:1px solid #E6E8E3;vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:12px}td span{display:block;color:#4B524D;font-size:14px}.iv-paid td{color:#1B6E44}.iv-total{display:flex;justify-content:space-between;align-items:baseline;font-weight:700}.iv-total b{font-size:26px}.iv-pay{margin-top:20px;background:#F6F7F3;border:1px solid #D6DAD2;border-radius:12px;padding:16px 18px}.iv-pay h2{margin:0 0 10px;font-size:17px}dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}dt{color:#4B524D}dd{margin:0;overflow-wrap:anywhere}.iv-pay p{margin:12px 0 0;font-size:14px;color:#333833}.iv-btn{display:block;margin-top:20px;text-align:center;background:#4A3FC2;color:#fff;text-decoration:none;font-weight:600;padding:14px;border-radius:10px}.iv-foot{margin:16px 4px 0;font-size:13px;color:#4B524D}';
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Invoice ${H(o.number)} · Staffwarden</title><style>${css}</style></head><body><main class="iv"><div class="iv-card"><div class="iv-top"><span class="iv-brand"><img src="/icons/icon-192.png" alt="">Staffwarden</span><span class="iv-sub">${H(o.number)}</span></div><h1>${H(o.company)}</h1><p class="iv-sub">${o.period_label ? `For ${H(o.period_label)} · ` : ''}issued ${H(dayLong(o.issued_on))}</p>${state}<table>${rows}${o.tax_pct ? `<tr><td>Tax ${o.tax_pct}%</td><td>${H(fmt(o.tax, o.currency))}</td></tr>` : ''}${pays}</table><div class="iv-total"><span>${o.status === 'cancelled' ? 'Cancelled' : o.payments.length ? 'Left to pay' : 'To pay'}</span><b>${H(o.status === 'cancelled' ? fmt(0, o.currency) : o.left_text)}</b></div>${bank}<a class="iv-btn" href="/invoice/${H(inv.token)}.pdf">Download the PDF</a></div><p class="iv-foot">From ${H(s.business || 'Staffwarden')}. Questions? Reply to the invoice email, or write to billing@staffwarden.com.</p></main></body></html>`;
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Invoice ${H(o.number)} · Staffwarden</title><style>${css}</style></head><body><main class="iv"><div class="iv-card"><div class="iv-top"><span class="iv-brand"><img src="/icons/icon-192.png" alt="">Staffwarden</span><span class="iv-sub">${H(o.number)}</span></div><h1>${H(o.company)}</h1><p class="iv-sub">${o.period_label ? `For ${H(o.period_label)} · ` : ''}issued ${H(dayLong(o.issued_on))}</p>${state}<table>${rows}${o.tax_pct ? `<tr><td>Tax ${o.tax_pct}%</td><td>${H(fmt(o.tax, o.currency))}</td></tr>` : ''}${pays}</table><div class="iv-total"><span>${o.status === 'cancelled' ? 'Cancelled' : o.payments.length ? 'Left to pay' : 'To pay'}</span><b>${H(o.status === 'cancelled' ? fmt(0, o.currency) : o.left_text)}</b></div>${bank}<a class="iv-btn" href="/invoice/${H(inv.token)}.pdf">Download the PDF</a></div><p class="iv-foot">From ${H(s.business || 'Staffwarden')}. Questions? Reply to the invoice email, or write to hello@staffwarden.com.</p></main></body></html>`;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex', ...SEC, 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" });
     res.end(html);
   }
