@@ -416,8 +416,8 @@ async function company(slug, again = false) {
     if (a === 'comp') return act(b, 'flags', { comped: !c.comped }, c.comped ? `${c.name} pays again from its next bill` : `${c.name} is free now`);
     if (a === 'man') {
       const text = c.manual_billing
-        ? `${esc(c.name)} goes back to paying by card. The days since their last invoice are invoiced now, and no more invoices are made.`
-        : `From now on ${esc(c.name)} is invoiced on the 1st of each month for the month before: their people × their price, for whole months from the 1st, due in 7 days. ${c.status === 'trial' ? `Billing starts with the month the trial ends in (${day(c.trial_ends_at)}). To end the trial now, press “End the trial” after this.` : 'This month is billed whole.'} You can also make an invoice any time from New invoice › Subscription. Set their price and billing email on this page next.`;
+        ? `${esc(c.name)} goes back to paying by card. If this month isn’t invoiced yet, it’s invoiced now, whole, and no more invoices are made.`
+        : `From now on ${esc(c.name)} is invoiced on the 1st of each month for that month, in advance: their people × their price, for whole months, due in 7 days. ${c.status === 'trial' ? `Their first invoice is made the day the trial ends (${day(c.trial_ends_at)}), for that whole month. To end the trial now, press “End the trial” after this.` : 'This month is billed whole.'} You can also make an invoice any time from New invoice › Subscription. Set their price and billing email on this page next.`;
       if (!await confirmDlg({ title: c.manual_billing ? `Stop invoicing ${esc(c.name)}?` : `Invoice ${esc(c.name)} by bank transfer?`, text, action: c.manual_billing ? 'Stop and send the last invoice' : 'Start invoicing', safe: !c.manual_billing })) return;
       return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
     }

@@ -1,7 +1,7 @@
 'use strict';
-// Invoices for companies that pay by bank transfer. On the 1st (10:00 in the company's own time zone) each one
-// is invoiced for the month before (always whole calendar months, from the 1st): the number of people set for it by hand, else the most people it had in
-// that month, × its own price, in USD or PKR, only
+// Invoices for companies that pay by bank transfer, in advance. On the 1st (10:00 in the company's own time zone)
+// each one is invoiced for that month (the month its trial ends in, on the day it ends; always whole calendar
+// months): the number of people set for it by hand, else the people on it then, × its own price, in USD or PKR, only
 // for the days it was billable (from the end of its trial, to the day it closed or went back to a card, less
 // whole days it was paused), plus its extra lines. The invoice is emailed from Staffwarden's own address to
 // the billing addresses with the owner copied, the PDF attached and a link that opens without signing in.
@@ -178,10 +178,11 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     const setPeople = Number(r.inv_people) > 0 ? Number(r.inv_people) : 0;
     const people = Math.max(minPeople, setPeople || (seatsIn(r.slug, month) ?? countSeats(r.slug)));
     const byLimit = !!setPeople;
+    const today = localDay(r.slug), over = month < today.slice(0, 7);
     const lines = [];
     const part = span.days < span.of;
     const base = round(people * price.amount * (span.days / span.of), cur);
-    lines.push({ label: `Staffwarden, ${monthLabel(month)}`, detail: `${byLimit ? 'People billed, as agreed' : `The most people on it at one time in ${MONTHS[Number(month.slice(5, 7)) - 1]}`}${part ? `, ${dayShort(span.from)}–${dayShort(span.to)} (${span.days} of ${span.of} days)` : ''}`, qty: people, unit: price.amount, amount: base, kind: 'base' });
+    lines.push({ label: `Staffwarden, ${monthLabel(month)}`, detail: `${byLimit ? 'People billed, as agreed' : over ? `The most people on it at one time in ${MONTHS[Number(month.slice(5, 7)) - 1]}` : `People on it on ${dayShort(today)}`}${part ? `, ${dayShort(span.from)}–${dayShort(span.to)} (${span.days} of ${span.of} days)` : ''}`, qty: people, unit: price.amount, amount: base, kind: 'base' });
     const ex = extrasFor(r.slug, month);
     let fixed = 0;
     for (const e of ex.filter((x) => x.kind === 'amount')) { lines.push({ label: e.label, detail: e.once ? 'One time' : e.until_month ? `Until ${monthLabel(e.until_month)}` : 'Every month', amount: round(e.value, cur), extra: e.id }); fixed += round(e.value, cur); }
@@ -484,13 +485,15 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     }
     // the most people this month, even when nobody joined or left
     for (const r of store.prepare("SELECT slug FROM companies WHERE status NOT IN ('deleted')").all()) { try { recordSeats(r.slug, countSeats(r.slug)); } catch { /* not running */ } }
-    // last month's invoices, from the 1st at 10:00 in the company's time zone
+    // billed in advance: each month's invoice on its 1st at 10:00 in the company's time zone (the month a trial
+    // ends in, on the day it ends), for the whole month
     for (const r of store.prepare("SELECT * FROM companies WHERE manual_billing = 1 AND demo = 0 AND comped = 0 AND inv_auto = 1 AND status NOT IN ('deleted') AND billing_starts IS NOT NULL").all()) {
       try {
         const today = localDay(r.slug);
         if (today.slice(8, 10) === '01' && localHour(r.slug) < 10) continue;
-        const month = monthAdd(today.slice(0, 7), -1);
-        if (localDay(r.slug, Date.parse(r.billing_starts)) > `${month}-31`) continue;
+        const month = today.slice(0, 7);
+        if (localDay(r.slug, Date.parse(r.billing_starts)) > today) continue;
+        if (r.billing_ends && localDay(r.slug, Date.parse(r.billing_ends)) < `${month}-01`) continue;
         if (store.prepare("SELECT 1 FROM invoices WHERE slug = ? AND period = ? AND status != 'cancelled'").get(r.slug, month)) continue;
         const cur = priceFor(r, month).currency;
         if (blockers(cur).length) continue;
@@ -587,10 +590,10 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     const companies = store.prepare("SELECT * FROM companies WHERE manual_billing = 1 AND demo = 0 AND comped = 0 AND status NOT IN ('deleted')").all();
     const est = []; let nextN = 0, nextOn = null;
     for (const r of companies) {
-      const m = localDay(r.slug).slice(0, 7);
-      const c = r.billing_starts || r.status === 'trial' ? compute({ ...r, billing_starts: r.billing_starts || r.trial_ends_at }, m) : null;
+      const nx = nextFor(r);
+      const c = r.billing_starts || r.status === 'trial' ? compute({ ...r, billing_starts: null }, nx.month) : null;
       if (c && r.inv_auto) { est.push({ currency: c.currency, v: c.total }); nextN++; }
-      nextOn = `${monthAdd(m, 1)}-01`;
+      if (!nextOn || nx.on < nextOn) nextOn = nx.on;
     }
     const block = [...new Set(CURRENCIES.filter((c) => companies.some((r) => priceFor(r, localDay(r.slug).slice(0, 7)).currency === c)).flatMap((c) => blockers(c)))];
     return {
@@ -601,10 +604,22 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       next: { on: nextOn, invoices: nextN, about: sums(est) }, companies: companies.length, free: store.prepare("SELECT name FROM companies WHERE manual_billing = 1 AND comped = 1 AND status NOT IN ('deleted')").all().map((x) => x.name), blockers: block, mail: mailer.configured,
     };
   }
+  // the next invoice the 1st-of-the-month run makes: this month's if it isn't made yet (on the day billing starts,
+  // or today), else next month's on its 1st
+  function nextFor(r) {
+    const today = localDay(r.slug), m = today.slice(0, 7);
+    const startAt = r.billing_starts || r.trial_ends_at || r.created_at;
+    const start = startAt ? localDay(r.slug, Date.parse(startAt)) : today;
+    const has = (x) => store.prepare("SELECT 1 FROM invoices WHERE slug = ? AND period = ? AND status != 'cancelled'").get(r.slug, x);
+    if (start > today) return { month: start.slice(0, 7), on: start };
+    if (!has(m)) return { month: m, on: today };
+    return { month: monthAdd(m, 1), on: `${monthAdd(m, 1)}-01` };
+  }
   function companyBilling(r) {
     const m = localDay(r.slug).slice(0, 7);
     const price = priceFor(r, m);
-    const preview = compute({ ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at }, m);
+    const nx = nextFor(r);
+    const preview = compute({ ...r, billing_starts: null }, nx.month);
     return {
       manual_billing: !!r.manual_billing, auto: !!r.inv_auto, send: r.inv_send !== 0, currency: price.currency, price: price.amount, price_text: fmt(price.amount, price.currency), price_from: price.from_month, list_cents: listCents, custom_cents: r.custom_cents,
       prices: prices(r.slug).map((p) => ({ ...p, amount_text: fmt(p.amount, p.currency), month_label: monthLabel(p.from_month) })),
@@ -612,7 +627,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       billing_starts: r.billing_starts, billing_ends: r.billing_ends, has_card: !!r.stripe_subscription,
       extras: extras(r.slug).map((e) => ({ id: e.id, label: e.label, kind: e.kind, value: e.value, applies: e.applies, once: !!e.once, from_month: e.from_month, until_month: e.until_month, used: !!e.used_by, text: e.kind === 'amount' ? fmt(e.value, price.currency) : `${e.value < 0 ? '−' : '+'}${Math.abs(e.value / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`, when: e.once ? 'Next invoice only' : e.until_month ? `Every invoice, until ${monthLabel(e.until_month)}` : 'Every invoice' })),
       seats_month: seatsIn(r.slug, m) ?? countSeats(r.slug), seats_last: seatsIn(r.slug, monthAdd(m, -1)) ?? null, month: m, month_label: monthLabel(m),
-      next_on: `${monthAdd(m, 1)}-01`, next_about: preview ? fmt(preview.total, preview.currency) : null, next_people: preview ? preview.seats : null, next_by_fixed: preview ? !!preview.by_fixed : false, people: r.inv_people || null, people_limit: r.people_limit || null,
+      next_on: nx.on, next_month: nx.month, next_label: monthLabel(nx.month), next_about: preview ? fmt(preview.total, preview.currency) : null, next_people: preview ? preview.seats : null, next_by_fixed: preview ? !!preview.by_fixed : false, people: r.inv_people || null, people_limit: r.people_limit || null,
       invoices: store.prepare('SELECT * FROM invoices WHERE slug = ? ORDER BY id DESC LIMIT 24').all(r.slug).map(out),
       paid_total: sums(store.prepare('SELECT i.currency, p.amount AS v FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.slug = ?').all(r.slug)),
       blockers: blockers(price.currency), fx: fx(),
@@ -628,7 +643,9 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       const thisMonth = localDay(r.slug).slice(0, 7);
       const from = b.from_month ? String(b.from_month) : thisMonth;
       need(isMonth(from) && from >= monthAdd(thisMonth, -1) && from <= monthAdd(thisMonth, 24), 400, 'The price starts this month, last month (not invoiced yet) or later');
-      if (from < thisMonth) need(!store.prepare("SELECT 1 FROM invoices WHERE slug = ? AND period = ? AND status != 'cancelled'").get(r.slug, from), 409, `${monthLabel(from)} is already invoiced. Cancel and make that invoice again after changing the price, or start the price from ${monthLabel(thisMonth)}.`);
+      // invoices go out in advance: a month already invoiced keeps its price until that invoice is made again
+      const had = store.prepare("SELECT MAX(period) AS p FROM invoices WHERE slug = ? AND period >= ? AND status != 'cancelled'").get(r.slug, from).p;
+      need(!had, 409, `${monthLabel(from)}${had && had !== from ? ` to ${monthLabel(had)}` : ''} ${had && had !== from ? 'are' : 'is'} already invoiced. Cancel and make that invoice again after changing the price, or start the price from ${monthLabel(had ? monthAdd(had, 1) : thisMonth)}.`);
       const cur0 = priceFor(r, from);
       if (cur0.currency !== cur || cur0.amount !== amount) {
         store.prepare('INSERT INTO inv_prices (slug, from_month, currency, amount, note, set_by, set_at) VALUES (?,?,?,?,?,?,?)').run(r.slug, from, cur, amount, String(b.note || '').trim().slice(0, 200) || null, who, iso());
@@ -749,8 +766,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     return { ok: true, number: inv.number };
   }
 
-  // this company's invoice as it would be made today (last month's, or this month's so far when last month
-  // isn't billed), emailed with its real PDF to you alone: not saved, not numbered, nobody billed
+  // this company's next invoice, emailed with its real PDF to you alone: not saved, not numbered, nobody billed
   // this company's invoice as it would be made today, as a PDF to download: marked PREVIEW, not saved or numbered
   function previewFor(r) {
     const p = sampleOf(r);
@@ -759,20 +775,18 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   async function testFor(r, to) {
     need(mailer.configured, 409, 'Sending email isn’t set up on the server yet, so nothing can be sent');
     const { buf, month, calc, notes } = sampleOf(r);
-    const res = await mailer.send('invoice_test', [to], { company: r.name, month: monthLabel(month), amount: fmt(calc.total, calc.currency), real: r.inv_auto ? dayLong(`${monthAdd(month, 1)}-01`) : null, to: recipients(r).join(', '), notes }, r.slug, { attachments: [{ filename: `${r.slug}-${month}-test.pdf`, type: 'application/pdf', content: buf }] });
+    const res = await mailer.send('invoice_test', [to], { company: r.name, month: monthLabel(month), amount: fmt(calc.total, calc.currency), real: r.inv_auto ? dayLong(nextFor(r).on) : null, to: recipients(r).join(', '), notes }, r.slug, { attachments: [{ filename: `${r.slug}-${month}-test.pdf`, type: 'application/pdf', content: buf }] });
     need(res && res.ok !== false, 502, `The email didn’t send: ${(res && res.error) || 'unknown error'}`);
     event(r.slug, 'invoice.test', `Test invoice for ${monthLabel(month)} (${fmt(calc.total, calc.currency)}) emailed to ${to}`);
     return { ok: true, to, month: monthLabel(month), amount: fmt(calc.total, calc.currency), notes };
   }
   function sampleOf(r) {
-    // a test always shows an invoice: last month's, else this month's; still on a trial (nothing billed yet)
-    // shows a whole month, and nobody on it yet shows 1 person, said so in the email
-    const m = localDay(r.slug).slice(0, 7);
+    // a test always shows an invoice: the next one the run makes (this month's if it isn't made yet, else next
+    // month's), and nobody on it yet shows 1 person, said so in the email
     const notes = [];
-    let use = { ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at };
-    let month = monthAdd(m, -1), calc = compute(use, month);
-    if (!calc || calc.total <= 0) { month = m; calc = compute(use, month); }
-    if (!calc) { use = { ...r, billing_starts: null, billing_ends: null }; calc = compute(use, month); if (calc) notes.push('They aren’t billed for any of this month yet (still on the trial), so this shows a whole month.'); }
+    const month = nextFor(r).month;
+    const use = { ...r, billing_starts: null, billing_ends: null };
+    let calc = compute(use, month);
     if (calc && calc.seats === 0) { calc = compute(use, month, { minPeople: 1 }); notes.push('Nobody is on it yet, so this shows 1 person.'); }
     need(calc && calc.total > 0, 409, 'Their price is 0, so there’s nothing to show. Give them a price first.');
     const s = settings();

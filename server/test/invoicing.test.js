@@ -85,6 +85,15 @@ test('transfer during the trial: paying starts when the trial ends, at their own
   const r = P.row('indus');
   assert.equal(r.status, 'active');
   assert.equal(r.billing_starts, r.trial_ends_at);
+  // billed in advance: the month the trial ends in is invoiced the day it ends, whole
+  assert.equal(mails('invoice_new').length, 1);
+  const nov = (await con('GET', '/api/console/invoices')).rows[0];
+  assert.equal(nov.number, 'SW-2026-0001'); assert.equal(nov.period, '2026-11'); assert.equal(nov.seats, 3); assert.equal(nov.due_on, '2026-11-17');
+  const nd = await con('GET', `/api/console/invoices/${nov.id}`);
+  // 3 × 1,100 = 3,300; setup 10,000 once; 10% off Staffwarden only (−330)
+  assert.deepEqual(nd.lines.map((l) => l.amount_text), ['Rs 3,300', 'Rs 10,000', '−Rs 330']);
+  assert.equal(nd.total_text, 'Rs 12,970');
+  await con('POST', `/api/console/invoices/${nov.id}/pay`, { paid_on: '2026-11-10', reference: 'NOV-1' });
   // more people mid-month, then fewer: the most at one time counts
   for (const n of ['Dua', 'Ehsan']) await ok(at('indus'), 'POST', '/api/users', { token: owner, body: { email: `${n.toLowerCase()}@indus.test`, name: `${n} Malik`, password: 'a-long-pass-123', role: 'employee' } });
   clock.t = at5(2026, 11, 15, 12); await P.syncSeats('indus');
@@ -95,36 +104,36 @@ test('transfer during the trial: paying starts when the trial ends, at their own
   assert.equal(P.row('indus').seats, 4);
 });
 
-test('the 1st at 10:00 Pakistan time: last month, whole from the 1st, the PDF attached and a link that needs no sign-in', async () => {
+test('the 1st at 10:00 Pakistan time: that month, in advance, the PDF attached and a link that needs no sign-in', async () => {
   await sweepAt(at5(2026, 12, 1, 9, 30));
-  assert.equal(mails('invoice_new').length, 0, 'not before 10:00 on the 1st');
+  assert.equal(mails('invoice_new').length, 1, 'not before 10:00 on the 1st');
   await sweepAt(at5(2026, 12, 1, 10, 5));
-  const m = mails('invoice_new');
+  const m = mails('invoice_new').slice(1);
   assert.equal(m.length, 1);
   assert.equal(m[0].to, 'accounts@indus.test, sara@indus.test', 'the billing address, with the owner copied');
   assert.equal(m[0].attachments[0].type, 'application/pdf');
   assert.ok(m[0].attachments[0].size > 1500);
   const list = await con('GET', '/api/console/invoices');
-  const inv = list.rows[0];
-  assert.equal(inv.number, 'SW-2026-0001');
-  assert.equal(inv.period, '2026-11'); assert.equal(inv.due_on, '2026-12-08'); assert.equal(inv.seats, 5);
+  const inv = list.rows.find((x) => x.period === '2026-12');
+  assert.equal(inv.number, 'SW-2026-0002');
+  assert.equal(inv.due_on, '2026-12-08'); assert.equal(inv.seats, 4);
   const d = await con('GET', `/api/console/invoices/${inv.id}`);
-  // billing started 9 Nov, but months are billed whole from the 1st: 5 × 1,100 = 5,500; setup 10,000 once; 10% off Staffwarden only (−550)
-  assert.deepEqual(d.lines.map((l) => l.amount_text), ['Rs 5,500', 'Rs 10,000', '−Rs 550']);
-  assert.doesNotMatch(d.lines[0].detail, /of 30 days/);
-  assert.equal(d.total_text, 'Rs 14,950');
+  // December, whole: the 4 people on it on the 1st × 1,100 = 4,400; the setup was one time; 10% off (−440)
+  assert.deepEqual(d.lines.map((l) => l.amount_text), ['Rs 4,400', '−Rs 440']);
+  assert.match(d.lines[0].detail, /People on it on 1 Dec/);
+  assert.equal(d.total_text, 'Rs 3,960');
   // the link in the email, and its PDF; a made-up one is refused
   const page = await req(apex, 'GET', `/invoice/${d.link.split('/invoice/')[1]}`);
-  assert.equal(page.status, 200); assert.match(page.text, /SW-2026-0001/); assert.match(page.text, /Meezan Bank/);
+  assert.equal(page.status, 200); assert.match(page.text, /SW-2026-0002/); assert.match(page.text, /Meezan Bank/);
   const pdf = await req(apex, 'GET', `/invoice/${d.link.split('/invoice/')[1]}.pdf`);
   assert.equal(pdf.headers['content-type'], 'application/pdf'); assert.equal(pdf.buf.slice(0, 5).toString(), '%PDF-');
   assert.equal((await req(apex, 'GET', '/invoice/not-a-real-token-at-all-1234')).status, 404);
   // made once: another round doesn't make it again
   await sweepAt(at5(2026, 12, 1, 15));
-  assert.equal(mails('invoice_new').length, 1);
+  assert.equal(mails('invoice_new').length, 2);
   // the owner sees it in Settings › Billing and can download it
   const bill = await ok(at('indus'), 'GET', '/api/billing', { token: owner });
-  assert.equal(bill.invoicing.invoices[0].number, 'SW-2026-0001');
+  assert.equal(bill.invoicing.invoices[0].number, 'SW-2026-0002');
   assert.equal(bill.invoicing.bank.bank, 'Meezan Bank');
   const own = await req(at('indus'), 'GET', `/api/billing/invoices/${inv.id}/pdf`, { token: owner });
   assert.equal(own.status, 200); assert.equal(own.buf.slice(0, 5).toString(), '%PDF-');
@@ -145,16 +154,16 @@ test('reminders: 2 days before, on the day, late (and you are told), then weekly
   assert.equal(mails('invoice_late').length, 2);
   const late = await con('GET', '/api/console/invoices?show=late');
   assert.equal(late.rows.length, 1); assert.equal(late.rows[0].late_days, 12);
-  assert.equal(late.late[0].text, 'Rs 14,950');
+  assert.equal(late.late[0].text, 'Rs 3,960');
 });
 
 test('pausing is your call; part payment, then the rest turns them back on', async () => {
-  const id = (await con('GET', '/api/console/invoices')).rows[0].id;
-  await con('POST', '/api/console/companies/indus/pause', { reason: 'SW-2026-0001 not paid' });
+  const id = (await con('GET', '/api/console/invoices?show=waiting')).rows[0].id;
+  await con('POST', '/api/console/companies/indus/pause', { reason: 'SW-2026-0002 not paid' });
   assert.equal(P.row('indus').status, 'paused');
-  let d = await con('POST', `/api/console/invoices/${id}/pay`, { paid_on: '2026-12-20', amount: '5,000', reference: '88213' });
-  assert.equal(d.status, 'open'); assert.ok(d.part); assert.equal(d.left_text, 'Rs 9,950');
-  assert.match(mails('invoice_paid').at(-1).subject, /received Rs 5,000/);
+  let d = await con('POST', `/api/console/invoices/${id}/pay`, { paid_on: '2026-12-20', amount: '2,000', reference: '88213' });
+  assert.equal(d.status, 'open'); assert.ok(d.part); assert.equal(d.left_text, 'Rs 1,960');
+  assert.match(mails('invoice_paid').at(-1).subject, /received Rs 2,000/);
   assert.equal(P.row('indus').status, 'paused', 'still owes the rest');
   assert.equal((await creq('POST', `/api/console/invoices/${id}/pay`, { token: ctok, body: { amount: '10,000' } })).status, 400, 'more than what’s left');
   assert.equal((await creq('POST', `/api/console/invoices/${id}/cancel`, { token: ctok, body: { reason: 'x' } })).status, 409, 'part paid: no cancelling');
@@ -169,21 +178,21 @@ test('pausing is your call; part payment, then the rest turns them back on', asy
 });
 
 test('a month with nobody joining still counts; cancel and make again with a new number', async () => {
-  // nobody joined or left in December: the daily round still recorded it (4 people)
+  // nobody joined or left: the daily round still recorded it (4 people)
   await sweepAt(at5(2027, 1, 1, 10, 30));
-  const jan = (await con('GET', '/api/console/invoices')).rows[0];
+  const jan = (await con('GET', '/api/console/invoices')).rows.find((x) => x.period === '2027-01');
   assert.equal(jan.number, 'SW-2027-0001', 'numbers start again each year');
   assert.equal(jan.seats, 4);
   const d = await con('GET', `/api/console/invoices/${jan.id}`);
   assert.deepEqual(d.lines.map((l) => l.amount_text), ['Rs 4,400', '−Rs 440'], 'setup was one time; the discount carries on');
-  // a wrong price: change it from December and make December's invoice again
-  assert.equal((await creq('POST', '/api/console/companies/indus/invoicing', { token: ctok, body: { currency: 'pkr', price: '1,000', from_month: '2026-12' } })).status, 409, 'December is invoiced: cancel first');
+  // a wrong price: change it from January and make January's invoice again
+  assert.equal((await creq('POST', '/api/console/companies/indus/invoicing', { token: ctok, body: { currency: 'pkr', price: '1,000', from_month: '2027-01' } })).status, 409, 'January is invoiced: cancel first');
   assert.equal((await creq('POST', `/api/console/invoices/${jan.id}/cancel`, { token: ctok, body: {} })).status, 400, 'a reason is needed');
   await con('POST', `/api/console/invoices/${jan.id}/cancel`, { reason: 'Wrong price' });
-  await con('POST', '/api/console/companies/indus/invoicing', { currency: 'pkr', price: '1,000', from_month: '2026-12' });
+  await con('POST', '/api/console/companies/indus/invoicing', { currency: 'pkr', price: '1,000', from_month: '2027-01' });
   const c = await creq('GET', '/api/console/companies/indus/invoicing', { token: ctok });
   assert.equal(c.data.price_text, 'Rs 1,000');
-  // the round makes December again (the cancelled one doesn't count)
+  // the round makes January again (the cancelled one doesn't count)
   await sweepAt(at5(2027, 1, 1, 12));
   const again = (await con('GET', '/api/console/invoices?show=waiting')).rows[0];
   assert.equal(again.number, 'SW-2027-0002'); assert.equal(again.total_text, 'Rs 3,600');
@@ -208,15 +217,12 @@ test('cancel and make again in one step; a manual invoice; never two billings fo
   assert.equal(refused.status, 409); assert.match(refused.data.error, /charged twice/);
 });
 
-test('back to a card: the month it stops in is invoiced at once, whole', async () => {
+test('back to a card: January was billed in advance, so no final invoice; nothing after', async () => {
   clock.t = at5(2027, 1, 10, 12);
   await con('POST', '/api/console/companies/indus/flags', { manual_billing: false });
-  const fin = (await con('GET', '/api/console/invoices?slug=indus')).rows.find((x) => x.kind === 'final');
-  assert.ok(fin, 'a final invoice');
-  assert.equal(fin.period, '2027-01');
-  const d = await con('GET', `/api/console/invoices/${fin.id}`);
-  // January is billed whole: 4 × 1,000 = 4,000; 10% off: −400 → Rs 3,600
-  assert.equal(d.total_text, 'Rs 3,600');
+  const rows = (await con('GET', '/api/console/invoices?slug=indus')).rows;
+  assert.ok(!rows.some((x) => x.kind === 'final'), 'January is already invoiced');
+  assert.equal(rows.filter((x) => x.period === '2027-01' && x.status !== 'cancelled').length, 1);
   // February brings nothing: they're on a card now
   const before = mails('invoice_new').length;
   await sweepAt(at5(2027, 2, 1, 11));
@@ -315,7 +321,10 @@ test('New invoice › Subscription: the monthly invoice for a month, worked out 
   await con('POST', '/api/console/companies/indus/flags', { manual_billing: true });
   const s0 = await con('GET', '/api/console/invoice-settings');
   await con('POST', '/api/console/invoice-settings', { banks: { ...s0.banks, usd: { bank: 'Payoneer', title: 'Staffwarden', iban: 'US00TEST0001' } } });
-  const pv = await con('GET', '/api/console/companies/indus/invoicing/month');
+  // the run already billed this month in advance: cancel it, to make it here
+  let pv = await con('GET', '/api/console/companies/indus/invoicing/month');
+  const made = (await con('GET', '/api/console/invoices?slug=indus')).rows.find((x) => x.number === pv.months[0].invoiced);
+  if (made) { await con('POST', `/api/console/invoices/${made.id}/cancel`, { reason: 'Made by hand instead' }); pv = await con('GET', '/api/console/companies/indus/invoicing/month'); }
   assert.ok(pv.months.length >= 1);
   assert.equal(pv.months[0].this_month, true, 'this month first');
   assert.ok(pv.lines.length >= 1, JSON.stringify(pv).slice(0, 300));
