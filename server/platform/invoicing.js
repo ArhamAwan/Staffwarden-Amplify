@@ -1,6 +1,6 @@
 'use strict';
 // Invoices for companies that pay by bank transfer. On the 1st (10:00 in the company's own time zone) each one
-// is invoiced for the month before: the number of people set for it by hand, else the most people it had in
+// is invoiced for the month before (always whole calendar months, from the 1st): the number of people set for it by hand, else the most people it had in
 // that month, × its own price, in USD or PKR, only
 // for the days it was billable (from the end of its trial, to the day it closed or went back to a card, less
 // whole days it was paused), plus its extra lines. The invoice is emailed from Staffwarden's own address to
@@ -140,6 +140,8 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     if (r.billing_starts) { const s = localDay(r.slug, Date.parse(r.billing_starts)); if (s > from) from = s; }
     if (r.billing_ends) { const e = localDay(r.slug, Date.parse(r.billing_ends)); if (e < to) to = e; }
     if (from > to) return { days: 0, of: monthDays(month), from, to };
+    // a month that's billable at all is billed whole, from the 1st: no part months for the start or end of billing
+    from = first; to = last;
     // paused: from a 'paused' or 'closed' event to the next 'active'
     const evs = store.prepare("SELECT at, kind FROM company_events WHERE slug = ? AND kind IN ('paused','closed','active') ORDER BY id").all(r.slug);
     let paused = 0;
@@ -414,7 +416,8 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   // What New invoice › Subscription shows and makes: the company's monthly invoice for last month or this one,
   // worked out exactly as the 1st-of-the-month run does (their price, their people to bill or the most people
   // on it, the days billable from the end of the trial, extra lines, tax). Nothing to type.
-  const forMonth = (r) => ({ ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at });
+  // made by hand, the month you pick is billed whole, even during the trial
+  const forMonth = (r) => ({ ...r, billing_starts: null, billing_ends: null });
   function monthChoices(r) {
     const m = localDay(r.slug).slice(0, 7);
     return [monthAdd(m, -1), m].map((x) => {

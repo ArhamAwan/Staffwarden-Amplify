@@ -341,7 +341,7 @@ async function company(slug, again = false) {
         ${canExtend ? `<button class="cn-btn" type="button" data-a="extend">${ic('plus')}Give 7 more days</button>` : ''}
         <button class="cn-btn" type="button" data-a="comp">${ic('gift')}${c.comped ? 'Stop it being free' : 'Make it free'}</button>
         <button class="cn-btn" type="button" data-a="man">${ic('bank')}${c.manual_billing ? 'Stop bank transfer' : 'Paid by bank transfer'}</button>
-        ${c.manual_billing && c.status === 'trial' ? `<button class="cn-btn" type="button" data-a="endtrial">${ic('ok')}End the trial, bill from today</button>` : ''}`}
+        ${c.manual_billing && c.status === 'trial' ? `<button class="cn-btn" type="button" data-a="endtrial">${ic('ok')}End the trial</button>` : ''}`}
         ${c.removable ? `<button class="cn-btn danger" type="button" data-a="remove">${ic('trash')}Remove</button>` : ''}</div></section>
     ${c.demo ? `<p class="dm-strip rise" style="--i:1">${ic('demo')}<span>A demo for ${esc(c.owner_name || 'them')}. ${c.owner_waiting ? `They haven’t signed in yet.` : 'They’ve signed in and chosen their own password.'} ${c.demo_samples ? 'It has sample people and hours.' : 'No sample data in it.'} Free while it lasts; it pauses on ${day(c.trial_ends_at)}.</span></p>` : ''}
     <div class="kp">
@@ -417,12 +417,12 @@ async function company(slug, again = false) {
     if (a === 'man') {
       const text = c.manual_billing
         ? `${esc(c.name)} goes back to paying by card. The days since their last invoice are invoiced now, and no more invoices are made.`
-        : `From now on ${esc(c.name)} is invoiced on the 1st of each month for the month before: the most people they had × their price, due in 7 days. ${c.status === 'trial' ? `Billing starts when the trial ends, ${day(c.trial_ends_at)}, so the first invoice covers the rest of that month. To bill from today instead, press “End the trial, bill from today” after this.` : 'Billing starts today, so the first invoice covers the rest of this month.'} Set their price and billing email on this page next.`;
+        : `From now on ${esc(c.name)} is invoiced on the 1st of each month for the month before: their people × their price, for whole months from the 1st, due in 7 days. ${c.status === 'trial' ? `Billing starts with the month the trial ends in (${day(c.trial_ends_at)}). To end the trial now, press “End the trial” after this.` : 'This month is billed whole.'} You can also make an invoice any time from New invoice › Subscription. Set their price and billing email on this page next.`;
       if (!await confirmDlg({ title: c.manual_billing ? `Stop invoicing ${esc(c.name)}?` : `Invoice ${esc(c.name)} by bank transfer?`, text, action: c.manual_billing ? 'Stop and send the last invoice' : 'Start invoicing', safe: !c.manual_billing })) return;
       return act(b, 'flags', { manual_billing: !c.manual_billing }, c.manual_billing ? `${c.name} pays by card again` : `${c.name} pays by bank transfer`);
     }
     if (a === 'endtrial') {
-      if (!await confirmDlg({ title: `End ${esc(c.name)}’s trial today?`, text: `Their trial was to end ${day(c.trial_ends_at)}. They become a paying account now, and invoicing counts from today: their first invoice covers today to the end of the month. You can make it straight away from New invoice › Subscription.`, action: 'End the trial', safe: true })) return;
+      if (!await confirmDlg({ title: `End ${esc(c.name)}’s trial today?`, text: `Their trial was to end ${day(c.trial_ends_at)}. They become a paying account now, and this month is billed whole, from the 1st. You can make its invoice straight away from New invoice › Subscription.`, action: 'End the trial', safe: true })) return;
       return act(b, 'end-trial', {}, `${c.name} pays from today`);
     }
     if (a === 'remove' && await confirmDlg({ title: `Remove ${c.name}?`, text: `${c.never_paid ? `${esc(c.name)} never paid, so it can go now. ` : ''}Its address stops working and everyone there is signed out. The folder moves out of the service, to <b>removed/</b> on the server; it isn’t erased, so it can still be restored by hand.`, word: c.slug, action: 'Remove the company' })) {

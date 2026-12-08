@@ -95,7 +95,7 @@ test('transfer during the trial: paying starts when the trial ends, at their own
   assert.equal(P.row('indus').seats, 4);
 });
 
-test('the 1st at 10:00 Pakistan time: last month, part of it, the PDF attached and a link that needs no sign-in', async () => {
+test('the 1st at 10:00 Pakistan time: last month, whole from the 1st, the PDF attached and a link that needs no sign-in', async () => {
   await sweepAt(at5(2026, 12, 1, 9, 30));
   assert.equal(mails('invoice_new').length, 0, 'not before 10:00 on the 1st');
   await sweepAt(at5(2026, 12, 1, 10, 5));
@@ -109,10 +109,10 @@ test('the 1st at 10:00 Pakistan time: last month, part of it, the PDF attached a
   assert.equal(inv.number, 'SW-2026-0001');
   assert.equal(inv.period, '2026-11'); assert.equal(inv.due_on, '2026-12-08'); assert.equal(inv.seats, 5);
   const d = await con('GET', `/api/console/invoices/${inv.id}`);
-  // 9–30 Nov = 22 of 30 days: 5 × 1,100 × 22/30 = 4,033; setup 10,000 once; 10% off Staffwarden only (−403)
-  assert.deepEqual(d.lines.map((l) => l.amount_text), ['Rs 4,033', 'Rs 10,000', '−Rs 403']);
-  assert.match(d.lines[0].detail, /9 Nov–30 Nov \(22 of 30 days\)/);
-  assert.equal(d.total_text, 'Rs 13,630');
+  // billing started 9 Nov, but months are billed whole from the 1st: 5 × 1,100 = 5,500; setup 10,000 once; 10% off Staffwarden only (−550)
+  assert.deepEqual(d.lines.map((l) => l.amount_text), ['Rs 5,500', 'Rs 10,000', '−Rs 550']);
+  assert.doesNotMatch(d.lines[0].detail, /of 30 days/);
+  assert.equal(d.total_text, 'Rs 14,950');
   // the link in the email, and its PDF; a made-up one is refused
   const page = await req(apex, 'GET', `/invoice/${d.link.split('/invoice/')[1]}`);
   assert.equal(page.status, 200); assert.match(page.text, /SW-2026-0001/); assert.match(page.text, /Meezan Bank/);
@@ -145,7 +145,7 @@ test('reminders: 2 days before, on the day, late (and you are told), then weekly
   assert.equal(mails('invoice_late').length, 2);
   const late = await con('GET', '/api/console/invoices?show=late');
   assert.equal(late.rows.length, 1); assert.equal(late.rows[0].late_days, 12);
-  assert.equal(late.late[0].text, 'Rs 13,630');
+  assert.equal(late.late[0].text, 'Rs 14,950');
 });
 
 test('pausing is your call; part payment, then the rest turns them back on', async () => {
@@ -153,10 +153,10 @@ test('pausing is your call; part payment, then the rest turns them back on', asy
   await con('POST', '/api/console/companies/indus/pause', { reason: 'SW-2026-0001 not paid' });
   assert.equal(P.row('indus').status, 'paused');
   let d = await con('POST', `/api/console/invoices/${id}/pay`, { paid_on: '2026-12-20', amount: '5,000', reference: '88213' });
-  assert.equal(d.status, 'open'); assert.ok(d.part); assert.equal(d.left_text, 'Rs 8,630');
+  assert.equal(d.status, 'open'); assert.ok(d.part); assert.equal(d.left_text, 'Rs 9,950');
   assert.match(mails('invoice_paid').at(-1).subject, /received Rs 5,000/);
   assert.equal(P.row('indus').status, 'paused', 'still owes the rest');
-  assert.equal((await creq('POST', `/api/console/invoices/${id}/pay`, { token: ctok, body: { amount: '9,000' } })).status, 400, 'more than what’s left');
+  assert.equal((await creq('POST', `/api/console/invoices/${id}/pay`, { token: ctok, body: { amount: '10,000' } })).status, 400, 'more than what’s left');
   assert.equal((await creq('POST', `/api/console/invoices/${id}/cancel`, { token: ctok, body: { reason: 'x' } })).status, 409, 'part paid: no cancelling');
   d = await con('POST', `/api/console/invoices/${id}/pay`, { paid_on: '2026-12-21' });
   assert.equal(d.status, 'paid'); assert.equal(d.paid_on, '2026-12-21');
@@ -208,16 +208,15 @@ test('cancel and make again in one step; a manual invoice; never two billings fo
   assert.equal(refused.status, 409); assert.match(refused.data.error, /charged twice/);
 });
 
-test('back to a card: the days since the last invoice are invoiced at once', async () => {
+test('back to a card: the month it stops in is invoiced at once, whole', async () => {
   clock.t = at5(2027, 1, 10, 12);
   await con('POST', '/api/console/companies/indus/flags', { manual_billing: false });
   const fin = (await con('GET', '/api/console/invoices?slug=indus')).rows.find((x) => x.kind === 'final');
   assert.ok(fin, 'a final invoice');
   assert.equal(fin.period, '2027-01');
   const d = await con('GET', `/api/console/invoices/${fin.id}`);
-  assert.match(d.lines[0].detail, /1 Jan–10 Jan \(10 of 31 days\)/);
-  // 4 × 1,000 × 10/31 = 1,290; 10% off: −129 → Rs 1,161
-  assert.equal(d.total_text, 'Rs 1,161');
+  // January is billed whole: 4 × 1,000 = 4,000; 10% off: −400 → Rs 3,600
+  assert.equal(d.total_text, 'Rs 3,600');
   // February brings nothing: they're on a card now
   const before = mails('invoice_new').length;
   await sweepAt(at5(2027, 2, 1, 11));
@@ -331,7 +330,7 @@ test('New invoice › Subscription: the monthly invoice for a month, worked out 
   assert.equal((await con('GET', `/api/console/companies/indus/invoicing/month?month=${month}`)).invoiced, inv.number);
 });
 
-test('End the trial, bill from today: a transfer company on its trial starts paying now', async () => {
+test('End the trial: a transfer company on its trial starts paying now', async () => {
   const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name: 'Ena Trial', email: 'ena@trial.test', password: 'a-long-pass-123' } });
   await ok(apex, 'POST', '/api/platform/signup/verify', { body: { token: s.token, code: codeFor('ena@trial.test') } });
   await ok(apex, 'POST', '/api/platform/signup/company', { body: { token: s.token, company: 'Ena Co', slug: 'enaco', country: 'PK', size: '1-10' } });
