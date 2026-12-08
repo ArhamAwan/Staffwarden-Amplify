@@ -312,7 +312,8 @@ function build() {
       if (e.type === 'away-resumed') notify('Timer continued', `Your computer was asleep for ${mins(e.gapSecs)} min. That time counts as work and shows as idle. Your timer is running again.`, false);
       if (e.type === 'reconnected') notify('Timer reconnected', e.note, false);
       // auto_start tries again only after the shift-end stop (the next shift). A stop the person chose stays stopped until the app is next opened or signed in.
-      if (e.type === 'stopped' && e.reason === 'shift_end') autoStarted = false;
+      // off_shift: there is no shift boundary, so any automatic stop (a long sleep, a shutdown) re-arms auto-start, and the timer picks up again when the app is next in use.
+      if (e.type === 'stopped' && (e.reason === 'shift_end' || caps.off_shift)) autoStarted = false;
       // the screen cover on a break (the lock_on_break rule), removed when the break ends
       if (['paused', 'resumed', 'stopped', 'started'].includes(e.type)) syncBreakCover();
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
@@ -416,6 +417,8 @@ function endOnWake(sleptAt, wokeAt) {
   if (wokeAt - sleptAt >= LONG_SLEEP_MS) return 'long';
   // paid by the hour: time asleep isn't paid, so a session ends where the computer went to sleep (15 minutes' grace)
   if (isHourly()) return wokeAt - sleptAt >= 15 * 60000 ? 'off-shift' : false;
+  // off_shift: monitoring carries on outside the shift, so waking off-shift does not end the session (a long sleep, handled above, still does).
+  if (caps.off_shift) return false;
   return inShift(sleptAt) ? false : 'off-shift';
 }
 const ampmAt = (ms) => { const tz = (user && user.tz_offset_min != null) ? user.tz_offset_min : -new Date().getTimezoneOffset(); const d = new Date(ms + tz * 60000); return ampm(d.getUTCHours() * 60 + d.getUTCMinutes()); };
@@ -440,6 +443,8 @@ function shiftState(nowMs = Date.now()) {
 let lastShiftNudge = 0, shiftStopping = false;
 function shiftNudge() {
   if (!tracker || !tracker.status().active) return;
+  // off_shift: monitoring is not limited to the shift, so the timer does not end at shift end and there is no end-of-shift reminder.
+  if (caps.off_shift) return;
   const sh = shiftState();
   // a company where staff can't stop the timer: it ends by itself when the shift ends (this is what the app tells them)
   if (sh.over && caps.no_stop && !shiftStopping) {
@@ -710,7 +715,8 @@ async function onShutdown() {
   if (shuttingDown || !tracker) return;
   shuttingDown = true; quitting = true;
   if (!tracker.status().active) return;
-  if (shiftState().over) {
+  // off_shift keeps the session across the restart like an in-shift shutdown does, so the timer carries on when the computer is back.
+  if (shiftState().over && !caps.off_shift) {
     try { await Promise.race([tracker.stop({ reason: 'shutdown' }), new Promise((r) => setTimeout(r, 2500))]); } catch { /* queued for next start */ }
   } else tracker.persist(true); // keep it: the timer carries on after the restart
 }
@@ -905,8 +911,8 @@ function applyOpenAtLogin() {
   try { app.setLoginItemSettings({ openAtLogin: !!config.openAtLogin, args: ['--hidden'] }); } catch { /* not supported here */ }
 }
 function setOpenAtLogin(on) {
-  // A company that requires this (auto_start) can't have it turned off from here, by the person or the tray.
-  if (caps.auto_start && !on) on = true;
+  // A company that requires this (auto_start, or off_shift which must be running to monitor) can't have it turned off from here, by the person or the tray.
+  if ((caps.auto_start || caps.off_shift) && !on) on = true;
   config.openAtLogin = !!on; saveConfig(); applyOpenAtLogin();
   if (win && !win.isDestroyed()) win.webContents.send('prefs', { openAtLogin: config.openAtLogin });
 }
@@ -923,7 +929,7 @@ function trayMenu(st) {
   if (st.mode !== 'stopped' && !caps.no_stop) items.push({ label: 'Stop…', click: () => { showWin(); win.webContents.send('confirm-stop'); } });
   if (updater && updater.state.status === 'available') items.push({ type: 'separator' }, { label: `Update to ${updater.state.latest}…`, click: () => { showWin(); installUpdate(); } });
   items.push({ type: 'separator' }, { label: `Check for updates… (version ${app.getVersion()})`, click: () => manualCheck(true) });
-  items.push({ type: 'separator' }, caps.auto_start
+  items.push({ type: 'separator' }, (caps.auto_start || caps.off_shift)
     ? { label: 'Opens when this computer starts (required)', enabled: false }
     : { label: 'Open Staffwarden when this computer starts', type: 'checkbox', checked: !!config.openAtLogin, click: (m) => setOpenAtLogin(m.checked) });
   const lockedTill = quitLock();
@@ -989,7 +995,7 @@ function applyUser(u) {
   // auto_start is a company policy, not a personal preference: forced on, and the tray/settings toggle
   // is replaced with an informational line (see trayMenu and the renderer's Settings sheet). It also
   // starts the timer itself, once per shift, rather than waiting for the person to press Start.
-  if (caps.auto_start && !config.openAtLogin) setOpenAtLogin(true);
+  if ((caps.auto_start || caps.off_shift) && !config.openAtLogin) setOpenAtLogin(true);
   maybeAutoStart();
   if (u && u.id) keepBoot({ user: u });
   if (u && u.id) { config.owner = `${String(config.serverUrl || '').replace(/\/+$/, '')}|${u.id}`; if (queue) queue.setOwner(config.owner); }
@@ -1026,9 +1032,12 @@ function keepAwake() {
 // false again) so an end-of-shift auto-stop is not immediately undone.
 let autoStarted = false;
 function maybeAutoStart() {
-  if (autoStarted || !caps.auto_start || !tracker || !config.token) return;
+  if (autoStarted || (!caps.auto_start && !caps.off_shift) || !tracker || !config.token) return;
   if (!user || !user.consented || tracker.status().active) return;
-  if (screenPermission() !== 'granted' || shiftState().over) return;
+  // off_shift: monitoring is not limited to the shift, so a shift that is "over" no longer blocks auto-start —
+  // the timer starts whenever the app is open and screen permission is granted.
+  if (screenPermission() !== 'granted') return;
+  if (shiftState().over && !caps.off_shift) return;
   autoStarted = true;
   loadSettings().then(() => {
     tracker.configure(settings ? { idleLimitSecs: settings.idle_limit_min * 60, activeWindowSecs: settings.active_window_secs } : {});
@@ -1096,6 +1105,9 @@ handle('projects', async () => { const p = await client.projects(); if (Array.is
 handle('my-tasks', async () => { const t = await client.myTasks(); if (Array.isArray(t)) keepBoot({ tasks: t }); return t; });
 // paid by the hour: this week's paid hours, day by day, and how last week stands
 handle('hours-me', async () => { try { return await client.req('GET', '/api/hours/me'); } catch (e) { return { error: e.message }; } });
+handle('attendance-state', async () => { try { return await client.req('GET', '/api/attendance/me'); } catch (e) { return { error: e.message }; } });
+handle('attendance-checkin', async () => { try { return await client.req('POST', '/api/attendance/checkin'); } catch (e) { return { error: e.message }; } });
+handle('attendance-checkout', async () => { try { return await client.req('POST', '/api/attendance/checkout'); } catch (e) { return { error: e.message }; } });
 handle('task-status', async (id, status) => { const r = await client.setTaskStatus(id, status); taskNudge().catch(() => {}); return r; });
 handle('request-permission', async () => { const p = await requestScreenAccess(); maybeAutoStart(); push(); return { permission: p }; });
 
@@ -1115,7 +1127,7 @@ handle('relaunch', async () => {
 
 handle('start', async (projectId, taskId) => {
   // staff who can't stop the timer don't start it after their shift: it would only stop again a minute later
-  { const sh = shiftState(); if (caps.no_stop && sh.over) return { error: `Your shift ended at ${sh.endText}. The timer can start again from ${ampm(hhmm(user && user.shift_start))}.`, code: 'shift-over' }; }
+  { const sh = shiftState(); if (caps.no_stop && sh.over && !caps.off_shift) return { error: `Your shift ended at ${sh.endText}. The timer can start again from ${ampm(hhmm(user && user.shift_start))}.`, code: 'shift-over' }; }
   if (screenPermission() !== 'granted') {
     await requestScreenAccess();
     push();

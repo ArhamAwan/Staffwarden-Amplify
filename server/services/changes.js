@@ -29,7 +29,7 @@ const shotsText = (n, w = 10) => (n === 0 ? 'Off' : `${n} every ${w || 10} minut
 
 // What a person agreed to be captured. Compared with today's to show what changed since they agreed,
 // and they are asked to agree again only when more would be captured than before.
-const TERM_KEYS = ['shots', 'screens', 'blur', 'retention', 'del', 'hidden', 'device', 'seen', 'loc'];
+const TERM_KEYS = ['shots', 'screens', 'blur', 'retention', 'del', 'hidden', 'device', 'seen', 'loc', 'window'];
 const locChecked = (v) => v === 'flag' || v === 'block';
 const SEEN_RANK = { off: 0, team: 1, everyone: 2 };
 function moreThan(old, cur) {
@@ -46,6 +46,8 @@ function moreThan(old, cur) {
   if (old.device && !cur.device) reasons.push('device');
   if (!locChecked(old.loc) && locChecked(cur.loc)) reasons.push('loc');
   if ((SEEN_RANK[cur.seen] ?? 2) > (SEEN_RANK[old.seen] ?? 2)) reasons.push('seen');
+  // monitoring widened from shift-only to any time the app is open
+  if (old.window !== 'always' && cur.window === 'always') reasons.push('window');
   return reasons;
 }
 
@@ -69,6 +71,8 @@ function createChanges(ctx) {
       seen: ['off', 'team', 'everyone'].includes(cfg.teamVisibility) ? cfg.teamVisibility : 'everyone',
       // whether this person's location is checked while their timer runs (never for someone who works remotely)
       loc: !locChecked(cfg.geofenceMode) ? 'off' : u.work_mode === 'remote' ? 'remote' : cfg.geofenceMode,
+      // when monitoring happens: only during the shift, or any time the app is open (the off_shift rule)
+      window: ctx.offShift && ctx.offShift() ? 'always' : 'shift',
     };
   }
   const termText = {
@@ -80,11 +84,12 @@ function createChanges(ctx) {
     loc: (t) => (t.loc === 'block' ? 'Checked while your timer runs: the timer only starts at a work location (inside or outside is kept, never where you are)'
       : t.loc === 'flag' ? 'Checked while your timer runs: time away from a work location is marked Outside (inside or outside is kept, never where you are)'
         : t.loc === 'remote' ? 'Not checked: you work remotely' : 'Not checked'),
+    window: (t) => (t.window === 'always' ? 'Any time the app is open, including evenings and weekends — not only during your shift' : 'Only during your shift'),
   };
   const LABEL = {
     shots: 'Screenshots', screens: 'Screens captured', blur: 'Screenshot blur', retention: 'Screenshots kept for',
     del: 'Deleting your own screenshots', hidden: 'Always blacked out', device: 'Works on another device',
-    seen: 'Who can see your status and hours today', loc: 'Your location',
+    seen: 'Who can see your status and hours today', loc: 'Your location', window: 'When monitoring happens',
     idle: 'Marked idle after', shift: 'Shift', brk: 'Scheduled break', days: 'Working days', target: 'Weekly target',
     grace: 'Counted late after', tz: 'Time zone', team: 'Team',
   };

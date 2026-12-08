@@ -86,6 +86,7 @@ export async function mountCapabilities(api, slug, c) {
     short_intro: 'New staff get a one-screen welcome instead of the step-by-step walkthrough. It still says what’s recorded and still asks them to agree; the full “How it works” stays in the app.',
     no_how_to: 'The “How it works” link is removed from the desktop app’s Settings. Staff still read and agree to what’s recorded on the first-run screen before tracking starts, and again whenever what’s captured changes — this only hides the always-on link to re-read it.',
     no_open_web: 'The “Open the website” shortcut is removed from the desktop app’s menu and tray. Staff can still open the website in a browser; this only drops the shortcut.',
+    off_shift: 'Monitoring is no longer limited to the shift: the timer auto-starts and screenshots are taken any time the app is open and in use, evenings and weekends included (never while idle or asleep). This widens what’s captured, so turning it on makes every affected employee re-accept the monitoring policy, and the first-run screen and Settings state it plainly. High legal exposure for off-hours capture — confirm it’s lawful where the staff are before enabling.',
   };
   const sw = (k) => `<button type="button" class="cx-sw" role="switch" aria-checked="${flags[k]}" aria-labelledby="cap-${k}" data-k="${k}"><i></i></button>`;
   const rowFor = (k) => `<div class="cx-cap"><div><b id="cap-${k}">${esc(defs[k].label)}</b><small>${hints[k]}</small></div><div class="cx-cap-c">${sw(k)}</div></div>`;
