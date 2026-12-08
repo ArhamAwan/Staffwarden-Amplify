@@ -113,7 +113,9 @@ module.exports = (ctx) => {
     const out = [];
     for (const u of users) {
       const tz = calc.tzOn(u, day), mine = u.id === user.id;
-      const [ws, we] = T.dayWindow(day, calc.dayTz(u, day));
+      // the calendar date where they are, midnight to midnight, even on a night shift (hours and pay keep the
+      // work day; screenshots go by the date they were taken)
+      const [ws, we] = T.dayWindow(day, tz);
       for (const r of shotRows([u.id], T.iso(ws), T.iso(we), 1500)) {
         if (project && r.project_id !== project) continue;
         if (act && !act(r.activity)) continue;
