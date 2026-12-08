@@ -185,7 +185,7 @@ async function newDialog(api, presetSlug, done) {
     f.month.innerHTML = pv.months.map((m) => `<option value="${m.month}"${m.month === pv.month ? ' selected' : ''}>${E(m.label)}${m.this_month ? ' (this month)' : ''}${m.invoiced ? `, already invoiced` : ''}</option>`).join('');
     f.send.checked = pv.send_default && pv.mail;
     host.innerHTML = pv.invoiced ? `<p class="iv-warn sm" role="status">${ic('warn')}<span>${E(pv.label)} is already invoiced: <b>${E(pv.invoiced)}</b>. Cancel that one first to make it again.</span></p>`
-      : pv.nothing ? `<p class="cn-note">There’s nothing to bill for ${E(pv.label)}: no billable days yet, or no price.</p>`
+      : pv.nothing ? `<p class="cn-note">There’s nothing to bill for ${E(pv.label)}: ${E(pv.why || 'no billable days, or no price')}.</p>`
         : `<div class="iv-pvt">${pv.lines.map((l) => `<div class="iv-pvl"><span><b>${E(l.label)}</b>${l.detail ? `<small>${E(l.detail)}</small>` : ''}</span><b class="num">${E(l.amount_text)}</b></div>`).join('')}
           ${pv.tax_text ? `<div class="iv-pvl"><span>Tax</span><span class="num">${E(pv.tax_text)}</span></div>` : ''}
           <div class="iv-pvl tot"><span>Total</span><b class="num">${E(pv.total_text)}</b></div></div>

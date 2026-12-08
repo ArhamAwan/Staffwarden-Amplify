@@ -342,6 +342,18 @@ test('End the trial: a transfer company on its trial starts paying now', async (
   const pv0 = await con('GET', '/api/console/companies/enaco/invoicing/month');
   assert.deepEqual(pv0.months.map((m) => m.this_month), [true]);
   assert.equal(pv0.nothing, false);
+  // a pause left over from before (say, the demo ended) and then more trial days, with no 'active' in between:
+  // they're on again, so this month is still billed
+  const ins = P.store.prepare('INSERT INTO company_events (slug, at, kind, detail) VALUES (?, ?, ?, ?)');
+  ins.run('enaco', new Date(clock.t - 20 * 86400000).toISOString(), 'paused', 'The demo ended');
+  ins.run('enaco', new Date(clock.t - 10 * 86400000).toISOString(), 'demo.made_real', 'by test');
+  assert.equal((await con('GET', '/api/console/companies/enaco/invoicing/month')).nothing, false, 'made real ends the pause');
+  P.store.prepare("DELETE FROM company_events WHERE slug = 'enaco' AND kind = 'demo.made_real'").run();
+  const pz = await con('GET', '/api/console/companies/enaco/invoicing/month');
+  assert.equal(pz.nothing, true, 'still paused: nothing to bill');
+  assert.match(pz.why, /paused for all of/);
+  ins.run('enaco', new Date(clock.t - 5 * 86400000).toISOString(), 'extended', '7 days by test');
+  assert.equal((await con('GET', '/api/console/companies/enaco/invoicing/month')).nothing, false, 'more trial days end the pause');
   const c = await con('POST', '/api/console/companies/enaco/end-trial', {});
   assert.equal(c.status, 'active');
 });

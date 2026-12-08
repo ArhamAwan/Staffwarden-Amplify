@@ -142,8 +142,11 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     if (from > to) return { days: 0, of: monthDays(month), from, to };
     // a month that's billable at all is billed whole, from the 1st: no part months for the start or end of billing
     from = first; to = last;
-    // paused: from a 'paused' or 'closed' event to the next 'active'
-    const evs = store.prepare("SELECT at, kind FROM company_events WHERE slug = ? AND kind IN ('paused','closed','active') ORDER BY id").all(r.slug);
+    // paused: from a 'paused' or 'closed' event to the next one that switched it back on: 'active', a demo made
+    // real, or more trial days (both put a paused company back on its trial)
+    const ON = ['active', 'demo.made_real', 'extended'];
+    const evs = store.prepare("SELECT at, kind FROM company_events WHERE slug = ? AND kind IN ('paused','closed','active','demo.made_real','extended') ORDER BY id").all(r.slug)
+      .map((e) => ({ ...e, kind: ON.includes(e.kind) ? 'active' : e.kind }));
     let paused = 0;
     for (let d = from; d <= to; d = addDays(d, 1)) {
       let state = false, activeThatDay = false;
@@ -440,6 +443,10 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
       lines: calc ? calc.lines.map((l) => ({ label: l.label, detail: [l.qty != null && l.unit != null ? `${l.qty} ${l.qty === 1 ? 'person' : 'people'} × ${fmt(l.unit, cur)}` : null, l.detail].filter(Boolean).join(' · '), amount_text: fmt(l.amount, cur) })) : [],
       subtotal_text: calc ? fmt(calc.subtotal, cur) : null, tax_text: calc && calc.tax_pct ? `${calc.tax_pct}%, ${fmt(calc.tax, cur)}` : null,
       total_text: calc ? fmt(calc.total, cur) : null, nothing: !calc || calc.total <= 0,
+      why: calc && calc.total > 0 ? null
+        : !calc ? `${r.name} was paused for all of ${pick.label}, and paused days aren’t billed`
+        : calc.lines[0] && calc.lines[0].amount <= 0 ? (calc.seats ? 'Their price is 0' : 'No one to bill: set People to bill')
+        : 'Their extra lines bring it to 0 or less',
       blockers: blockers(cur).filter((x) => !/email/i.test(x)), mail: mailer.configured, emails: recipients(r), send_default: r.inv_send !== 0,
     };
   }
