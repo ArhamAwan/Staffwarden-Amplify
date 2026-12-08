@@ -4,7 +4,7 @@
 // hours, pay) is in its own database, never here.
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = 11;
+const VERSION = 12;
 function openStore(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
@@ -187,6 +187,14 @@ function openStore(file) {
       );
       CREATE INDEX IF NOT EXISTS idx_invoice_emails ON invoice_emails(invoice_id, id);
     `);
+  }
+  // 12: a transfer company's invoices can be made without being emailed to them (you download the PDF and send
+  // it yourself; then no reminders either), and the number of people to bill can be set by hand
+  if (v < 12) {
+    const cols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
+    if (!cols.includes('inv_send')) db.exec('ALTER TABLE companies ADD COLUMN inv_send INTEGER NOT NULL DEFAULT 1');
+    // how many people to bill each month, set by hand; empty = the most people on it in the month
+    if (!cols.includes('inv_people')) db.exec('ALTER TABLE companies ADD COLUMN inv_people INTEGER');
   }
   if (v < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
   return db;

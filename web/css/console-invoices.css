@@ -117,6 +117,7 @@
 
 /* a company's billing by invoice */
 .iv-auto { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; color: var(--ink2); }
+.iv-sws { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 2px 0 -2px; }
 .iv-save { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
 .iv-xl { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line2); }
 .iv-xl ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -156,3 +157,7 @@
 #cap-panel.cap-wide > :not(.cx-cap) { grid-column: 1 / -1; }
 #cap-panel.cap-wide > .pn-h { margin-bottom: 8px; }
 #cap-panel.cap-wide > .cx-upd, #cap-panel.cap-wide > .cx-cap-bar { margin-top: 12px; }
+
+/* People to bill: “Their limit, 11” fills the box with the company's people limit */
+.iv-money .iv-uselim { border: 0; border-left: 1px solid var(--line); cursor: pointer; white-space: nowrap; font: inherit; font-size: 13px; color: var(--acc, inherit); background: transparent; }
+.iv-money .iv-uselim:hover { background: var(--line2, rgba(255,255,255,.04)); }

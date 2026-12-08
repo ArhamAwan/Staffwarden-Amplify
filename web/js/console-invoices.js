@@ -71,8 +71,9 @@ function cancelDialog(api, i, done) {
 }
 async function pdf(api, i) { try { await api.download(`/api/console/invoices/${i.id}/pdf`, `${i.number}.pdf`); } catch (e) { api.toast(e.message, true); } }
 async function sendAgain(api, i, done) {
-  if (!await api.confirmDlg({ title: `Send ${api.esc(i.number)} again?`, text: `To ${api.esc(i.emails.join(', '))}, with the PDF attached.`, action: 'Send it again', safe: true })) return;
-  try { await api.call('POST', `/api/console/invoices/${i.id}/send`); api.toast(`${i.number} sent again`); done(); } catch (e) { api.toast(e.message, true); }
+  const again = i.emailed !== false;
+  if (!await api.confirmDlg({ title: again ? `Send ${api.esc(i.number)} again?` : `Email ${api.esc(i.number)}?`, text: `To ${api.esc(i.emails.join(', '))}, with the PDF attached.`, action: again ? 'Send it again' : 'Email it', safe: true })) return;
+  try { await api.call('POST', `/api/console/invoices/${i.id}/send`); api.toast(again ? `${i.number} sent again` : `${i.number} emailed`); done(); } catch (e) { api.toast(e.message, true); }
 }
 async function copyLink(api, i) {
   try { const d = await api.call('GET', `/api/console/invoices/${i.id}`); await navigator.clipboard.writeText(d.link); api.toast('Link copied. It opens the invoice without signing in.'); } catch (e) { api.toast(e.message || 'Couldn’t copy', true); }
@@ -96,7 +97,7 @@ export async function openInvoice(api, id, done) {
       ${d.payments.map((p) => `<li class="ok"><span>Paid ${dlong(p.paid_on)}${p.reference ? `, ref ${E(p.reference)}` : ''}<small>Recorded by ${E((p.recorded_by || '').split('@')[0])}</small></span><span class="num">−${E(p.amount_text)}</span></li>`).join('')}</ul>
     <div class="iv-tot"><span>${d.status === 'cancelled' ? 'Cancelled' : d.payments.length ? 'Left to pay' : 'To pay'}</span><b class="num">${d.status === 'cancelled' ? E(d.total_text) : E(d.left_text)}</b></div>
     <h3>Emails</h3>${sent}
-    <div class="row iv-acts">${d.status === 'open' ? `<button type="button" class="cn-btn danger" data-x="cancel">${ic('x')}Cancel…</button><span class="sp"></span><button type="button" class="cn-btn" data-x="link">${ic('link')}Copy link</button><button type="button" class="cn-btn" data-x="send">${ic('send')}Send again</button>` : '<span class="sp"></span>'}<button type="button" class="cn-btn" data-x="del" title="Delete for good">${ic('trash')}<span class="sr">Delete for good</span></button><button type="button" class="cn-btn" data-x="pdf">${ic('down')}PDF</button>${d.status === 'open' ? `<button type="button" class="cn-btn pri" data-x="pay">${ic('ok')}Mark paid</button>` : '<button type="button" class="cn-btn pri" data-close>Done</button>'}</div>`, { wide: true });
+    <div class="row iv-acts">${d.status === 'open' ? `<button type="button" class="cn-btn danger" data-x="cancel">${ic('x')}Cancel…</button><span class="sp"></span><button type="button" class="cn-btn" data-x="link">${ic('link')}Copy link</button><button type="button" class="cn-btn" data-x="send">${ic('send')}${d.emailed ? 'Send again' : 'Email it'}</button>` : '<span class="sp"></span>'}<button type="button" class="cn-btn" data-x="del" title="Delete for good">${ic('trash')}<span class="sr">Delete for good</span></button><button type="button" class="cn-btn" data-x="pdf">${ic('down')}PDF</button>${d.status === 'open' ? `<button type="button" class="cn-btn pri" data-x="pay">${ic('ok')}Mark paid</button>` : '<button type="button" class="cn-btn pri" data-close>Done</button>'}</div>`, { wide: true });
   box.querySelectorAll('[data-x]').forEach((b) => b.addEventListener('click', () => {
     const x = b.dataset.x;
     if (x === 'pdf') return pdf(api, d);
@@ -121,7 +122,7 @@ async function deleteInvoice(api, i, done) {
 function rowMenu(api, btn, i, done) {
   document.querySelectorAll('.iv-menu').forEach((m) => m.remove());
   const m = document.createElement('div'); m.className = 'iv-menu'; m.setAttribute('role', 'menu');
-  const items = [['open', 'Open', 'doc'], ['pdf', 'Download PDF', 'down'], ...(i.status === 'open' ? [['link', 'Copy link', 'link'], ['send', 'Send again', 'send'], ['pay', 'Mark paid', 'ok'], ['cancel', 'Cancel…', 'x']] : []), ['del', 'Delete for good…', 'trash']];
+  const items = [['open', 'Open', 'doc'], ['pdf', 'Download PDF', 'down'], ...(i.status === 'open' ? [['link', 'Copy link', 'link'], ['send', i.emailed === false ? 'Email it' : 'Send again', 'send'], ['pay', 'Mark paid', 'ok'], ['cancel', 'Cancel…', 'x']] : []), ['del', 'Delete for good…', 'trash']];
   m.innerHTML = items.map(([k, t, c]) => `<button type="button" role="menuitem" data-m="${k}"${k === 'cancel' || k === 'del' ? ' class="bad"' : ''}>${ic(c)}${t}</button>`).join('');
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
@@ -158,14 +159,14 @@ async function newDialog(api, presetSlug, done) {
     <form class="rq-act iv-f" style="border:0;padding:0"><label>Company<select name="slug" required>${list.map((c) => `<option value="${E(c.slug)}"${c.slug === presetSlug ? ' selected' : ''}>${E(c.name)}</option>`).join('')}</select></label>
       <div class="iv-lns">${line(0)}${line(1)}</div><button type="button" class="cn-btn ghost cx-sm" data-add style="align-self:flex-start">${ic('plus')}Another line</button>
       <label>Note, printed on it (optional)<input name="note" maxlength="300" autocomplete="off"></label>
-      <label class="iv-check"><input type="checkbox" name="send" checked><span>Email it now, with the PDF</span></label>
+      <label class="iv-check"><input type="checkbox" name="send" checked><span>Email it now, with the PDF. Untick to download the PDF and send it yourself.</span></label>
       <div class="row"><button type="button" class="cn-btn" data-close>Cancel</button><button type="submit" class="cn-btn pri">${ic('send')}Make the invoice</button></div></form>`);
   const f = box.querySelector('form'); let n = 2;
   box.querySelector('[data-add]').addEventListener('click', (e) => { if (n >= 8) { e.currentTarget.disabled = true; return; } box.querySelector('.iv-lns').insertAdjacentHTML('beforeend', line(n++)); });
   f.addEventListener('submit', async (e) => {
     e.preventDefault(); const b = f.querySelector('[type=submit]'); b.disabled = true;
     const lines = []; for (let k = 0; k < n; k++) { const l = f[`l${k}`].value.trim(), a = f[`a${k}`].value.trim(); if (l || a) lines.push({ label: l, amount: a }); }
-    try { const r = await api.call('POST', `/api/console/companies/${encodeURIComponent(f.slug.value)}/invoices`, { lines, note: f.note.value, send: f.send.checked }); close(); api.toast(`${r.number} made${f.send.checked ? ' and sent' : ''}`); done(); }
+    try { const r = await api.call('POST', `/api/console/companies/${encodeURIComponent(f.slug.value)}/invoices`, { lines, note: f.note.value, send: f.send.checked }); close(); api.toast(`${r.number} made${f.send.checked ? ' and sent' : '. Its PDF is downloading'}`); if (!f.send.checked) pdf(api, r); done(); }
     catch (err) { b.disabled = false; errLine(box, err.message); }
   });
 }
@@ -286,12 +287,15 @@ function draw(api, box, slug, c, b, reloadCompany) {
   const months = [madd(b.month, -1), b.month, madd(b.month, 1)].filter((m, k) => k > 0 || !b.invoices.some((i) => i.period === m && i.status !== 'cancelled'));
   const redraw = async () => { const nb = await api.call('GET', `/api/console/companies/${encodeURIComponent(slug)}/invoicing`); draw(api, box, slug, c, nb, reloadCompany); };
   box.removeAttribute('aria-busy');
-  box.innerHTML = `<div class="iv-ph"><h2>Billing by invoice</h2><div class="iv-auto"><button type="button" class="cx-sw" role="switch" id="ivc-auto" aria-checked="${b.auto}" aria-labelledby="ivc-auto-l"><i></i></button><span id="ivc-auto-l">Make and send invoices by themselves</span></div></div>
-    <p class="cn-note">${b.auto ? 'On the 1st for last month’s most people, emailed from billing@staffwarden.com.' : 'Off: nothing is made by itself. Use New invoice when you want to bill them.'}${b.billing_starts ? '' : ` Billing starts when the trial ends.`}</p>
+  box.innerHTML = `<div class="iv-ph"><h2>Billing by invoice</h2></div>
+    <div class="iv-sws"><div class="iv-auto"><button type="button" class="cx-sw" role="switch" id="ivc-auto" aria-checked="${b.auto}" aria-labelledby="ivc-auto-l"><i></i></button><span id="ivc-auto-l">Make invoices by themselves</span></div>
+    <div class="iv-auto"><button type="button" class="cx-sw" role="switch" id="ivc-send" aria-checked="${b.send}" aria-labelledby="ivc-send-l"><i></i></button><span id="ivc-send-l">Email each invoice to them</span></div></div>
+    <p class="cn-note">${b.auto ? `On the 1st for last month, at ${b.people ? `${b.people} people (set below)` : 'the most people on it at one time'}` : 'Off: nothing is made by itself. Use New invoice when you want to bill them'}${b.send ? ', emailed from billing@staffwarden.com with reminders.' : '. Not emailed: download the PDF from their invoices and send it yourself. No reminders go out.'}${b.billing_starts ? '' : ` Billing starts when the trial ends.`}</p>
     ${b.blockers.length ? `<p class="iv-warn sm" role="status">${ic('warn')}<span>${b.blockers.map(E).join('. ')}. <a href="#/invoices/details">Invoice details</a></span></p>` : ''}
     <form id="ivc-f" class="rq-act iv-f" style="border:0;padding-top:4px">
       <div class="rq-2"><label>Their price for each person, a month<span class="iv-money"><select name="currency" aria-label="Currency"><option value="pkr"${b.currency === 'pkr' ? ' selected' : ''}>PKR</option><option value="usd"${b.currency === 'usd' ? ' selected' : ''}>USD</option></select><input name="price" inputmode="decimal" autocomplete="off" value="${E(amount)}" required></span><small id="ivc-list">${listHint(b, b.currency)}${b.prices.length > 1 ? ` Was ${E(b.prices[1].amount_text)} before ${E(b.prices[0].month_label)}.` : ''}</small></label>
         <label>Price counts from<select name="from">${months.map((m) => `<option value="${m}"${m === b.month ? ' selected' : ''}>${mlabel(m).split(' ')[0]}${m === b.month ? ' (this month)' : m < b.month ? ' (last month)' : ''}</option>`).join('')}</select><small>The month an invoice covers uses the price for that month.</small></label></div>
+      <label>People to bill, each month<span class="iv-money"><input name="people" inputmode="numeric" autocomplete="off" value="${b.people || ''}" placeholder="Everyone on it">${b.people_limit && b.people !== b.people_limit ? `<button type="button" class="iv-unit iv-uselim" id="ivc-uselim">Their limit, ${b.people_limit}</button>` : ''}</span><small>${b.people ? 'Billed as set, whoever is on it. Empty it to bill everyone on it.' : 'Empty: the most people on it each month. Or set a number to bill that many.'}</small></label>
       <div class="rq-2"><label>Days to pay<input name="days" inputmode="numeric" autocomplete="off" value="${b.days_custom ? b.days : ''}" placeholder="${b.days} (the default)"></label><label>Tax<span class="iv-money"><input name="tax" inputmode="decimal" autocomplete="off" value="${b.tax_pct || ''}" placeholder="None"><span class="iv-unit">%</span></span></label></div>
       <label>Send invoices to<input name="emails" autocomplete="off" value="${E(b.emails.join(', '))}" placeholder="accounts@their-company.com"><small>The owner, ${E(b.owner_email)}, is always copied. Up to 3 addresses.</small></label>
       <label>Billed to, on the invoice<textarea name="billed" rows="2" maxlength="300" placeholder="${E(c.name)}, their address and tax number">${E(b.billed_to)}</textarea></label>
@@ -299,8 +303,8 @@ function draw(api, box, slug, c, b, reloadCompany) {
     </form>
     <div class="iv-xl"><div class="iv-ph"><h3>Extra lines</h3><button type="button" class="cn-btn cx-sm" id="ivc-add">${ic('plus')}Add a line</button></div>
       ${b.extras.length ? `<ul>${b.extras.map((x) => `<li><span><b>${E(x.label)}</b><small>${E(x.when)}${x.kind === 'percent' ? `, of ${x.applies === 'all' ? 'everything' : 'Staffwarden only'}` : ''}${x.used ? ' (on an invoice already)' : ''}</small></span><b class="num${x.value < 0 ? ' ok' : ''}">${E(x.text)}</b><button type="button" class="cn-btn ghost cx-sm" data-rmx="${x.id}" aria-label="Remove ${E(x.label)}">Remove</button></li>`).join('')}</ul>` : '<p class="cn-note">None. Add a one-time charge (setup, training), a discount or a credit.</p>'}</div>
-    <p class="iv-next">${b.next_about ? `Next invoice, ${dshort(b.next_on)}: ${E(b.month_label.split(' ')[0])}, ${b.next_people} ${b.next_people === 1 ? 'person' : 'people'} so far → about <b>${E(b.next_about)}</b>` : `Next invoice, ${dshort(b.next_on)}: nothing to bill yet.`}</p>
-    <div class="iv-xl"><div class="iv-ph"><h3>Their invoices</h3><span class="iv-hb"><button type="button" class="cn-btn cx-sm" id="ivc-test" title="Their invoice as it would be made today, with the real PDF, emailed to you only">${ic('send')}Email me a test</button><button type="button" class="cn-btn cx-sm" id="ivc-new">${ic('plus')}New invoice</button></span></div>
+    <p class="iv-next">${b.next_about ? `Next invoice, ${dshort(b.next_on)}: ${E(b.month_label.split(' ')[0])}, ${b.next_people} ${b.next_people === 1 ? 'person' : 'people'}${b.next_by_fixed ? '' : ' so far'} → about <b>${E(b.next_about)}</b>` : `Next invoice, ${dshort(b.next_on)}: nothing to bill yet.`}</p>
+    <div class="iv-xl"><div class="iv-ph"><h3>Their invoices</h3><span class="iv-hb"><button type="button" class="cn-btn cx-sm" id="ivc-pdf" title="Their invoice as it would be made today, as a PDF marked Preview. Nothing is saved or sent.">${ic('down')}Preview PDF</button><button type="button" class="cn-btn cx-sm" id="ivc-test" title="Their invoice as it would be made today, with the real PDF, emailed to you only">${ic('send')}Email me a test</button><button type="button" class="cn-btn cx-sm" id="ivc-new">${ic('plus')}New invoice</button></span></div>
       ${b.invoices.length ? `<ul class="iv-mini">${b.invoices.slice(0, 6).map((i) => `<li><button type="button" class="iv-open" data-open="${i.id}" aria-label="Open ${E(i.number)}"><span><b>${E(i.number)}</b><small>${i.period_label ? `${E(i.period_label.split(' ')[0])} · ` : ''}${i.seats != null ? `${i.seats} people · ` : ''}${i.status === 'paid' ? `paid ${dshort(i.paid_on)}` : i.status === 'cancelled' ? 'cancelled' : `due ${dshort(i.due_on)}`}</small></span><span class="iv-r"><b class="num">${E(i.total_text)}</b>${pill(i)}</span></button>${i.status === 'open' ? `<button type="button" class="cn-btn cx-sm" data-payi="${i.id}">Mark paid</button>` : ''}</li>`).join('')}</ul>${b.invoices.length > 6 ? `<a href="#/invoices" class="cn-note">All ${b.invoices.length} on the Invoices page</a>` : ''}` : '<p class="cn-note">None yet.</p>'}</div>`;
   const f = box.querySelector('#ivc-f'), save = f.querySelector('[type=submit]'), dirty = box.querySelector('#ivc-dirty');
   const start = new FormData(f); const snap = JSON.stringify([...start.entries()]);
@@ -320,7 +324,7 @@ function draw(api, box, slug, c, b, reloadCompany) {
   });
   f.addEventListener('submit', async (e) => {
     e.preventDefault(); save.disabled = true;
-    const body = { emails: f.emails.value, billed_to: f.billed.value, days: f.days.value === '' ? null : f.days.value, tax_pct: f.tax.value || 0 };
+    const body = { people: f.people.value.trim() === '' ? null : f.people.value.trim(), emails: f.emails.value, billed_to: f.billed.value, days: f.days.value === '' ? null : f.days.value, tax_pct: f.tax.value || 0 };
     if (f.price.value !== amount || f.currency.value !== b.currency || f.from.value !== b.month) Object.assign(body, { currency: f.currency.value, price: f.price.value, from_month: f.from.value });
     try { const nb = await api.call('POST', `/api/console/companies/${encodeURIComponent(slug)}/invoicing`, body); api.toast('Billing saved'); draw(api, box, slug, c, nb, reloadCompany); }
     catch (err) { save.disabled = false; api.toast(err.message, true); }
@@ -335,6 +339,19 @@ function draw(api, box, slug, c, b, reloadCompany) {
   }));
   box.querySelector('#ivc-add').addEventListener('click', () => extraDialog(api, slug, b, (nb) => draw(api, box, slug, c, nb, reloadCompany)));
   box.querySelector('#ivc-new').addEventListener('click', () => newDialog(api, slug, redraw));
+  box.querySelector('#ivc-pdf').addEventListener('click', async (e) => {
+    const bt = e.currentTarget; bt.disabled = true;
+    try { await api.download(`/api/console/companies/${encodeURIComponent(slug)}/invoicing/preview.pdf`, `${slug}-preview.pdf`); } catch (err) { api.toast(err.message, true); }
+    bt.disabled = false;
+  });
+  const ss = box.querySelector('#ivc-send');
+  ss.addEventListener('click', async () => {
+    const on = ss.getAttribute('aria-checked') !== 'true';
+    ss.disabled = true;
+    try { const nb = await api.call('POST', `/api/console/companies/${encodeURIComponent(slug)}/invoicing`, { send: on }); api.toast(on ? 'Invoices are emailed to them, with reminders' : 'Invoices aren’t emailed: download them and send them yourself'); draw(api, box, slug, c, nb, reloadCompany); } catch (err) { ss.disabled = false; api.toast(err.message, true); }
+  });
+  const ul = box.querySelector('#ivc-uselim');
+  if (ul) ul.addEventListener('click', () => { f.people.value = String(b.people_limit); sync(); f.people.focus(); });
   const tb = box.querySelector('#ivc-test');
   tb.addEventListener('click', async () => {
     tb.disabled = true;

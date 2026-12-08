@@ -271,3 +271,43 @@ test('a test invoice can be deleted for good, and then its test company removed'
   assert.equal((await con('GET', '/api/console/companies/trialco')).removable, true);
   await con('POST', '/api/console/companies/trialco/remove', { confirm: 'trialco' });
 });
+
+test('a preview PDF to download, and a company whose invoices are not emailed (no reminders either)', async () => {
+  await con('POST', '/api/console/companies/indus/flags', { manual_billing: true });
+  await con('POST', '/api/console/companies/indus/invoicing', { currency: 'usd', price: '5' });
+  const res = await creq('GET', '/api/console/companies/indus/invoicing/preview.pdf');
+  assert.equal(res.status, 200);
+  assert.equal(res.text.slice(0, 5), '%PDF-');
+  const b = await con('POST', '/api/console/companies/indus/invoicing', { send: false });
+  assert.equal(b.send, false);
+  const n0 = mails('invoice_new').length;
+  const inv = await con('POST', '/api/console/companies/indus/invoices', { lines: [{ label: 'Set-up', amount: '20' }], send: false });
+  assert.equal(inv.emailed, false);
+  assert.equal(mails('invoice_new').length, n0, 'not emailed');
+  // past its due day: no reminder goes to a company you send invoices to yourself
+  const r0 = ['invoice_soon', 'invoice_due', 'invoice_late'].reduce((s, k) => s + mails(k).filter((m) => m.data && m.data.number === inv.number).length, 0);
+  await sweepAt(clock.t + 12 * 86400000);
+  const r1 = ['invoice_soon', 'invoice_due', 'invoice_late'].reduce((s, k) => s + mails(k).filter((m) => m.data && m.data.number === inv.number).length, 0);
+  assert.equal(r1, r0);
+  // pressing Email it still sends it
+  await con('POST', `/api/console/invoices/${inv.id}/send`);
+  assert.equal(mails('invoice_new').length, n0 + 1);
+  assert.equal((await con('GET', `/api/console/invoices/${inv.id}`)).emailed, true);
+  await con('POST', '/api/console/companies/indus/invoicing', { send: true });
+});
+
+test('people to bill set by hand: billed as set, whoever is on it; empty bills everyone on it', async () => {
+  P.store.prepare("UPDATE companies SET people_limit = 25 WHERE slug = 'indus'").run();
+  let b = await con('POST', '/api/console/companies/indus/invoicing', { people: '20' });
+  assert.equal(b.people, 20);
+  assert.equal(b.people_limit, 25);
+  assert.equal(b.next_people, 20);
+  assert.equal(b.next_by_fixed, true);
+  const res = await creq('GET', '/api/console/companies/indus/invoicing/preview.pdf');
+  assert.equal(res.status, 200);
+  assert.equal((await creq('POST', '/api/console/companies/indus/invoicing', { body: { people: '2.5' } })).status, 400);
+  b = await con('POST', '/api/console/companies/indus/invoicing', { people: null });
+  assert.equal(b.people, null);
+  assert.equal(b.next_by_fixed, false);
+  P.store.prepare("UPDATE companies SET people_limit = NULL WHERE slug = 'indus'").run();
+});
