@@ -161,3 +161,16 @@
 /* People to bill: “Their limit, 11” fills the box with the company's people limit */
 .iv-money .iv-uselim { border: 0; border-left: 1px solid var(--line); cursor: pointer; white-space: nowrap; font: inherit; font-size: 13px; color: var(--acc, inherit); background: transparent; }
 .iv-money .iv-uselim:hover { background: var(--line2, rgba(255,255,255,.04)); }
+
+/* New invoice › Subscription: the invoice as it will be, before it's made */
+.iv-kind { align-self: flex-start; }
+.iv-kind button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.iv-kind button[aria-pressed="true"] { background: var(--pane); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.iv-sub, [data-pane="other"] { display: flex; flex-direction: column; gap: 14px; }
+[data-pane][hidden] { display: none !important; }
+.iv-pvt { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.iv-pvl { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px 14px; border-top: 1px solid var(--line2); font-size: 14px; }
+.iv-pvl:first-child { border-top: 0; }
+.iv-pvl > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.iv-pvl small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.iv-pvl.tot { background: var(--sunk); font-size: 15px; }

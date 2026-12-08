@@ -311,3 +311,34 @@ test('people to bill set by hand: billed as set, whoever is on it; empty bills e
   assert.equal(b.next_by_fixed, false);
   P.store.prepare("UPDATE companies SET people_limit = NULL WHERE slug = 'indus'").run();
 });
+
+test('New invoice › Subscription: the monthly invoice for a month, worked out and made with nothing typed', async () => {
+  await con('POST', '/api/console/companies/indus/flags', { manual_billing: true });
+  const s0 = await con('GET', '/api/console/invoice-settings');
+  await con('POST', '/api/console/invoice-settings', { banks: { ...s0.banks, usd: { bank: 'Payoneer', title: 'Staffwarden', iban: 'US00TEST0001' } } });
+  const pv = await con('GET', '/api/console/companies/indus/invoicing/month');
+  assert.equal(pv.months.length, 2);
+  assert.ok(pv.lines.length >= 1, JSON.stringify(pv).slice(0, 300));
+  assert.ok(pv.total_text);
+  const month = pv.months.find((m) => !m.invoiced && m.this_month).month;
+  const inv = await con('POST', '/api/console/companies/indus/invoices/month', { month, send: false });
+  assert.equal(inv.kind, 'monthly');
+  assert.equal(inv.period, month);
+  assert.equal(inv.emailed, false);
+  const again = await creq('POST', '/api/console/companies/indus/invoices/month', { body: { month, send: false } });
+  assert.equal(again.status, 409);
+  assert.match(again.data.error, /already invoiced/);
+  assert.equal((await con('GET', `/api/console/companies/indus/invoicing/month?month=${month}`)).invoiced, inv.number);
+});
+
+test('End the trial, bill from today: a transfer company on its trial starts paying now', async () => {
+  const s = await ok(apex, 'POST', '/api/platform/signup/start', { body: { agree: true, name: 'Ena Trial', email: 'ena@trial.test', password: 'a-long-pass-123' } });
+  await ok(apex, 'POST', '/api/platform/signup/verify', { body: { token: s.token, code: codeFor('ena@trial.test') } });
+  await ok(apex, 'POST', '/api/platform/signup/company', { body: { token: s.token, company: 'Ena Co', slug: 'enaco', country: 'PK', size: '1-10' } });
+  assert.equal((await creq('POST', '/api/console/companies/enaco/end-trial', { body: {} })).status, 409, 'needs bank transfer first');
+  await con('POST', '/api/console/companies/enaco/flags', { manual_billing: true });
+  const c = await con('POST', '/api/console/companies/enaco/end-trial', {});
+  assert.equal(c.status, 'active');
+  const pv = await con('GET', '/api/console/companies/enaco/invoicing/month');
+  assert.ok(pv.lines.length || pv.nothing);
+});

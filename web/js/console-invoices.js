@@ -147,28 +147,69 @@ function rowMenu(api, btn, i, done) {
   }));
 }
 
-// a new invoice by hand (a training day, a setup fee on its own)
+// A new invoice. Subscription (the default): the company's monthly invoice for last month or this one, worked
+// out for you (price × people, days from the end of the trial, extra lines, tax), shown before it's made;
+// nothing to type. Something else: free lines for a one-off charge (a training day, a set-up fee).
 async function newDialog(api, presetSlug, done) {
   let list = api.transferList;
   let free = [];
   try { const o = await api.call('GET', '/api/console/overview'); list = o.transfer_companies || []; free = o.transfer_free || []; api.transferList = list; } catch { list = list || []; }
   if (!list.length) { api.toast(free.length ? `${free.join(', ')} ${free.length === 1 ? 'is' : 'are'} free, so never invoiced. Press “Stop it being free” on its page first.` : 'No company pays by bank transfer yet. Turn it on from a company’s page.', true); return; }
   const E = api.esc;
-  const line = (n) => `<div class="iv-ln"><label>What for<input name="l${n}" maxlength="120" autocomplete="off" ${n === 0 ? 'required' : ''} placeholder="${n === 0 ? 'e.g. Extra training day' : ''}"></label><label>Amount<input name="a${n}" inputmode="decimal" autocomplete="off" ${n === 0 ? 'required' : ''}></label></div>`;
-  const { box, close } = dialog(api, `<h2 id="dlg-h">New invoice</h2><p>For something outside the monthly invoice. It’s in the company’s own currency and due in their days to pay.</p>
-    <form class="rq-act iv-f" style="border:0;padding:0"><label>Company<select name="slug" required>${list.map((c) => `<option value="${E(c.slug)}"${c.slug === presetSlug ? ' selected' : ''}>${E(c.name)}</option>`).join('')}</select></label>
-      <div class="iv-lns">${line(0)}${line(1)}</div><button type="button" class="cn-btn ghost cx-sm" data-add style="align-self:flex-start">${ic('plus')}Another line</button>
-      <label>Note, printed on it (optional)<input name="note" maxlength="300" autocomplete="off"></label>
-      <label class="iv-check"><input type="checkbox" name="send" checked><span>Email it now, with the PDF. Untick to download the PDF and send it yourself.</span></label>
+  const line = (n) => `<div class="iv-ln"><label>What for<input name="l${n}" maxlength="120" autocomplete="off" placeholder="${n === 0 ? 'e.g. Set-up and training' : ''}"></label><label>Amount<input name="a${n}" inputmode="decimal" autocomplete="off"></label></div>`;
+  const { box, close } = dialog(api, `<h2 id="dlg-h">New invoice</h2>
+    <form class="rq-act iv-f" style="border:0;padding:0">
+      <label>Company<select name="slug" required>${list.map((c) => `<option value="${E(c.slug)}"${c.slug === presetSlug ? ' selected' : ''}>${E(c.name)}</option>`).join('')}</select></label>
+      <div class="seg iv-kind" role="group" aria-label="What it’s for"><button type="button" data-kind="sub" aria-pressed="true">Subscription</button><button type="button" data-kind="other" aria-pressed="false">Something else</button></div>
+      <div data-pane="sub" class="iv-sub"><label>Month<select name="month"></select></label><div class="iv-pv" aria-live="polite"><p class="cn-note">Working it out…</p></div></div>
+      <div data-pane="other" hidden><p class="cn-note" style="margin:0">A one-off charge, outside the monthly invoice. In the company’s own currency.</p>
+        <div class="iv-lns">${line(0)}${line(1)}</div><button type="button" class="cn-btn ghost cx-sm" data-add style="align-self:flex-start">${ic('plus')}Another line</button>
+        <label>Note, printed on it (optional)<input name="note" maxlength="300" autocomplete="off"></label></div>
+      <label class="iv-check"><input type="checkbox" name="send" checked><span id="iv-send-t">Email it now, with the PDF. Untick to download the PDF and send it yourself.</span></label>
       <div class="row"><button type="button" class="cn-btn" data-close>Cancel</button><button type="submit" class="cn-btn pri">${ic('send')}Make the invoice</button></div></form>`);
-  const f = box.querySelector('form'); let n = 2;
+  const f = box.querySelector('form'); let n = 2, kind = 'sub', pv = null;
+  const go = f.querySelector('[type=submit]');
+  const setKind = (k) => {
+    kind = k;
+    box.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === k)));
+    box.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== k; });
+    f.l0.required = f.a0.required = k === 'other';
+    go.disabled = k === 'sub' && !(pv && !pv.nothing && !pv.invoiced && !pv.blockers.length);
+  };
+  // the subscription invoice for the chosen company and month, shown as it will be
+  const load = async (month = '') => {
+    const host = box.querySelector('.iv-pv');
+    go.disabled = true;
+    try { pv = await api.call('GET', `/api/console/companies/${encodeURIComponent(f.slug.value)}/invoicing/month?month=${encodeURIComponent(month)}`); }
+    catch (err) { host.innerHTML = `<p class="iv-warn sm">${ic('warn')}<span>${E(err.message)}</span></p>`; pv = null; setKind(kind); return; }
+    f.month.innerHTML = pv.months.map((m) => `<option value="${m.month}"${m.month === pv.month ? ' selected' : ''}>${E(m.label)}${m.this_month ? ' (this month)' : ''}${m.invoiced ? `, already invoiced` : ''}</option>`).join('');
+    f.send.checked = pv.send_default && pv.mail;
+    host.innerHTML = pv.invoiced ? `<p class="iv-warn sm" role="status">${ic('warn')}<span>${E(pv.label)} is already invoiced: <b>${E(pv.invoiced)}</b>. Cancel that one first to make it again.</span></p>`
+      : pv.nothing ? `<p class="cn-note">There’s nothing to bill for ${E(pv.label)}: no billable days yet, or no price.</p>`
+        : `<div class="iv-pvt">${pv.lines.map((l) => `<div class="iv-pvl"><span><b>${E(l.label)}</b>${l.detail ? `<small>${E(l.detail)}</small>` : ''}</span><b class="num">${E(l.amount_text)}</b></div>`).join('')}
+          ${pv.tax_text ? `<div class="iv-pvl"><span>Tax</span><span class="num">${E(pv.tax_text)}</span></div>` : ''}
+          <div class="iv-pvl tot"><span>Total</span><b class="num">${E(pv.total_text)}</b></div></div>
+          ${pv.blockers.length ? `<p class="iv-warn sm" role="status">${ic('warn')}<span>${pv.blockers.map(E).join('. ')}. <a href="#/invoices/details">Invoice details</a></span></p>` : ''}`;
+    setKind(kind);
+  };
+  box.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => setKind(b.dataset.kind)));
+  f.slug.addEventListener('change', () => load(''));
+  f.month.addEventListener('change', () => load(f.month.value));
   box.querySelector('[data-add]').addEventListener('click', (e) => { if (n >= 8) { e.currentTarget.disabled = true; return; } box.querySelector('.iv-lns').insertAdjacentHTML('beforeend', line(n++)); });
   f.addEventListener('submit', async (e) => {
-    e.preventDefault(); const b = f.querySelector('[type=submit]'); b.disabled = true;
-    const lines = []; for (let k = 0; k < n; k++) { const l = f[`l${k}`].value.trim(), a = f[`a${k}`].value.trim(); if (l || a) lines.push({ label: l, amount: a }); }
-    try { const r = await api.call('POST', `/api/console/companies/${encodeURIComponent(f.slug.value)}/invoices`, { lines, note: f.note.value, send: f.send.checked }); close(); api.toast(`${r.number} made${f.send.checked ? ' and sent' : '. Its PDF is downloading'}`); if (!f.send.checked) pdf(api, r); done(); }
-    catch (err) { b.disabled = false; errLine(box, err.message); }
+    e.preventDefault(); go.disabled = true;
+    try {
+      let r;
+      if (kind === 'sub') r = await api.call('POST', `/api/console/companies/${encodeURIComponent(f.slug.value)}/invoices/month`, { month: f.month.value, send: f.send.checked });
+      else {
+        const lines = []; for (let k = 0; k < n; k++) { const l = f[`l${k}`].value.trim(), a = f[`a${k}`].value.trim(); if (l || a) lines.push({ label: l, amount: a }); }
+        r = await api.call('POST', `/api/console/companies/${encodeURIComponent(f.slug.value)}/invoices`, { lines, note: f.note.value, send: f.send.checked });
+      }
+      close(); api.toast(`${r.number} made${f.send.checked ? ' and emailed' : '. Its PDF is downloading'}`); if (!f.send.checked) pdf(api, r); done();
+    } catch (err) { go.disabled = false; errLine(box, err.message); }
   });
+  setKind('sub');
+  load('');
 }
 
 // ---------------- the Invoices page ----------------

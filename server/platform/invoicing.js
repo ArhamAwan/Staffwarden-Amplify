@@ -410,6 +410,47 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
     return detail(inv.id);
   }
 
+  // ---------------- the subscription invoice for a month, made by hand ----------------
+  // What New invoice › Subscription shows and makes: the company's monthly invoice for last month or this one,
+  // worked out exactly as the 1st-of-the-month run does (their price, their people to bill or the most people
+  // on it, the days billable from the end of the trial, extra lines, tax). Nothing to type.
+  const forMonth = (r) => ({ ...r, billing_starts: r.billing_starts || r.trial_ends_at || r.created_at });
+  function monthChoices(r) {
+    const m = localDay(r.slug).slice(0, 7);
+    return [monthAdd(m, -1), m].map((x) => {
+      const had = store.prepare("SELECT number FROM invoices WHERE slug = ? AND period = ? AND status != 'cancelled'").get(r.slug, x);
+      return { month: x, label: monthLabel(x), this_month: x === m, invoiced: had ? had.number : null };
+    });
+  }
+  function monthPreview(r, month) {
+    need(r.manual_billing, 409, 'Only a company paying by bank transfer is invoiced here');
+    const months = monthChoices(r);
+    const pick = months.find((x) => x.month === month) || months.find((x) => !x.invoiced) || months[1];
+    const calc = compute(forMonth(r), pick.month);
+    const cur = calc ? calc.currency : priceFor(r, pick.month).currency;
+    return {
+      months, month: pick.month, label: pick.label, invoiced: pick.invoiced,
+      lines: calc ? calc.lines.map((l) => ({ label: l.label, detail: [l.qty != null && l.unit != null ? `${l.qty} ${l.qty === 1 ? 'person' : 'people'} × ${fmt(l.unit, cur)}` : null, l.detail].filter(Boolean).join(' · '), amount_text: fmt(l.amount, cur) })) : [],
+      subtotal_text: calc ? fmt(calc.subtotal, cur) : null, tax_text: calc && calc.tax_pct ? `${calc.tax_pct}%, ${fmt(calc.tax, cur)}` : null,
+      total_text: calc ? fmt(calc.total, cur) : null, nothing: !calc || calc.total <= 0,
+      blockers: blockers(cur).filter((x) => !/email/i.test(x)), mail: mailer.configured, emails: recipients(r), send_default: r.inv_send !== 0,
+    };
+  }
+  async function makeMonth(r, b, who) {
+    const pv = monthPreview(r, String(b.month || ''));
+    need(pv.month === String(b.month || ''), 400, 'Choose last month or this month');
+    need(!pv.invoiced, 409, `${pv.label} is already invoiced: ${pv.invoiced}. Cancel that one first to make it again.`);
+    need(!pv.nothing, 409, `There’s nothing to bill for ${pv.label}`);
+    need(!pv.blockers.length, 409, pv.blockers.join('. '));
+    const send = b.send !== false;
+    need(!send || mailer.configured, 409, 'Sending email isn’t set up on the server yet. Untick “Email it now” to download it instead.');
+    const use = forMonth(r);
+    const inv = create(use, { period: pv.month, kind: 'monthly', calc: compute(use, pv.month), by: who });
+    if (send) await sendEmail(inv, 'invoice_new', {}, null, true);
+    event(r.slug, 'invoice.made', `${inv.number} for ${pv.label} (${fmt(inv.total, inv.currency)}) made by ${who}${send ? ', emailed' : ''}`);
+    return detail(inv.id);
+  }
+
   // ---------------- the daily round (called by the platform's sweep) ----------------
   const lateOf = (slug) => store.prepare("SELECT * FROM invoices WHERE slug = ? AND status = 'open' AND due_on < ?").all(slug, localDay(slug));
   async function sweep() {
@@ -720,7 +761,7 @@ function createInvoicing({ store, now, iso, row, setRow, event, mailer, tenantAp
   }
 
   return {
-    fx, refreshFx, testFor, previewFor, remove,
+    fx, refreshFx, testFor, previewFor, remove, monthPreview, makeMonth,
     settings, saveSettings, blockers, recordSeats, seatsIn, sweep, transferOn, finalInvoice, invoiceMonth, compute, priceFor,
     list, detail, pay, cancel, manual, companyBilling, saveCompany, addExtra, removeExtra, ownerInfo, ownerPdf, servePublic, sample, sendEmail,
     pdfOf: (id) => { const inv = get(Number(id)); need(inv, 404, 'No such invoice'); return pdf(inv); }, get, localDay, fmt, monthLabel,
