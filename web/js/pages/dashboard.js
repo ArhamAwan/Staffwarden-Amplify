@@ -266,13 +266,15 @@ function readout(M) {
 // everything that wants a decision from the manager, oldest first, each with the action right on it
 function needsOf(M, d) {
   const out = [], { k } = M;
+  // someone already on "Needs a nudge" isn't repeated here
+  const nudged = new Set(((d.idle && d.idle.flags) || []).map((f) => f.user.id));
   if (M.isToday) {
     for (const p of M.P) {
       const m = p.m, mins = (iso) => Math.round((nowMs() - Date.parse(iso)) / 60000);
       const base = { id: m.user_id, who: m.name, msg: m.user_id !== S.me.id };
       if (m.state === 'no_signal') out.push({ ...base, key: `ns${m.user_id}`, tone: 'bad', kind: 'No signal', when: m.last_seen_at ? relTime(m.last_seen_at) : '', text: 'has a running timer, but the app hasn’t been heard from. It may be closed or offline.', t: m.last_seen_at || m.since });
       else if (m.attendance === 'not_started' && p.plan && M.nowRel >= p.plan[0]) out.push({ ...base, key: `nst${m.user_id}`, tone: 'late', kind: 'Hasn’t started', when: `due ${M.clock(p.plan[0])}`, text: `was due ${dur((M.nowRel - p.plan[0]) * 60)} ago and hasn’t started the timer.`, t: p.plan[0] });
-      else if (m.state === 'idle') out.push({ ...base, key: `id${m.user_id}`, tone: 'idle', kind: 'Idle', when: `${mins(m.since)} min`, text: `has been idle since ${tod(m.since, m.tz_offset_min ?? 0)} with the timer running.`, t: m.since });
+      else if (m.state === 'idle' && !nudged.has(m.user_id)) out.push({ ...base, key: `id${m.user_id}`, tone: 'idle', kind: 'Idle', when: `${mins(m.since)} min`, text: `has been idle since ${tod(m.since, m.tz_offset_min ?? 0)} with the timer running.`, t: m.since });
       else if (m.state === 'break' && mins(m.since) > M.longBreak) out.push({ ...base, key: `lb${m.user_id}`, tone: 'brk', kind: 'Long break', when: `${mins(m.since)} min`, text: `is on a ${brkName(m.reason).toLowerCase()}, over ${M.longBreak} minutes now.`, t: m.since });
     }
   }

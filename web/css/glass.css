@@ -1492,3 +1492,41 @@ a.hap-day.low:hover { border-color: var(--late-ink); }
   .hap-foot .hap-btns, .hap-line .hap-btns { width: 100%; justify-content: stretch; }
   .hap-foot .hap-btns .btn, .hap-line .hap-btns .btn { flex: 1; }
 }
+
+/* Needs a nudge: one row a person (fun.js nudgeBoard) */
+.panel.nb2 { padding: 0; overflow: hidden; }
+.nb2 > header { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--line); margin: 0; }
+.nb2 > header h2 { margin: 0; }
+.nb2 .nb-sum { flex: 1 1 240px; color: var(--muted); font-size: 13px; }
+.nb2 [data-act="nb-rules"][aria-expanded="true"] { border-color: var(--blue); }
+.nb-rs { padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--c-23); display: flex; flex-direction: column; gap: 12px; }
+.nb-rs h3 { margin: 0; font-size: 14.5px; }
+.nb-rt { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.nb-rule { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 13.5px; line-height: 1.45; cursor: pointer; }
+div.nb-rule { cursor: default; }
+.nb-rule .switch { flex: none; }
+.nb-rule .switch input:checked + span { background: var(--work); }
+.nb-rule small { display: block; color: var(--muted); font-size: 12px; }
+.nb-always { flex: none; width: 22px; height: 22px; border-radius: 99px; display: grid; place-items: center; background: var(--line); color: var(--muted); }
+.nb-rf { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.nb-rf .hint { margin: 0; max-width: 70ch; }
+.nb-grp + .nb-grp { border-top: 1px solid var(--line); }
+.nb-grp h3 { margin: 0; padding: 12px 20px 2px; font-size: 12.5px; font-weight: 650; }
+.nbg-idle h3 { color: var(--late-ink); } .nbg-low h3 { color: var(--brk-ink); } .nbg-ok h3 { color: var(--work-ink); }
+.nb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 20px; }
+.nb-row + .nb-row { border-top: 1px solid var(--line); }
+.nb-row > .cav { flex: none; }
+/* faces stay neutral here: colour on this board means idle, low or back to normal */
+.nb-av { width: 40px; height: 40px; font-size: 15px; background: var(--line); color: var(--ink); }
+.nb-t { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nb-t > span { color: var(--ink-2); font-size: 13.5px; }
+.nb-n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nb-n b { font-size: 15px; }
+.nb-chip { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 99px; font-size: 12.5px; font-weight: 650; background: var(--line); color: var(--ink-2); }
+.nb-chip i { width: 7px; height: 7px; border-radius: 99px; background: currentColor; }
+.nb-chip.bad { background: var(--late-wash); color: var(--late-ink); }
+.nb-chip.warn { background: var(--brk-wash); color: var(--brk-ink); }
+.nb-chip.ok { background: var(--work-wash); color: var(--work-ink); }
+.nb2 .nb-a { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.nb2 .nb-a .linkbtn { padding: 0 8px; min-height: 40px; display: inline-flex; align-items: center; }
+.nb-foot { margin: 0; padding: 4px 20px 14px; }

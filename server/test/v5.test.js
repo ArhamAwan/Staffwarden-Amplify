@@ -306,6 +306,30 @@ test('idle: the person is asked first, the owner hears only if it goes on; what 
   assert.equal((await api('PUT', '/api/idle/rules', { token: tokens.mgr, body: { ask_min: 5 } })).status, 403);
 });
 
+test('needs a nudge: how long they’ve been idle is always there; clearing a person, and not again today', async () => {
+  const { ok, api, tokens, advance, clock } = env;
+  await ok('POST', '/api/timer/idle', { token: tokens.waseem, body: { state: 'start', at: new Date(clock.t).toISOString() } });
+  advance(21 * MIN);
+  env.app.sweepNotify();
+  let board = await ok('GET', '/api/idle/board', { token: tokens.owner });
+  const f = board.flags.find((x) => x.user.id === waseem.id);
+  assert.ok(f && f.kind === 'idle');
+  assert.equal(f.idle_min, 21, 'minutes idle, never missing');
+  assert.equal((await api('POST', `/api/idle/people/${waseem.id}/clear`, { token: tokens.sara, body: {} })).status, 403);
+  await ok('POST', `/api/idle/people/${waseem.id}/clear`, { token: tokens.owner, body: { today: true } });
+  board = await ok('GET', '/api/idle/board', { token: tokens.owner });
+  assert.equal(board.flags.filter((x) => x.user.id === waseem.id).length, 0, 'cleared');
+  // still idle, a new stretch: not flagged again today
+  await ok('POST', '/api/timer/idle', { token: tokens.waseem, body: { state: 'end' } });
+  await ok('POST', '/api/timer/idle', { token: tokens.waseem, body: { state: 'start', at: new Date(clock.t).toISOString() } });
+  advance(25 * MIN);
+  env.app.sweepNotify();
+  board = await ok('GET', '/api/idle/board', { token: tokens.owner });
+  assert.equal(board.flags.filter((x) => x.user.id === waseem.id).length, 0, 'muted for today');
+  await ok('POST', '/api/timer/idle', { token: tokens.waseem, body: { state: 'end' } });
+  env.app.db.prepare("DELETE FROM settings WHERE key = 'idle_mutes'").run();
+});
+
 test('god mode: the owner turns it on, it only changes the look, and screenshots stay the owner’s', async () => {
   const { ok, api, tokens } = env;
   assert.equal((await api('PUT', `/api/people/${waseem.id}/fun`, { token: tokens.mgr, body: { mode: 'god' } })).status, 403);

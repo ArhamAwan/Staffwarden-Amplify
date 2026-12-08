@@ -88,46 +88,87 @@ actions['fun-edit'] = async (el) => {
 };
 
 // ---------- the owner's "Needs a nudge" board ----------
+// One row a person (an idle flag and a low-activity flag for the same person are one row), in three groups:
+// idle right now, working but barely active, and back to normal without ever answering (those clear by
+// themselves after an hour back at work). The rules fold into a strip under the header.
 const t12 = (iso) => timeOf(iso);
 const SAID = { break: 'On a break', meeting: 'In a meeting', reading: 'Reading or thinking', back: 'Back to work' };
-// the owner's rules for nudging idle people, on its own (the dashboard folds it under one line)
-function rulesPanel(b) {
+let rulesOpen = false;
+const sel = (name, val, opts, label) => html`<select class="nb-sel" data-idle="${name}" aria-label="${label}">${opts.map((o) => html`<option value="${o}" ${o === val ? raw('selected') : ''}>${o}</option>`)}</select>`;
+const sw = (name, on, label) => html`<span class="switch"><input type="checkbox" data-idle="${name}" aria-label="${label}" ${on ? raw('checked') : ''}><span></span></span>`;
+function rulesStrip(b) {
   const r = b.rules;
-  const sel = (name, val, opts, unit) => html`<select class="nb-sel" data-idle="${name}" aria-label="${unit}">${opts.map((o) => html`<option value="${o}" ${o === val ? raw('selected') : ''}>${o}</option>`)}</select>`;
-  const rules = html`<section class="panel nb-r"><header><h2>When Staffwarden flags someone</h2></header><div class="body"><ul class="nb-rl">
-    <li><span class="switch"><input type="checkbox" data-idle="on" aria-label="Ask when idle" ${r.on ? raw('checked') : ''}><span></span></span><span>Ask “Still there?” after <span class="nowrap">${sel('ask_min', r.ask_min, [10, 15, 20, 30], 'minutes idle')} min</span> idle</span></li>
-    <li><span class="switch"><input type="checkbox" disabled checked aria-label="Tell me"><span></span></span><span>Tell me after <span class="nowrap">${sel('alert_min', r.alert_min, [20, 30, 45, 60, 90], 'minutes idle before I hear')} min</span> idle with the timer on</span></li>
-    <li><span class="switch"><input type="checkbox" data-idle="low_on" aria-label="Low activity" ${r.low_on ? raw('checked') : ''}><span></span></span><span>Tell me when activity is under <span class="nowrap">${sel('low_pct', r.low_pct, [10, 15, 20, 30, 40], 'percent activity')}%</span> for an hour</span></li>
-    <li><span class="switch"><input type="checkbox" data-idle="tell_lead" aria-label="Tell their team lead" ${r.tell_lead ? raw('checked') : ''}><span></span></span><span>Also tell their team lead</span></li></ul>
-    <p class="hint">People are always asked first, and see the same rules you set. Breaks, time off and “In a meeting” don’t count. HR never sees this.</p></div></section>`;
-  return rules;
+  return html`<div class="nb-rs"><h3>When someone gets flagged</h3><div class="nb-rt">
+    <label class="nb-rule">${sw('on', r.on, 'Ask when idle')}<span>Ask them “Still there?” after ${sel('ask_min', r.ask_min, [10, 15, 20, 30], 'Minutes idle before asking')} min idle</span></label>
+    <div class="nb-rule"><span class="nb-always" aria-hidden="true">${pi('task', 14)}</span><span>Tell me if they’re still idle ${sel('alert_min', r.alert_min, [20, 30, 45, 60, 90], 'Minutes idle before I hear')} min in <small>Always on</small></span></div>
+    <label class="nb-rule">${sw('low_on', r.low_on, 'Tell me about low activity')}<span>Tell me when activity is under ${sel('low_pct', r.low_pct, [10, 15, 20, 30, 40], 'Percent activity')}% for an hour</span></label>
+    <label class="nb-rule">${sw('tell_lead', r.tell_lead, 'Also tell their team lead')}<span>Also tell their team lead</span></label></div>
+    <div class="nb-rf"><p class="hint">People are always asked first and see these same rules. Breaks, time off and “In a meeting” don’t count. HR never sees this. Changes save as you make them.</p><button type="button" class="btn" data-act="nb-rules">Done</button></div></div>`;
 }
+const rulesLine = (r) => (r.on ? `Asked after ${r.ask_min} min idle · you hear ${r.alert_min} min in${r.low_on ? ` · or under ${r.low_pct}% for an hour` : ''}` : `Idle nudges are off${r.low_on ? ` · you hear when activity is under ${r.low_pct}% for an hour` : ''}`);
 export function nudgeRules(b) {
   if (!b || S.me.role !== 'owner') return '';
-  const r = b.rules;
-  return html`<details class="v5-rules" data-k="nbrules"><summary>${r.on ? `People are asked after ${r.ask_min} min idle. You hear after ${r.alert_min}.` : 'Idle nudges are off.'} <span class="linkbtn">Change</span></summary><div class="nb-mb">${rulesPanel(b)}</div></details>`;
+  return html`<details class="v5-rules" data-k="nbrules"><summary>${rulesLine(b.rules)} <span class="linkbtn">Change</span></summary><div class="nb-mb">${rulesStrip(b)}</div></details>`;
 }
+// a person's flags as one row
+function people(b) {
+  const by = new Map();
+  for (const f of b.flags) { const p = by.get(f.user.id) || { user: f.user, flags: [] }; p.flags.push(f); by.set(f.user.id, p); }
+  return [...by.values()].map((p) => {
+    const idle = p.flags.find((f) => f.kind === 'idle'), low = p.flags.find((f) => f.kind === 'low');
+    const group = idle ? 'idle' : low && !low.recovered ? 'low' : 'ok';
+    return { ...p, idle, low, group };
+  });
+}
+function personRow(p, b) {
+  const name = first(p.user.name), { idle, low } = p;
+  const act = (low || idle).activity;
+  const chips = [];
+  if (idle) chips.push(html`<span class="nb-chip bad"><i></i>Idle ${idle.idle_min ?? 0} min</span>`);
+  if (p.group === 'ok') chips.push(html`<span class="nb-chip ok">${act != null ? `${act}% active now` : 'Busy again'}</span>`);
+  else if (low || (act != null && act < b.rules.low_pct)) chips.push(html`<span class="nb-chip ${idle ? '' : 'warn'}">${act ?? low?.detail?.pct ?? 0}% active last hour</span>`);
+  // what happened, oldest first: since when, each ask, and the answer if there is one
+  const asks = p.flags.filter((f) => f.asked_at).sort((x, y) => (x.asked_at < y.asked_at ? -1 : 1));
+  const said = p.flags.find((f) => f.answer && f.answer !== 'back');
+  const askTxt = asks.length ? `Asked “Still there?” at ${asks.map((f) => t12(f.asked_at)).join(' and ')}.` : '';
+  const ans = said ? ` Said “${SAID[said.answer]}” at ${t12(said.answered_at)}.` : asks.length ? ' No answer.' : '';
+  const line = p.group === 'ok'
+    ? `Was under ${b.rules.low_pct}% at ${t12(low.asked_at || low.started_at)}${said ? '' : ' and didn’t answer'}. Busy again since ${t12(low.ok_since)}.`
+    : `${idle ? `Idle since ${t12(idle.started_at)}.` : `Under ${b.rules.low_pct}% since ${t12(low.started_at)}.`} ${askTxt}${ans}`;
+  const msg = html`<button type="button" class="btn ${p.group === 'idle' ? 'primary' : ''}" data-act="ci-reply" data-id="${p.user.id}">Message</button>`;
+  const btns = p.group === 'ok'
+    ? html`<button type="button" class="btn" data-act="nb-clear" data-uid="${p.user.id}">Clear</button>`
+    : html`${msg}<button type="button" class="btn icon nb-more" data-act="nb-more" data-uid="${p.user.id}" data-name="${p.user.name}" aria-label="More for ${name}: clear, or don’t flag them again today"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`;
+  return html`<article class="nb-row" data-k="p${p.user.id}"><span class="cav nb-av" aria-hidden="true">${initials(p.user.name)}</span><div class="nb-t"><div class="nb-n"><b>${p.user.name}</b>${chips}</div><span>${line}</span></div>
+    <div class="nb-a"><a class="linkbtn" href="#/timeline?user=${p.user.id}">See the day</a>${btns}</div></article>`;
+}
+const GROUPS = [['idle', 'Idle right now, timer running'], ['low', 'Working, but barely active'], ['ok', 'Back to normal, never answered']];
 export function nudgeBoard(b) {
   const owner = S.me.role === 'owner';
-  const r = b.rules;
-  const card = (f) => {
-    const idle = f.kind === 'idle';
-    const line = idle ? `Idle ${f.idle_min ?? '?'} min${f.answer && f.answer !== 'back' ? '' : ', timer still running'}` : `${f.activity ?? f.detail?.pct ?? 0}% activity in the last hour`;
-    const said = f.answer ? `Said “${SAID[f.answer]}” at ${t12(f.answered_at)}.` : `Asked “Still there?” at ${t12(f.asked_at)}. No answer yet.`;
-    const tone = !f.answer && f.alerted ? 'bad' : 'warn';
-    return html`<article class="nb-c ${tone}" data-k="f${f.id}"><div class="nb-h">${av(f.user, 38)}<span><b>${f.user.name}</b><span class="nb-l">${line}</span></span></div><p>${said}</p>
-      <div class="nb-a"><button type="button" class="btn sm" data-act="ci-reply" data-id="${f.user.id}">${pi('msg', 15)} Message</button><a class="linkbtn" href="#/timeline?user=${f.user.id}">See the day</a></div></article>`;
-  };
-  const board = html`<section class="panel nb"><header><h2>Needs a nudge</h2>${b.flags.length ? html`<span class="an-pill bad">${plural(b.flags.length, 'person', 'people')}</span>` : ''}</header><div class="body">
-    ${b.flags.length ? html`<div class="nb-g">${b.flags.map(card)}</div>` : html`<p class="muted">Nobody right now. People are asked first; you hear if it goes on${r.on ? '' : ', but the rules are off'}.</p>`}</div></section>`;
-  if (!owner) return b.flags.length ? board : '';
-  const rules = rulesPanel(b);
-  if (!b.flags.length) {
+  const r = b.rules, ps = people(b);
+  const rulesBtn = owner ? html`<button type="button" class="btn" data-act="nb-rules" aria-expanded="${String(rulesOpen)}" aria-controls="nb-rs">Rules</button>` : '';
+  const strip = owner ? html`<div id="nb-rs" ${rulesOpen ? '' : raw('hidden')}>${rulesStrip(b)}</div>` : '';
+  if (!ps.length) {
+    if (!owner) return '';
     // nobody to nudge: one quiet line, with the rules folded inside
-    return html`<details class="panel nb-mini" data-k="nbmini"><summary><span class="nb-ok"></span><b>Nobody needs a nudge</b><span class="muted">${r.on ? `People are asked after ${r.ask_min} min idle; you hear after ${r.alert_min}` : 'Idle nudges are off'}</span><span class="linkbtn">Rules</span></summary><div class="nb-mb">${rules}</div></details>`;
+    return html`<details class="panel nb-mini" data-k="nbmini"><summary><span class="nb-ok"></span><b>Nobody needs a nudge</b><span class="muted">${rulesLine(r)}</span><span class="linkbtn">Rules</span></summary><div class="nb-mb">${rulesStrip(b)}</div></details>`;
   }
-  return html`<div class="cols nb-cols"><div>${board}</div><div>${rules}</div></div>`;
+  return html`<section class="panel nb nb2" data-k="nudges"><header><h2>Needs a nudge</h2><span class="an-pill bad">${plural(ps.length, 'person', 'people')}</span><span class="nb-sum">${rulesLine(r)}</span>${rulesBtn}</header>${strip}
+    ${GROUPS.map(([k, t]) => { const list = ps.filter((p) => p.group === k); return list.length ? html`<div class="nb-grp nbg-${k}"><h3>${t}</h3>${list.map((p) => personRow(p, b))}</div>` : ''; })}
+    ${ps.some((p) => p.group === 'ok') ? html`<p class="nb-foot hint">“Back to normal” clears by itself after an hour back at work.</p>` : ''}</section>`;
 }
+actions['nb-rules'] = () => {
+  rulesOpen = !rulesOpen;
+  const el = document.getElementById('nb-rs');
+  if (el) el.hidden = !rulesOpen;
+  for (const b of document.querySelectorAll('[data-act="nb-rules"][aria-expanded]')) b.setAttribute('aria-expanded', String(rulesOpen));
+};
+actions['nb-clear'] = async (b) => { try { await post(`/api/idle/people/${b.dataset.uid}/clear`, {}); toast('Cleared'); S.refresh(); } catch (e) { toast(errMsg(e), true); } };
+actions['nb-more'] = (b) => openModal({
+  title: `Clear ${first(b.dataset.name)}’s flag?`, submit: 'Clear', sub: 'It comes off this board. You still see their day as it was.',
+  body: html`<label class="check"><input type="checkbox" name="today"><span>Don’t flag ${first(b.dataset.name)} again today</span></label>`,
+  onSubmit: async (fd) => { await post(`/api/idle/people/${b.dataset.uid}/clear`, { today: fd.get('today') === 'on' }); toast(fd.get('today') === 'on' ? `Cleared. ${first(b.dataset.name)} won’t be flagged again today` : 'Cleared'); S.refresh(); },
+});
 document.addEventListener('change', async (e) => {
   const el = e.target.closest && e.target.closest('[data-idle]');
   if (!el) return;

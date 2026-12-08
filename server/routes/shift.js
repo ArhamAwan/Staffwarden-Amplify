@@ -367,9 +367,15 @@ module.exports = (ctx) => {
   const flagOut = (f) => {
     const u = userRow(f.user_id);
     const idle = f.idle_id ? db.prepare('SELECT * FROM idle_periods WHERE id = ?').get(f.idle_id) : null;
-    const mins = idle && !idle.ended_at ? Math.round((clockNow() - Date.parse(idle.started_at)) / 60000) : null;
-    return { id: f.id, kind: f.kind, user: brief(u), started_at: f.started_at, asked_at: f.asked_at, answer: f.answer, answered_at: f.answered_at, alerted: !!f.alerted_at, idle_min: mins, activity: activityLastHour(f.user_id).pct, detail: json(f.detail, null) };
+    // how long: from the idle stretch while it's open, else from when the flag says it started
+    const since = idle ? idle.started_at : f.started_at;
+    const mins = since ? Math.max(0, Math.round((clockNow() - Date.parse(since)) / 60000)) : null;
+    const detail = json(f.detail, null) || {};
+    return { id: f.id, kind: f.kind, user: brief(u), started_at: since, asked_at: f.asked_at, answer: f.answer, answered_at: f.answered_at, alerted: !!f.alerted_at, idle_min: f.kind === 'idle' ? mins : null, activity: activityLastHour(f.user_id).pct, detail, recovered: f.kind === 'low' && !!detail.ok_since, ok_since: detail.ok_since || null };
   };
+  // people the owner (or their lead) said not to flag again today: { userId: until ISO }
+  const mutes = () => { const m = setting('idle_mutes', {}), now = clockNow(); return Object.fromEntries(Object.entries(m || {}).filter(([, t]) => Date.parse(t) > now)); };
+  const muted = (uid) => !!mutes()[uid];
   route('GET', '/api/idle/board', ({ user }) => {
     staffOnly(user);
     need(user.role === 'owner' || (rules().tell_lead && isManager(user)), 403, 'Only the owner sees this');
@@ -379,6 +385,23 @@ module.exports = (ctx) => {
       return { user: brief(u), idle_min: i ? Math.round((clockNow() - Date.parse(i.started_at)) / 60000) : 0, activity: a.pct, flagged: flags.some((f) => f.user.id === u.id) };
     }).sort((x, y) => (y.flagged - x.flagged) || ((x.activity ?? 100) - (y.activity ?? 100)));
     return { rules: rules(), flags, people };
+  });
+  // clear a person's flags from the board (what they were doing is known), and maybe not flag them again today
+  route('POST', '/api/idle/people/:uid/clear', ({ user, params, body }) => {
+    staffOnly(user);
+    const uid = Number(params.uid);
+    need(canSeeFlags(user, uid), 403, 'Not allowed');
+    const n = db.prepare('UPDATE idle_flags SET cleared_at = ? WHERE user_id = ? AND cleared_at IS NULL').run(nowIso(), uid).changes;
+    if (body && body.today) {
+      const u = userRow(uid), m = mutes();
+      // until the end of their work day
+      const day = calc().todayOf(u);
+      m[uid] = T.iso(T.dayWindow(day, calc().dayTz(u, day))[1]);
+      saveSetting('idle_mutes', m);
+    }
+    audit(user, body && body.today ? 'idle.muted_today' : 'idle.cleared', uid, String(n));
+    for (const id of flagAudience(uid)) ctx.emitTo(id, 'idle');
+    return { ok: true, cleared: n };
   });
   route('GET', '/api/idle/mine', ({ user }) => {
     staffOnly(user);
@@ -409,11 +432,11 @@ module.exports = (ctx) => {
     if (!r.on) return 0;
     let n = 0;
     const now = clockNow();
-    // idle stretches that ended clear their flags
-    db.prepare("UPDATE idle_flags SET cleared_at = ? WHERE cleared_at IS NULL AND kind = 'idle' AND idle_id IN (SELECT id FROM idle_periods WHERE ended_at IS NOT NULL)").run(nowIso());
+    // idle stretches that ended (or were taken out by a time edit) clear their flags
+    db.prepare("UPDATE idle_flags SET cleared_at = ? WHERE cleared_at IS NULL AND kind = 'idle' AND (idle_id IS NULL OR idle_id NOT IN (SELECT id FROM idle_periods WHERE ended_at IS NULL))").run(nowIso());
     for (const e of running()) {
       const u = userRow(e.user_id);
-      if (!u || !u.tracks_time) continue;
+      if (!u || !u.tracks_time || muted(u.id)) continue;
       const i = db.prepare('SELECT * FROM idle_periods WHERE entry_id = ? AND ended_at IS NULL').get(e.id);
       if (i) {
         const mins = (now - Date.parse(i.started_at)) / 60000;
@@ -435,8 +458,19 @@ module.exports = (ctx) => {
       // low activity: a full hour on the clock, hardly any keyboard or mouse
       if (!r.low_on) continue;
       const a = activityLastHour(u.id);
-      if (a.tracked < 50 * 60 || a.pct == null || a.pct >= r.low_pct) continue;
       const open = db.prepare("SELECT * FROM idle_flags WHERE user_id = ? AND kind = 'low' AND cleared_at IS NULL ORDER BY id DESC LIMIT 1").get(u.id);
+      // back to normal: an open flag is marked so, and clears itself after an hour of normal activity
+      if (open && a.pct != null && a.pct >= r.low_pct) {
+        const dt = json(open.detail, null) || {};
+        if (!dt.ok_since) db.prepare('UPDATE idle_flags SET detail = ? WHERE id = ?').run(JSON.stringify({ ...dt, ok_since: nowIso() }), open.id);
+        else if (now - Date.parse(dt.ok_since) >= 3600000) db.prepare('UPDATE idle_flags SET cleared_at = ? WHERE id = ?').run(nowIso(), open.id);
+        continue;
+      }
+      if (open && a.pct != null && a.pct < r.low_pct) {
+        const dt = json(open.detail, null) || {};
+        if (dt.ok_since) { delete dt.ok_since; db.prepare('UPDATE idle_flags SET detail = ? WHERE id = ?').run(JSON.stringify(dt), open.id); }
+      }
+      if (a.tracked < 50 * 60 || a.pct == null || a.pct >= r.low_pct) continue;
       // asked at most once an hour: the hour that was already asked about (and answered) still shows as quiet
       // for a while after they answer, and must not ask again straight away
       const lastAsk = db.prepare("SELECT asked_at FROM idle_flags WHERE user_id = ? AND kind = 'low' ORDER BY id DESC LIMIT 1").get(u.id);
