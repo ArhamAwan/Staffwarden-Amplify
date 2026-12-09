@@ -1,142 +1,148 @@
-// The landing page's motion: the sky and the nav clock follow the scroll through one night, the owl
-// watches the pointer and blinks, and the sticky sections play forward as you scroll through them.
+// The landing page's motion. The page tells one working day: the ruler across the top runs from 9 AM to
+// 6 PM as you scroll, things rise into view, the desktop timer in the hero really counts, and the owl's
+// eyes at the end follow the pointer. This file is loaded in the <head> so that it can mark the page as
+// "live" before anything is drawn; without it (or with reduced motion) everything is simply there.
 (() => {
   'use strict';
   const root = document.documentElement;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  if (!still) root.setAttribute('data-live', '');
+
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const clock = (min) => { const t = Math.round(min), h = Math.floor(t / 60); return `${((h + 11) % 12) + 1}:${String(t % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const hms = (sec) => { const s = Math.floor(sec); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const put = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
 
-  // ---------- the headline comes in word by word ----------
-  const h1 = $('.hero h1.words');
-  if (h1) {
-    let i = 0;
-    h1.innerHTML = h1.innerHTML.split(/(\s+)/).map((t) => (/^\s+$/.test(t) ? t : `<span class="w" style="--i:${i++}">${t}</span>`)).join('');
-    const go = () => requestAnimationFrame(() => h1.classList.add('go'));
-    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(go);
-    setTimeout(go, 900);   // never wait long for a font
-  }
+  function init() {
+    // ---------- the desktop app in the hero: it counts until Stop is pressed ----------
+    const timer = $('[data-timer]'), emma = $('[data-emma]'), toggle = $('[data-toggle]');
+    let running = true, worked = 8894, last = Date.now();   // 2h 28m 14s: Emma, at 11:30
+    const stepTick = $('[data-tick]'); let stepFrom = 0;
+    setInterval(() => {
+      const now = Date.now();
+      if (running) worked += (now - last) / 1000;
+      last = now;
+      put(timer, hms(worked));
+      const m = Math.floor(worked / 60); put(emma, `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
+      if (stepFrom) put(stepTick, hms((now - stepFrom) / 1000));
+    }, 250);
+    if (toggle) toggle.addEventListener('click', () => { running = !running; root.toggleAttribute('data-stopped', !running); });
 
-  // ---------- things rise into view ----------
-  const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px', threshold: .12 });
-  $$('.r').forEach((el) => io.observe(el));
-  // a row of things comes in one after another
-  for (const group of $$('.bento, .rules, .two, .faq .narrow')) $$('.r', group).forEach((el, n) => el.style.setProperty('--d', `${(n % 4) * 0.08}s`));
-
-  // ---------- stars, at three depths ----------
-  const cv = $('.stars'), ctx = cv && cv.getContext('2d');
-  let stars = [], W = 0, H = 0, dpr = 1;
-  function seed() {
-    dpr = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
-    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round((W * H) / 5200);
-    stars = Array.from({ length: n }, () => { const z = Math.random(); return { x: Math.random() * W, y: Math.random() * H * 3, z, r: .4 + z * 1.3, t: Math.random() * 6.28, s: .6 + Math.random() * 1.6 }; });
-  }
-  function drawStars(time) {
-    ctx.clearRect(0, 0, W, H);
-    const sy = scrollY;
-    for (const s of stars) {
-      const y = ((s.y - sy * (.04 + s.z * .16)) % (H * 3) + H * 3) % (H * 3);
-      if (y > H) continue;
-      const a = still ? .7 : .35 + .55 * (0.5 + 0.5 * Math.sin(s.t + time * .001 * s.s));
-      ctx.globalAlpha = a * (.5 + s.z * .5);
-      ctx.fillStyle = s.z > .85 ? '#FFE9C2' : '#E6E0FF';
-      ctx.beginPath(); ctx.arc(s.x, y, s.r, 0, 6.2832); ctx.fill();
+    // ---------- the price: people on the team, and what they cost a month ----------
+    const range = $('#ppl'), card = $('[data-each]');
+    if (range && card) {
+      const each = Number(card.dataset.each);
+      const draw = () => { const n = Number(range.value); for (const el of $$('[data-ppl]')) el.textContent = `${n} people`; $('[data-total]').textContent = `$${(each * n).toLocaleString('en-US')}`; };
+      range.addEventListener('input', draw); draw();
     }
-    ctx.globalAlpha = 1;
-  }
 
-  // ---------- the scroll drives the night ----------
-  const clockEls = $$('[data-clock]'), heroArt = $('.hero-art');
-  const rise = $('.rise'), app = $('[data-rise]'), riseStage = $('.rise-stage');
-  const merge = $('.merge'), tools = $('.tools');
-  const shift = $('.shift'), shiftStage = $('.shift-stage'), shiftClock = $('[data-shift-clock]'), events = $$('.events li');
-  const desk = $('[data-wipe] .desk');
-  const fmt = (min) => { const m = ((Math.round(min) % 1440) + 1440) % 1440, h = Math.floor(m / 60), mm = m % 60; return `${(h % 12) || 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-  const prog = (el) => { const r = el.getBoundingClientRect(); return { r, sp: clamp(-r.top / Math.max(1, r.height - innerHeight)) }; };
-  // the clock in the top bar is the visitor's own time
-  const tick = () => { const d = new Date(), t = fmt(d.getHours() * 60 + d.getMinutes()); for (const c of clockEls) if (c.textContent !== t) c.textContent = t; };
-  tick(); setInterval(tick, 15000);
-  let lastNow = -1;
-  // the clock keeps pace with the story: it reads each event's time as that event comes up
-  const KEYS = [[0, 540], [.12, 542], [.26, 600], [.42, 780], [.56, 920], [.74, 1075], [.86, 1080]];
-  const shiftAt = (x) => { for (let i = 1; i < KEYS.length; i++) { const [a, ma] = KEYS[i - 1], [b, mb] = KEYS[i]; if (x <= b) return ma + ((x - a) / (b - a)) * (mb - ma); } return 1080; };
-  // the dashboard is shrunk to fit short screens: the bar on top, the dashboard and its sentence all in view
-  function fitApp() {
-    if (!app) return;
-    app.style.setProperty('--fit', 1); app.style.setProperty('--lift', '0px');
-    const say = $('[data-rise-say]'), room = innerHeight - 92 - 20 - (say ? say.offsetHeight : 0) - 24, h = app.offsetHeight;
-    const f = Math.min(1, room / h);
-    app.style.setProperty('--fit', f.toFixed(3)); app.style.setProperty('--lift', `${Math.round(h * (1 - f))}px`);
-  }
-  function onScroll() {
-    const vh = innerHeight, max = Math.max(1, root.scrollHeight - vh), page = clamp(scrollY / max);
-    root.style.setProperty('--page', page.toFixed(4));
-    if (heroArt) heroArt.style.setProperty('--hy', clamp(scrollY / vh).toFixed(3));
-    if (rise) {
-      const { r, sp } = prog(rise);
-      app.style.setProperty('--p', clamp((vh - r.top) / (vh * 1.7)).toFixed(4));
-      riseStage.style.setProperty('--sp', sp.toFixed(4));
+    // ---------- the nav shows which part of the page you are in ----------
+    const parts = $$('.nl[href^="#"]').map((a) => ({ a, el: $(a.getAttribute('href')) })).filter((x) => x.el);
+    let current = null;
+    function mark() {
+      let now = null;
+      for (const x of parts) if (x.el.getBoundingClientRect().top < innerHeight * .5) now = x;
+      if (now === current) return;
+      if (current) current.a.removeAttribute('aria-current');
+      if (now) now.a.setAttribute('aria-current', 'true');
+      current = now;
     }
-    if (merge) tools.style.setProperty('--q', clamp(prog(merge).sp * 1.5).toFixed(4));
-    if (shift) {
-      const { r, sp } = prog(shift);
-      shiftStage.style.setProperty('--sp', sp.toFixed(4));
-      shiftStage.style.setProperty('--vis', r.top < vh * .5 && r.bottom > vh * .5 ? '1' : '0');
-      shiftClock.textContent = sp >= .88 ? 'Pay day' : fmt(shiftAt(sp));
-      let now = 0; events.forEach((li, n) => { if (sp >= Number(li.dataset.at)) now = n; });
-      if (now !== lastNow) { lastNow = now; events.forEach((li, n) => { li.classList.toggle('now', n === now); li.classList.toggle('past', n < now); li.classList.toggle('prev', n === now - 1); }); }
+
+    if (still) { addEventListener('scroll', mark, { passive: true }); mark(); return; }
+
+    // ---------- things rise into view ----------
+    const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }, { rootMargin: '0px 0px -10% 0px' });
+    const risers = $$('.rv, .line, .strikes, .nap'); risers.forEach((el) => seen.observe(el));
+    // each morning step lights up as it nears the middle of the screen, and stays lit
+    const lit = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { e.target.classList.add('on'); lit.unobserve(e.target); if (!stepFrom && e.target.contains(stepTick)) stepFrom = Date.now(); } }, { rootMargin: '0px 0px -28% 0px', threshold: .5 });
+    $$('.step').forEach((el) => lit.observe(el));
+    // numbers count up once
+    const counted = new IntersectionObserver((list) => {
+      for (const e of list) {
+        if (!e.isIntersecting) continue;
+        counted.unobserve(e.target);
+        const el = e.target, to = Number(el.dataset.count), t0 = performance.now();
+        const step = (t) => {
+          const k = clamp((t - t0) / 1500), v = Math.round(to * (1 - Math.pow(1 - k, 3)));
+          el.textContent = 'hm' in el.dataset ? `${Math.floor(v / 60)}h ${String(v % 60).padStart(2, '0')}m` : String(v);
+          if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+    }, { rootMargin: '0px 0px -12% 0px' });
+    $$('[data-count]').forEach((el) => counted.observe(el));
+
+    // ---------- what follows the scroll and the pointer ----------
+    const fill = $('[data-fill]'), hand = $('[data-hand]'), clockEl = $('[data-clock]');
+    const moments = $$('[data-t]').map((el) => ({ el, t: Number(el.dataset.t) }));
+    const railwrap = $('.railwrap'), rail = $('.rail'), wide = matchMedia('(min-width: 901px)');
+    const pupils = $$('[data-pupil]');
+    let day = 0, railX = 0, mx = null, my = null, raf = 0, until = 0;
+
+    function frame(now) {
+      raf = 0;
+      const vh = innerHeight;
+      // which moment of the working day the reader is at, between the two sections around the reading line
+      const y = vh * .45; let t = 540;
+      for (let i = 0; i < moments.length; i++) {
+        const a = moments[i].el.getBoundingClientRect().top;
+        if (a > y) break;
+        t = moments[i].t;
+        const next = moments[i + 1];
+        if (next) { const b = next.el.getBoundingClientRect().top; if (b > y) t += (next.t - t) * clamp((y - a) / Math.max(1, b - a)); }
+      }
+      const want = (t - 540) / 540;
+      day += (want - day) * .14;
+      if (fill) fill.style.clipPath = `inset(0 ${(100 - day * 100).toFixed(2)}% 0 0)`;
+      if (hand) hand.style.left = `${(day * 100).toFixed(2)}%`;
+      put(clockEl, day > .995 ? 'Day done' : clock(540 + day * 540));
+      mark();
+
+      // the feature tiles drift sideways as their section passes (wide screens; small ones swipe)
+      let railWant = 0;
+      if (railwrap && rail && wide.matches) {
+        const b = railwrap.getBoundingClientRect();
+        railWant = -clamp((vh * .9 - b.top) / (vh * .8 + b.height)) * Math.max(0, rail.scrollWidth - railwrap.clientWidth);
+        railX += (railWant - railX) * .12;
+        rail.style.transform = `translate3d(${railX.toFixed(1)}px,0,0)`;
+      } else if (rail && rail.style.transform) { rail.style.transform = ''; railX = 0; }
+
+      // the owl's eyes follow the pointer
+      let eyesMoving = false;
+      if (mx !== null) for (const p of pupils) {
+        const e = p.parentElement.getBoundingClientRect();
+        if (e.bottom < -200 || e.top > vh + 200) continue;
+        let dx = (mx - e.left - e.width / 2) / 320, dy = (my - e.top - e.height / 2) / 320; const d = Math.hypot(dx, dy); if (d > 1) { dx /= d; dy /= d; }
+        const lim = e.width * .2, tx = dx * lim, ty = dy * lim;
+        p._x = (p._x || 0) + (tx - (p._x || 0)) * .14; p._y = (p._y || 0) + (ty - (p._y || 0)) * .14;
+        p.style.transform = `translate(${p._x.toFixed(1)}px,${p._y.toFixed(1)}px)`;
+        if (Math.abs(tx - p._x) + Math.abs(ty - p._y) > .3) eyesMoving = true;
+      }
+
+      // at the very end of the page, anything still waiting comes in
+      if (root.scrollHeight - scrollY - vh < 4) for (const el of risers) el.classList.add('in');
+
+      // keep going only while something is still settling
+      if (now < until || Math.abs(want - day) > .0005 || Math.abs(railWant - railX) > .3 || eyesMoving) kick(0);
     }
-    if (desk) { const r = desk.getBoundingClientRect(); desk.style.setProperty('--wipe', clamp((vh * .8 - r.top) / (vh * .45)).toFixed(3)); }
+    function kick(ms = 300) { until = Math.max(until, performance.now() + ms); if (!raf) raf = requestAnimationFrame(frame); }
+
+    addEventListener('scroll', () => kick(), { passive: true });
+    addEventListener('resize', () => kick());
+    addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; kick(); }, { passive: true });
+    kick();
   }
 
-  // ---------- the owl watches the pointer ----------
-  const owl = $('.owl-wrap');
-  addEventListener('pointermove', (e) => {
-    if (heroArt) { heroArt.style.setProperty('--mx', ((e.clientX / innerWidth) * 2 - 1).toFixed(3)); heroArt.style.setProperty('--my', ((e.clientY / innerHeight) * 2 - 1).toFixed(3)); }
-    if (owl) {
-      const b = owl.getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height * .48;
-      const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
-      owl.style.setProperty('--ex', ((dx / d) * k).toFixed(3)); owl.style.setProperty('--ey', ((dy / d) * k).toFixed(3));
-    }
-  }, { passive: true });
-  if (owl) owl.addEventListener('click', () => { owl.classList.remove('hoot'); void owl.offsetWidth; owl.classList.add('hoot'); });
-
-  // a soft light follows the pointer across the tiles
-  for (const el of $$('[data-hover]')) el.addEventListener('pointermove', (e) => { const b = el.getBoundingClientRect(); el.style.setProperty('--hx', `${e.clientX - b.left}px`); el.style.setProperty('--hy2', `${e.clientY - b.top}px`); });
-
-  // ---------- one loop for everything ----------
-  let ticking = false;
-  const kick = () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; onScroll(); if (still && ctx) drawStars(0); }); } };
-  addEventListener('scroll', kick, { passive: true });
-  addEventListener('resize', () => { if (ctx) seed(); fitApp(); kick(); });
-  if (ctx) seed();
-  fitApp(); if (document.fonts) document.fonts.ready.then(fitApp);
-  onScroll();
-  if (ctx) {
-    if (still) drawStars(0);
-    else { const loop = (t) => { if (!document.hidden) drawStars(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
-  }
-})();
-
-// the price calculator: people on the team, and what they cost a month
-(() => {
-  const range = document.getElementById('ppl'), out = document.getElementById('ppl-n'), card = document.querySelector('.op-card');
-  if (!range || !card) return;
-  const each = Number(card.dataset.each);
-  const draw = () => {
-    const n = Number(range.value);
-    out.textContent = n;
-    card.querySelector('[data-ppl]').textContent = `${n} people`;
-    card.querySelector('[data-total]').textContent = `$${(each * n).toLocaleString('en-US')}`;
-  };
-  range.addEventListener('input', draw);
-  draw();
+  // if anything here fails, the page must not be left with its contents waiting to appear
+  const start = () => { try { init(); } catch (e) { root.removeAttribute('data-live'); } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 
 // When companies are approved first, every "Start free trial" button asks for access instead.
 fetch('/api/platform/config', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((c) => {
   if (!c || c.signup !== 'approval') return;
-  for (const a of document.querySelectorAll('a[href="/signup"]')) if (/free trial/i.test(a.textContent)) a.textContent = 'Request access';
+  const swap = () => { for (const a of document.querySelectorAll('a[href="/signup"]')) if (/free trial/i.test(a.textContent)) a.textContent = 'Request access'; };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', swap); else swap();
 }).catch(() => { /* the page works as it is */ });

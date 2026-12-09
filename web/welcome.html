@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0F1117">
-<meta name="description" content="Staffwarden tracks your remote team’s hours and attendance, takes fair screenshots, runs payroll and keeps the team talking, and everyone sees what’s tracked about them.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E0F13">
+<meta name="description" content="Staffwarden tracks your team’s hours and attendance, takes fair screenshots and turns the month into payroll, and everyone sees exactly what’s tracked about them.">
 <link rel="canonical" href="https://staffwarden.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Staffwarden">
 <meta property="og:title" content="Staffwarden: hours, attendance and payroll for remote teams">
-<meta property="og:description" content="Tracks your remote team’s hours and attendance, takes fair screenshots, runs payroll and keeps the team talking. Everyone sees exactly what’s tracked about them.">
+<meta property="og:description" content="Tracks your team’s hours and attendance, takes fair screenshots and turns the month into payroll. Everyone sees exactly what’s tracked about them.">
 <meta property="og:url" content="https://staffwarden.com/">
 <meta property="og:image" content="https://staffwarden.com/img/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -19,270 +19,305 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="preload" href="/fonts/serif.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/instrument.woff2" as="font" type="font/woff2" crossorigin>
-<script src="/js/theme-boot.js"></script>
-<link rel="stylesheet" href="/css/palette.css">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/doto.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/welcome.css">
-<link rel="stylesheet" href="/css/phase1-pub.css">
+<!-- in the head on purpose: it marks the page as moving before anything is drawn, so nothing flashes in and out -->
+<script src="/js/welcome.js"></script>
 <title>Staffwarden: hours, attendance and payroll for remote teams</title>
 </head>
-<body>
-<!-- the night behind everything: the sky turns from dusk to dawn as you scroll, the stars drift at three depths -->
-<div class="sky" aria-hidden="true"><div class="sky-dusk"></div><div class="sky-dawn"></div><canvas class="stars"></canvas><div class="haze h1"></div><div class="haze h2"></div></div>
+<body id="top">
+<a class="skip" href="#main">Skip to the page</a>
 
-<header class="nav" id="top">
-  <a class="brand" href="/welcome" aria-label="Staffwarden home"><svg class="mini-owl" viewBox="0 0 64 64" aria-hidden="true"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><circle cx="24.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="39.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="24.5" cy="37.5" r="4.2" fill="#120C2E"/><circle cx="39.5" cy="37.5" r="4.2" fill="#120C2E"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><path d="M13 30.5h38c-2 3-8.5 4-19 4s-17-1-19-4z" fill="#241A5C"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/></svg><span>Staffwarden</span></a>
-  <nav class="links" aria-label="Sections"><a href="#features">Features</a><a href="#shift">A working day</a><a href="#privacy">Privacy</a><a href="#pricing">Pricing</a><a href="/download">Download</a><a href="#faq">Questions</a></nav>
-  <span class="clock" aria-hidden="true"><i></i><b data-clock>9:00 AM</b></span>
-  <a class="signin" href="/signin">Sign in</a>
-  <a class="btn brass" href="/signup">Start free trial</a>
+<!-- the working day as a ruler: it fills from 9 AM to 6 PM as the page is scrolled -->
+<div class="ruler" aria-hidden="true">
+  <span class="ru-name"><svg viewBox="0 0 64 64"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><circle cx="24.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="39.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="24.5" cy="37.5" r="4.2" fill="#120C2E"/><circle cx="39.5" cy="37.5" r="4.2" fill="#120C2E"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/></svg><span class="wide">Shift</span></span>
+  <span class="ru-track">
+    <span class="ru-fill" data-fill></span>
+    <span class="ru-ticks"></span>
+    <span class="ru-hours dm"><span style="left:0">9 AM</span><span class="wide" style="left:11.11%">10</span><span class="wide" style="left:22.22%">11</span><span style="left:33.33%">12 PM</span><span class="wide" style="left:44.44%">1</span><span class="wide" style="left:55.56%">2</span><span class="wide" style="left:66.67%">3</span><span class="wide" style="left:77.78%">4</span><span class="wide" style="left:88.89%">5</span><span class="last">6 PM</span></span>
+    <span class="ru-hand" data-hand></span>
+  </span>
+  <span class="ru-clock dm"><i class="dot"></i><span class="wide">Scroll time</span> <b data-clock>9:00 AM</b></span>
+</div>
+
+<header class="top">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top">Staffwarden</a>
+    <a class="nl" href="#day">A working day</a>
+    <a class="nl" href="#privacy">Privacy</a>
+    <a class="nl" href="#features">Features</a>
+    <a class="nl" href="#pricing">Pricing</a>
+    <a class="nl" href="#questions">Questions</a>
+    <a class="nl" href="/download">Download</a>
+    <a class="nl" href="/signin">Sign in</a>
+    <a class="nav-cta" href="/signup">Start free trial</a>
+  </nav>
 </header>
 
-<main>
-<!-- ============ hero: fits the screen, the owl keeps watch in front of the moon ============ -->
-<section class="hero" aria-labelledby="hero-h">
-  <div class="hero-copy">
-    <p class="kicker r" style="--d:0"><span>New</span>Hours, screenshots, HR and payroll in one app</p>
-    <h1 id="hero-h" class="words">It keeps watch, so you don’t have&nbsp;to.</h1>
-    <p class="lede r" style="--d:.55s">Staffwarden tracks your remote team’s hours and attendance, takes fair screenshots, pays everyone on time and keeps the team talking. And everyone sees exactly what’s tracked about them.</p>
-    <div class="ctas r" style="--d:.7s">
-      <a class="btn primary big" href="/signup">Start free trial</a>
-      <a class="btn ghost big" href="#shift">See a working day<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg></a>
+<main id="main">
+<!-- ============ hero ============ -->
+<section class="hero" data-t="540" aria-labelledby="hero-h">
+  <div class="shot">
+    <i class="hd tl"></i><i class="hd tr"></i><i class="hd bl"></i><i class="hd br"></i>
+    <span class="shot-tag dm" aria-hidden="true">Screenshot, 9:00 AM</span>
+    <span class="shot-flash" aria-hidden="true"></span>
+    <h1 id="hero-h" class="cx"><span class="line"><span>Every hour,</span></span><span class="line d1"><span>accounted for.</span></span></h1>
+  </div>
+  <p class="lede rv d2">Staffwarden tracks your team’s hours and attendance, takes fair screenshots and turns the month into payroll. Everyone sees exactly what’s tracked about them.</p>
+  <div class="ctas rv d3">
+    <a class="btn primary" href="/signup">Start free trial</a>
+    <a class="btn ghost" href="#day">Scroll through a day<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg></a>
+  </div>
+  <p class="fine rv d4">7 days free, no card. For remote and office teams on any shift. Mac and Windows.</p>
+
+  <div class="hero-ui rv">
+    <div class="win team" aria-hidden="true">
+      <div class="win-bar"><b>Team activity</b><span>A look ahead to 11:30 AM</span><i></i><span class="dm wide">4 of 5 working</span></div>
+      <div class="team-rows">
+        <div class="trow"><span class="who"><b>Emma Clarke</b><small class="ok wide">Working since 9:02 AM</small></span><span class="track"><span class="grow fill" style="width:27.4%"></span></span><span class="dm hrs" data-emma>2h 28m</span></div>
+        <div class="trow"><span class="who"><b>Liam Walker</b><small class="warn wide">Late by 1h, working now</small></span><span class="track"><span class="grow split" style="width:27.8%"><i class="late" style="width:40%"></i><i class="fill" style="width:60%"></i></span></span><span class="dm hrs">1h 30m</span></div>
+        <div class="trow"><span class="who"><b>Olivia Grant</b><small class="ok wide">Working since 8:58 AM</small></span><span class="track"><span class="grow fill" style="width:27.8%"></span></span><span class="dm hrs">2h 32m</span></div>
+        <div class="trow"><span class="who"><b>Noah Bennett</b><small class="ok wide">Working since 9:00 AM</small></span><span class="track"><span class="grow fill" style="width:27.8%"></span></span><span class="dm hrs">2h 30m</span></div>
+        <div class="trow"><span class="who"><b>James Hill</b><small class="lv wide">On leave today</small></span><span class="track leave"></span><span class="hrs lv">Leave</span></div>
+        <div class="trow axis dm"><span></span><span class="axis-in"><span>9 AM</span><span class="wide">12 PM</span><span class="wide">3 PM</span><span>6 PM</span><i class="now now-line"></i><span class="now now-tag wide">11:30 AM</span></span><span></span></div>
+      </div>
     </div>
-    <p class="trust r" style="--d:.85s"><span class="faces" aria-hidden="true"><i style="--c:#C2410C">EC</i><i style="--c:#6B55D6">LW</i><i style="--c:#0F766E">OG</i><i style="--c:#15803D">NB</i><i style="--c:#B45309">JH</i></span>For remote and office teams in any time zone, on any shift. Mac and Windows.</p>
-  </div>
-
-  <div class="hero-art" data-tilt>
-    <div class="moon" aria-hidden="true"><i class="crater c1"></i><i class="crater c2"></i><i class="crater c3"></i></div>
-    <div class="orbit o1" aria-hidden="true"></div><div class="orbit o2" aria-hidden="true"></div>
-    <svg class="branch" viewBox="0 0 600 120" aria-hidden="true"><path d="M-20 92 C120 70 230 74 330 64 C420 56 500 34 640 30" stroke="#120C2E" stroke-width="14" fill="none" stroke-linecap="round"/><path d="M380 60 C400 40 430 30 460 26" stroke="#120C2E" stroke-width="7" fill="none" stroke-linecap="round"/><ellipse cx="462" cy="22" rx="16" ry="7" fill="#1B1340" transform="rotate(-18 462 22)"/><ellipse cx="150" cy="70" rx="18" ry="7" fill="#1B1340" transform="rotate(14 150 70)"/></svg>
-    <div class="owl-wrap"><svg class="owl" viewBox="0 0 200 224" role="img" aria-label="The Staffwarden owl, keeping watch">
-      <defs>
-        <linearGradient id="ob" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A08CF5"/><stop offset="1" stop-color="#6A54D4"/></linearGradient>
-        <linearGradient id="ow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C66E6"/><stop offset="1" stop-color="#5440B8"/></linearGradient>
-        <linearGradient id="oc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5A45C4"/><stop offset="1" stop-color="#3E2D96"/></linearGradient>
-        <clipPath id="eL"><circle cx="76" cy="114" r="23"/></clipPath><clipPath id="eR"><circle cx="124" cy="114" r="23"/></clipPath>
-      </defs>
-      <ellipse class="o-shadow" cx="100" cy="214" rx="46" ry="6" fill="#05030F" opacity=".5"/>
-      <g class="o-body">
-        <path d="M42 132C42 84 67 60 100 60s58 24 58 72c0 46-26 72-58 72s-58-26-58-72z" fill="url(#ob)"/>
-        <path d="M45 120c-17 20-17 58 8 76 7-22 6-52-8-76zM155 120c17 20 17 58-8 76-7-22-6-52 8-76z" fill="url(#ow)"/>
-        <ellipse cx="100" cy="164" rx="37" ry="34" fill="#BCAEF8" opacity=".55"/>
-        <path d="M80 150q5 5 10 0q5 5 10 0q5 5 10 0q5 5 10 0M76 164q6 5 12 0q6 5 12 0q6 5 12 0q6 5 12 0M84 178q5 5 10 0q6 5 12 0q5 5 10 0" stroke="#8C78E8" stroke-width="2.4" fill="none" stroke-linecap="round"/>
-        <path d="M100 96c-30 0-46 8-46 22s16 30 46 30 46-16 46-30-16-22-46-22z" fill="#9B86F2" opacity=".55"/>
-        <circle cx="76" cy="114" r="23" fill="#F4F1FF"/><circle cx="124" cy="114" r="23" fill="#F4F1FF"/>
-        <g class="o-pupils"><circle cx="76" cy="116" r="11" fill="#120C2E"/><circle cx="124" cy="116" r="11" fill="#120C2E"/><circle cx="72" cy="111.5" r="3.6" fill="#fff"/><circle cx="120" cy="111.5" r="3.6" fill="#fff"/><circle cx="80" cy="120" r="1.6" fill="#fff" opacity=".7"/><circle cx="128" cy="120" r="1.6" fill="#fff" opacity=".7"/></g>
-        <g clip-path="url(#eL)"><rect class="o-lid" x="50" y="68" width="52" height="48" rx="6" fill="#8F7BEB"/></g>
-        <g clip-path="url(#eR)"><rect class="o-lid" x="98" y="68" width="52" height="48" rx="6" fill="#8F7BEB"/></g>
-        <path d="M92 132h16l-8 14z" fill="#F7B544"/><path d="M92 132h16l-2 3h-12z" fill="#FFD27A"/>
-        <path d="M50 96C50 58 72 38 100 38s50 20 50 58z" fill="url(#oc)"/>
-        <rect x="49" y="88" width="102" height="9" rx="4" fill="#2E2172"/>
-        <path d="M44 97h112c-6 9-27 14-56 14s-50-5-56-14z" fill="#1E1550"/>
-        <circle cx="100" cy="62" r="12.5" fill="#C9BBFF"/><circle cx="100" cy="59.5" r="3.8" fill="#3E2D96"/><path d="M98 61.5h4l1.4 7.5h-6.8z" fill="#3E2D96"/>
-        <path d="M68 52q10-8 20-9" stroke="#fff" stroke-opacity=".18" stroke-width="4" stroke-linecap="round" fill="none"/>
-      </g>
-      <g class="o-feet" stroke="#F7B544" stroke-width="5" stroke-linecap="round"><path d="M80 200v10M88 201v10M72 201l-2 9M112 201l2 9M120 200v10M128 201v10"/></g>
-    </svg></div>
-    <div class="chip c-a float" style="--fx:-14px;--fy:-10px"><i class="dot ok"></i><b>Emma started</b><span>9:02 AM, on time</span></div>
-    <div class="chip c-b float" style="--fx:12px;--fy:8px"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 1 4 7.5z"/></svg></span><b>Payslip ready</b><span>$2,480, paid by the 10th</span></div>
-    <div class="chip c-c float" style="--fx:10px;--fy:-12px"><span class="ic lock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><b>WhatsApp hidden</b><span>before the screenshot left</span></div>
-  </div>
-  <a class="scroll-cue" href="#rise" aria-label="Scroll down"><i></i></a>
-</section>
-
-<!-- ============ the dashboard rises out of the night as you scroll ============ -->
-<section class="rise" id="rise" aria-label="The team, live">
-  <div class="rise-stage">
-    <div class="app" data-rise>
-      <div class="app-bar"><i></i><i></i><i></i><span>Team activity</span></div>
-      <div class="app-body">
-        <aside class="app-side" aria-hidden="true"><b class="on">Dashboard</b><b>Chat</b><b>Screenshots</b><b>Attendance</b><b>Payroll</b><b>People</b></aside>
-        <div class="app-main">
-          <div class="app-h"><b>4 of 5 working</b><span>shift ends 6:00 PM</span></div>
-          <div class="app-tiles"><div><span>Worked today</span><b>23h 33m</b></div><div><span>On time</span><b class="g">86%</b></div><div><span>Activity</span><b>76%</b></div><div><span>Screenshots</span><b>52</b></div></div>
-          <ul class="rows">
-            <li style="--w:.86;--c:#C2410C"><i>EC</i><b>Emma</b><span class="bar"><em></em></span><b class="n">5h 12m</b></li>
-            <li style="--w:.8;--c:#6B55D6"><i>LW</i><b>Liam</b><span class="bar"><em></em></span><b class="n">4h 50m</b></li>
-            <li style="--w:.66;--c:#0F766E"><i>OG</i><b>Olivia</b><span class="bar brk"><em></em></span><b class="n">3h 58m</b></li>
-            <li style="--w:.48;--c:#7C3AED"><i>NB</i><b>Noah</b><span class="bar"><em></em></span><b class="n">2h 55m</b></li>
-            <li style="--w:0;--c:#B45309" class="off"><i>JH</i><b>James</b><span class="bar"><em></em></span><b class="n">Not started</b></li>
-          </ul>
+    <div class="win app">
+      <div class="win-bar dots"><i></i><i></i><i></i><span>The desktop app</span></div>
+      <div class="app-in">
+        <div>
+          <div class="dm app-time" data-timer>2:28:14</div>
+          <p class="app-state"><i class="dot run-dot"></i><span class="when-run">Working on Callback list</span><span class="when-stop">Stopped. Nothing is captured.</span></p>
+          <dl class="app-facts"><div><dt>Activity</dt><dd class="dm">82%</dd></div><div><dt>Screenshots</dt><dd><span class="when-run">On</span><span class="when-stop">Paused</span></dd></div></dl>
+        </div>
+        <div class="app-do">
+          <button type="button" class="btn app-btn" data-toggle><span class="when-run">Stop</span><span class="when-stop">Start</span></button>
+          <small>Try it. This is the whole job for your team.</small>
         </div>
       </div>
     </div>
-    <p class="rise-say" data-rise-say>Everyone, live. Who’s working, who’s on a break, who hasn’t started. No messages, no chasing.</p>
   </div>
 </section>
 
-<!-- ============ five tools fall into one ============ -->
-<section class="merge" aria-labelledby="merge-h">
-  <div class="merge-stage">
-    <h2 id="merge-h" class="r">One app, instead of five.</h2>
-    <p class="merge-sub r">Time tracker, attendance sheet, HR folder, payroll spreadsheet and the WhatsApp group. Staffwarden replaces all of them, and they finally talk to each other.</p>
-    <div class="tools" aria-hidden="true">
-      <span class="tool t1" style="--x:-34vw;--y:-14vh;--r:-12deg">Time tracker</span>
-      <span class="tool t2" style="--x:30vw;--y:-20vh;--r:9deg">Attendance sheet</span>
-      <span class="tool t3" style="--x:-28vw;--y:18vh;--r:7deg">HR folder</span>
-      <span class="tool t4" style="--x:33vw;--y:16vh;--r:-8deg">Payroll spreadsheet</span>
-      <span class="tool t5" style="--x:2vw;--y:28vh;--r:4deg">The WhatsApp group</span>
-      <span class="one"><svg viewBox="0 0 64 64"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><circle cx="24.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="39.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="24.5" cy="37.5" r="4.2" fill="#120C2E"/><circle cx="39.5" cy="37.5" r="4.2" fill="#120C2E"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><path d="M13 30.5h38c-2 3-8.5 4-19 4s-17-1-19-4z" fill="#241A5C"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/></svg><b>Staffwarden</b></span>
-    </div>
-  </div>
-</section>
+<div class="marquee cx" aria-hidden="true"><div><span>Who’s working ✶ Who’s on a break ✶ Who hasn’t started ✶</span><span>Who’s working ✶ Who’s on a break ✶ Who hasn’t started ✶</span></div></div>
 
-<!-- ============ what it does ============ -->
-<section class="features" id="features" aria-labelledby="feat-h">
-  <div class="wrap">
-    <h2 id="feat-h" class="r">Everything your team needs.</h2>
-    <div class="bento">
-      <article class="tile t-hours r" data-hover>
-        <h3>Hours that add up</h3><p>Each person presses Start in the desktop app. Breaks, idle time and late starts fall into place on their own, whatever hours your team keeps.</p>
-        <div class="week" aria-hidden="true"><span style="--h:.82">M</span><span style="--h:.78">T</span><span style="--h:.9">W</span><span style="--h:.7">T</span><span style="--h:.86">F</span><span style="--h:.2">S</span><span style="--h:.05">S</span></div>
-        <div class="big-n"><b>38h 15m</b><span>this week, for Emma</span></div>
-      </article>
-      <article class="tile t-shots r" data-hover>
-        <h3>Fair screenshots</h3><p>1 to 3 every 10 minutes, at random moments. Never while paused.</p>
-        <div class="shots" aria-hidden="true"><i></i><i class="priv"></i><i></i><i></i></div>
-      </article>
-      <article class="tile t-pay r" data-hover>
-        <h3>Payroll that pays</h3><p>Hours, time off, expenses and tax become a payslip. Approve it, mark it paid, done.</p>
-        <div class="slip"><span>Net pay, October</span><b>$2,480</b><small>Tax worked out for you · any currency</small></div>
-      </article>
-      <article class="tile t-att r" data-hover>
-        <h3>Attendance, sorted</h3><p>Present, late, absent, on leave. Every day, without a register.</p>
-        <div class="ring" aria-hidden="true"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="40" class="tr"/><circle cx="48" cy="48" r="40" class="fg"/></svg><b>86%</b><small>on time</small></div>
-      </article>
-      <article class="tile t-chat r" data-hover>
-        <h3>Chat and check-ins</h3><p>Team chat, announcements and a two-minute check-in at the end of every shift.</p>
-        <div class="bubbles" aria-hidden="true"><span>Callback list done ✓</span><span class="me">Nice. Boosting the team 🚀</span></div>
-      </article>
-      <article class="tile t-boost r" data-hover>
-        <h3>A little friendly push</h3><p>A weekly leaderboard and a Boost button that cheers the whole team on.</p>
-        <div class="podium" aria-hidden="true"><span style="--h:.62">2</span><span class="top" style="--h:1">1</span><span style="--h:.45">3</span></div>
-      </article>
-      <article class="tile t-client r" data-hover>
-        <h3>A window for clients</h3><p>Clients follow their project, approve work and ask questions.</p>
-        <div class="proj"><b>Texas campaign</b><span class="bar"><em style="width:64%"></em></span><small>64% done · Jessica, from your client, approved the script</small></div>
-      </article>
-      <article class="tile t-hr r" data-hover>
-        <h3>HR from the contract</h3><p>Drop in a contract and the person’s record fills itself in.</p>
-        <div class="contract"><span>Sales closer</span><span>$4,200 a month</span><span>From 1 Nov</span><b>Contract read ✓</b></div>
-      </article>
-    </div>
-  </div>
-</section>
-
-<!-- ============ one night shift, driven by the scroll ============ -->
-<section class="shift" id="shift" aria-labelledby="shift-h">
-  <div class="shift-stage">
-    <div class="shift-sky" aria-hidden="true"><div class="s-moon"></div></div>
-    <div class="shift-left">
-      <h2 id="shift-h">One working day, start to pay day.</h2>
-      <p>A remote team working 9 AM to 6 PM. Yours might start at dawn or work through the night; it counts the same way. You don’t chase anyone. It just happens.</p>
-      <div class="big-clock" aria-hidden="true"><b data-shift-clock>9:00 AM</b></div>
-      <div class="shift-bar" aria-hidden="true"><em></em></div>
-    </div>
-    <ol class="events">
-      <li data-at="0"><b>9:00 AM</b><div><h3>The day begins</h3><p>Each person can have their own hours and time zone, even shifts that cross midnight.</p></div></li>
-      <li data-at=".12"><b>9:02 AM</b><div><h3>Emma presses Start</h3><p>Her day fills in on its own: hours, activity, screenshots.</p></div></li>
-      <li data-at=".26"><b>10:00 AM</b><div><h3>Liam starts an hour late</h3><p>He’s asked why, you’re told, and it shows on Attendance.</p><q>My internet was down till 9:45</q></div></li>
-      <li data-at=".42"><b>1:00 PM</b><div><h3>Lunch break</h3><p>The app reminds everyone. No screenshots while they’re away.</p></div></li>
-      <li data-at=".56"><b>3:20 PM</b><div><h3>You press Boost</h3><p>The owl pops up on everyone’s screen for a few seconds.</p></div></li>
-      <li data-at=".74"><b>5:55 PM</b><div><h3>Everyone wraps up</h3><p>What they did, what’s next, anything in the way. Two minutes.</p></div></li>
-      <li data-at=".9"><b>1st to 10th</b><div><h3>Pay day</h3><p>The month’s payroll is worked out, approved and marked paid.</p></div></li>
-    </ol>
-  </div>
-</section>
-
-<!-- ============ privacy: watch the private window go dark ============ -->
-<section class="privacy" id="privacy" aria-labelledby="priv-h">
-  <div class="wrap">
-    <h2 id="priv-h" class="r">Tracking people can see.</h2>
-    <p class="sub r">Most trackers spy. Staffwarden is built the other way round, so your team trusts it and you trust the numbers.</p>
-    <div class="pv-grid">
-      <figure class="screen r" data-wipe>
-        <div class="desk" aria-hidden="true">
-          <div class="win editor"><div class="wb"><i></i><i></i><i></i></div><span style="--w:70%"></span><span style="--w:52%" class="b"></span><span style="--w:80%"></span><span style="--w:40%" class="g"></span><span style="--w:64%"></span><span style="--w:30%" class="b"></span><span style="--w:74%"></span></div>
-          <div class="win chat"><div class="wb"><i></i><i></i><i></i><small>WhatsApp</small></div><span class="m"></span><span class="m me"></span><span class="m"></span><span class="m me"></span><div class="ink"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Private, hidden</div></div>
-        </div>
-        <figcaption>What a screenshot looks like with WhatsApp open. The owl never sees it, and neither do you.</figcaption>
-      </figure>
-      <ul class="rules">
-        <li class="r"><h3>Everyone sees their own</h3><p>Hours, screenshots, who opened them. Nothing hidden from the person it’s about.</p></li>
-        <li class="r"><h3>Private windows blacked out</h3><p>WhatsApp, banking, password managers and pop-ups are painted black on their computer before a screenshot leaves it.</p></li>
-        <li class="r"><h3>Nothing while paused</h3><p>No screenshots on a break, when idle or after Stop. Ever.</p></li>
-        <li class="r"><h3>Told about every change</h3><p>Change someone’s schedule or time and they hear about it, with your name on it.</p></li>
-        <li class="r"><h3>They can delete their own</h3><p>People can remove their screenshots, and old ones go after 60 days.</p></li>
-        <li class="r"><h3>Asked first</h3><p>Nobody is tracked until they’ve read the policy and said yes.</p></li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<!-- ============ both sides ============ -->
-<section class="sides" aria-labelledby="sides-h">
-  <div class="wrap">
-    <h2 id="sides-h" class="r">Made for both sides of the screen.</h2>
-    <div class="two">
-      <article class="side r" data-hover><h3>Owners and managers</h3><p>See the whole team in one glance, then get on with your day.</p>
-        <ul><li>Who’s working, on a break or not started, live</li><li>Late starts and missing time, flagged for you</li><li>Payroll worked out from real hours</li><li>Clients answered on time from one inbox</li><li>Every change kept in an audit log</li></ul></article>
-      <article class="side r" data-hover><h3>The people doing the work</h3><p>Fair, visible and quick, so it never gets in the way.</p>
-        <ul><li>Press Start, work, press Stop</li><li>See your own hours, screenshots and pay</li><li>Ask for missing time in a few taps</li><li>Your payslip explains every line</li><li>Chat, check-ins and time off in the same place</li></ul></article>
-    </div>
-  </div>
-</section>
-
-<!-- ============ price and questions ============ -->
-<section class="pricing" id="pricing" aria-labelledby="price-h">
-  <div class="wrap">
-    <div class="one-price">
-      <div class="op-copy r">
-        <h2 id="price-h">One price for each person. Everything included.</h2>
-        <p class="sub">Desktop app, screenshots, attendance, time off, payroll, HR, projects and the client portal. No tiers to compare.</p>
-        <p class="sub">Try it free for 7 days, no card needed. Add or remove people any time; the bill follows. Running a big team or need something special? <a href="mailto:hello@staffwarden.com?subject=Staffwarden%20custom%20price">Talk to us about a custom price</a>.</p>
+<!-- ============ the morning ============ -->
+<section class="day wrap" id="day" aria-labelledby="day-h">
+  <h2 id="day-h" class="cx h-l"><span class="line"><span>Everyone presses Start.</span></span><span class="line d1"><span>The day fills itself in.</span></span></h2>
+  <p class="sub rv d2">This team works 9 to 6. Yours might start at dawn or work through the night. It counts the same way.</p>
+  <div class="steps">
+    <article class="step" data-t="542">
+      <div class="step-say">
+        <p class="dm when">9:02 AM</p>
+        <h3>Emma presses Start</h3>
+        <p>Her day fills in on its own: hours, activity, screenshots. There’s nothing for her to log.</p>
       </div>
-      <article class="plan op-card r" data-each="4">
-        <div class="pl-price"><b class="num">$4</b><span>a person<br>a month</span></div>
-        <div class="pl-calc"><label for="ppl">How many people<span>will track time?</span></label><output class="num" for="ppl" id="ppl-n">25</output><input id="ppl" type="range" min="2" max="300" value="25" aria-label="People who will track time"></div>
-        <div class="pl-total"><span data-ppl>25 people</span><b class="num"><span data-total>$100</span> <small>a month</small></b></div>
-        <a class="btn primary" href="/signup">Start your 7-day trial</a>
-        <ul><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Desktop app for Mac and Windows</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Screenshots, with privacy rules</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Timesheets, attendance and shifts</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Time off and public holidays</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Payroll and payslips</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>HR records, contracts, expenses</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Projects and tasks</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Client portal and shift reports</li></ul>
-        <p class="pl-note">US dollars, by card through Stripe, every month. The account owner, archived people and clients on the portal don’t count.</p>
+      <div class="win step-ui timer" aria-hidden="true">
+        <div><div class="dm" data-tick>0:00:07</div><small>Callback list, Texas campaign</small></div>
+        <div class="timer-do"><span class="ok"><i class="dot"></i>Working</span><b>Stop</b></div>
+      </div>
+    </article>
+    <article class="step" data-t="600">
+      <div class="step-say">
+        <p class="dm when">10:00 AM</p>
+        <h3>Liam starts an hour late</h3>
+        <p>He’s asked why, you’re told, and it shows on Attendance. Nobody has to chase him.</p>
+      </div>
+      <div class="win step-ui ask" aria-hidden="true">
+        <b>You’re starting 1 hour late. What happened?</b>
+        <div class="ask-box"><span class="type">My internet was down till 9:45</span></div>
+        <p class="ask-after"><span>Late, 1h</span>Sent to your manager and marked on Attendance</p>
+      </div>
+    </article>
+    <article class="step" data-t="690">
+      <div class="step-say">
+        <p class="dm when">11:30 AM</p>
+        <h3>A screenshot is taken</h3>
+        <p>1 to 3 every 10 minutes, at random moments. Private windows are painted black on her own computer before it leaves.</p>
+      </div>
+      <div class="win step-ui grab" aria-hidden="true">
+        <div class="grab-screen"><i style="width:34%"></i><i style="width:52%"></i><i style="width:44%"></i><i style="width:26%"></i><i style="width:48%"></i>
+          <div class="grab-chat"><b>WhatsApp</b><div><i style="width:60%"></i><i class="me" style="width:46%"></i><i style="width:38%"></i><span class="ink dm">Hidden</span></div></div>
+        </div>
+        <p><span>Emma Clarke’s screen</span><span class="dm">11:30 AM</span></p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ============ lunch: the one light part of the page ============ -->
+<div class="sheet">
+<section class="privacy wrap" id="privacy" data-t="780" aria-labelledby="break-h">
+  <p class="stamp rv"><span class="dm">1:00 PM</span> Lunch break</p>
+  <h2 id="break-h" class="cx h-xl"><span class="line"><span>On a break,</span></span><span class="line d1"><span>the owl looks away.</span></span></h2>
+  <svg class="nap" viewBox="0 0 64 64" role="img" aria-label="The Staffwarden owl with its eyes closed"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><circle cx="24.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="39.5" cy="37" r="8.5" fill="#F3F0FF"/><g class="open"><circle cx="24.5" cy="37.5" r="4.2" fill="#120C2E"/><circle cx="39.5" cy="37.5" r="4.2" fill="#120C2E"/></g><path class="shut" d="M19.5 37.5q5 4.5 10 0M34.5 37.5q5 4.5 10 0" stroke="#120C2E" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><path d="M13 30.5h38c-2 3-8.5 4-19 4s-17-1-19-4z" fill="#241A5C"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/></svg>
+  <div class="break rv">
+    <div class="break-bar" aria-hidden="true"><div class="grow"><i style="width:44.4%"></i><i class="hatch" style="width:11.1%"></i></div></div>
+    <p><span>Working, 9:00 AM to 1:00 PM</span><span><b>Break.</b> No screenshots on a break, when idle or after Stop. Ever.</span></p>
+  </div>
+
+  <h2 class="cx h-l rv see-h">Tracking people can see.</h2>
+  <p class="sub rv d1">Most trackers spy. Staffwarden is built the other way round, so your team trusts it and you trust the numbers.</p>
+  <div class="rules">
+    <article class="rule rv" style="--top:116px">
+      <div class="rule-say"><h3 class="cx">Private windows go black</h3><p>WhatsApp, banking, password managers and pop-ups are painted black on their own computer, before a screenshot leaves it.</p></div>
+      <div class="rule-ui chips" aria-hidden="true"><span>WhatsApp</span><span>Banking</span><span>Password manager</span><span>Notifications</span><span class="add">Anything you add</span></div>
+    </article>
+    <article class="rule dark rv" style="--top:132px">
+      <div class="rule-say"><h3 class="cx">Everyone sees their own</h3><p>Hours, screenshots and who opened them. People can delete their own screenshots, and old ones go after 60 days.</p></div>
+      <div class="rule-ui log" aria-hidden="true"><p><b>Your screenshot</b><span class="dm">11:30 AM</span></p><p><span>Opened by Olivia Grant</span><span class="dm">12:14 PM</span></p><p><span>Your hours today</span><span class="dm ok">3h 58m</span></p></div>
+    </article>
+    <article class="rule rv" style="--top:148px">
+      <div class="rule-say"><h3 class="cx">Asked first</h3><p>Nobody is tracked until they’ve read what’s tracked and said yes.</p></div>
+      <div class="rule-ui agree" aria-hidden="true"><p><i><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>I’ve read what Staffwarden tracks about me</p><b>Agree and start</b></div>
+    </article>
+    <article class="rule dark rv" style="--top:164px">
+      <div class="rule-say"><h3 class="cx">Told about every change</h3><p>Change someone’s schedule or their time and they hear about it, with your name on it.</p></div>
+      <div class="rule-ui note" aria-hidden="true"><b>Your Friday shift now starts at 10:00 AM</b><span>Changed by Olivia Grant, just now</span></div>
+    </article>
+  </div>
+</section>
+</div>
+
+<!-- ============ the afternoon: everything else it does ============ -->
+<section class="features" id="features" data-t="920" aria-labelledby="feat-h">
+  <div class="wrap feat-top">
+    <div class="feat-say">
+      <p class="stamp rv"><span class="dm">3:20 PM</span> The afternoon, in one place</p>
+      <h2 id="feat-h" class="cx rv d1">One app, instead of five.</h2>
+      <p class="sub rv d2">Staffwarden replaces all of them, and they finally talk to each other.</p>
+    </div>
+    <ul class="strikes cx" aria-label="What it replaces">
+      <li>Time tracker<i></i></li><li>Attendance sheet<i></i></li><li>HR folder<i></i></li><li>Payroll spreadsheet<i></i></li><li>The group chat<i></i></li>
+    </ul>
+  </div>
+  <div class="railwrap rv">
+    <div class="rail">
+      <article class="tile">
+        <div class="tile-ui" aria-hidden="true"><div class="bars"><i style="height:82%"></i><i style="height:100%"></i><i style="height:74%"></i><i style="height:92%"></i><i class="hi" style="height:58%"></i></div><p><span class="dm big">38h 15m</span><small>this week</small></p></div>
+        <div><h3 class="cx">Hours that add up</h3><p>Breaks, idle time and late starts fall into place on their own, whatever hours your team keeps.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui" aria-hidden="true"><div class="days"><i></i><i></i><i class="l"></i><i></i><i></i><i></i><i></i><i class="v"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="l"></i><i></i><i></i><i></i><i></i><i class="l"></i></div><p><span class="dm big">86%</span><small>on time this month</small></p></div>
+        <div><h3 class="cx">Attendance, sorted</h3><p>Present, late, absent, on leave. Every day, without a register.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui slip dm" aria-hidden="true"><p><span>Pay for 160h</span><span>$2,752</span></p><p><span>Expenses</span><span>+$40</span></p><p><span>Tax</span><span>-$312</span></p><p class="net"><span>Net pay</span><span class="big">$2,480</span></p></div>
+        <div><h3 class="cx">Payroll that pays</h3><p>Hours, time off, expenses and tax become a payslip. Approve it, mark it paid, done.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui record dm" aria-hidden="true"><p><span>Role</span><span>Sales closer</span></p><p><span>Salary</span><span>$4,200</span></p><p><span>Starts</span><span>1 Nov</span></p></div>
+        <div><h3 class="cx">HR from the contract</h3><p>Drop in a contract and the person’s record fills itself in.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui chat" aria-hidden="true"><span>Callback list is done</span><span class="me">Nice. Boosting the team</span></div>
+        <div><h3 class="cx">Chat and check-ins</h3><p>Team chat, announcements and a two-minute check-in at the end of every shift.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui todo" aria-hidden="true"><p class="done"><i></i>Write the call script</p><p class="done"><i></i>Build the callback list</p><p><i></i>Call the first 50<span class="dm">1h 12m</span></p></div>
+        <div><h3 class="cx">Projects and tasks</h3><p>Time lands on the task it was spent on, so hours mean something.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui portal" aria-hidden="true"><p><small>Texas campaign</small><span class="dm big">64%</span></p><div><i style="width:64%"></i></div><small>Jessica approved the script</small></div>
+        <div><h3 class="cx">A window for clients</h3><p>Clients follow their project, approve work and ask questions.</p></div>
+      </article>
+      <article class="tile">
+        <div class="tile-ui board" aria-hidden="true"><p class="first"><span class="dm">1</span>Olivia Grant<span class="dm">40h 10m</span></p><p><span class="dm">2</span>Noah Bennett<span class="dm">39h 45m</span></p><p><span class="dm">3</span>Emma Clarke<span class="dm">38h 15m</span></p></div>
+        <div><h3 class="cx">A friendly push</h3><p>A weekly leaderboard and a Boost button that cheers the whole team on.</p></div>
       </article>
     </div>
   </div>
 </section>
 
-<section class="faq" id="faq" aria-labelledby="faq-h">
-  <div class="wrap narrow">
-    <h2 id="faq-h" class="r">Questions, answered.</h2>
-    <details class="r" open><summary>Does it work across time zones and different shifts?</summary><p>Yes. Each person can have their own hours and time zone, from early mornings to overnight shifts. Shifts can even cross midnight and still count for the day they began, and each person can have their own time zone and hours.</p></details>
-    <details class="r"><summary>What do the screenshots actually capture?</summary><p>The screen in use, 1 to 3 times every 10 minutes at random moments, only while the timer runs. Private windows and notifications are blacked out first, on the employee’s own computer.</p></details>
-    <details class="r"><summary>Can it run our payroll?</summary><p>It works out each payslip from tracked hours, attendance, time off and expenses, in your own currency, and anyone can be paid in another. You approve it and mark each person paid. For companies in Pakistan it also takes income tax and EOBI.</p></details>
-    <details class="r"><summary>Will my team push back on being tracked?</summary><p>They see everything that’s tracked about them, they’re asked before tracking starts, and they’re told about every change. That openness is the point.</p></details>
-    <details class="r"><summary>What happens after the free trial?</summary><p>Nothing is charged unless you add a card. If you don’t, tracking pauses and everything stays readable for 60 days, so you can still decide or take your data away.</p></details>
-    <details class="r"><summary>How long does it take to set up?</summary><p>Make your company’s space, invite your people by email, set your shift hours, and they install the desktop app. Most teams are tracking the same day.</p></details>
+<!-- ============ the evening: the day, added up ============ -->
+<section class="evening wrap" id="evening" data-t="1080" aria-labelledby="eve-h">
+  <p class="stamp rv"><span class="dm">6:00 PM</span> Shift over</p>
+  <h2 id="eve-h" class="cx h-xl2"><span class="line"><span>The day adds</span></span><span class="line d1"><span>itself up.</span></span></h2>
+  <p class="sub rv d2">Everyone takes two minutes to say what they did, what’s next and anything in the way. The rest is already counted.</p>
+  <div class="win sumday rv" aria-hidden="true">
+    <div class="srow"><b>Emma Clarke</b><span class="track"><span class="grow split"><i class="fill" style="width:44.4%"></i><i class="brk" style="width:11.1%"></i><i class="fill" style="width:44.5%"></i></span></span><span class="dm">7h 58m</span></div>
+    <div class="srow"><b>Liam Walker</b><span class="track"><span class="grow split"><i class="late" style="width:11.1%"></i><i class="fill" style="width:33.3%"></i><i class="brk" style="width:11.1%"></i><i class="fill" style="width:44.5%"></i></span></span><span class="dm">7h 00m</span></div>
+    <div class="srow"><b>Olivia Grant</b><span class="track"><span class="grow split"><i class="fill" style="width:44.4%"></i><i class="brk" style="width:11.1%"></i><i class="fill" style="width:44.5%"></i></span></span><span class="dm">8h 02m</span></div>
+    <div class="srow"><b>Noah Bennett</b><span class="track"><span class="grow split"><i class="fill" style="width:44.4%"></i><i class="brk" style="width:11.1%"></i><i class="fill" style="width:44.5%"></i></span></span><span class="dm">8h 00m</span></div>
+    <div class="srow"><b>James Hill</b><span class="track leave"></span><span class="dm lv">Leave</span></div>
+    <div class="srow axis dm"><span></span><span class="axis-in"><span>9 AM</span><span class="wide">12 PM</span><span class="wide">3 PM</span><span>6 PM</span></span><span></span></div>
+    <p class="key"><span><i class="fill"></i>Working</span><span><i class="brk"></i>Break, not captured</span><span><i class="late"></i>Late</span><span><i class="lvk"></i>On leave</span></p>
+  </div>
+  <div class="totals">
+    <div class="rv"><b class="dm" data-count="1860" data-hm>31h 00m</b><p>worked by four people</p></div>
+    <div class="rv d1"><b class="dm">1</b><p>late start, already explained</p></div>
+    <div class="rv d2"><b class="dm" data-count="372">372</b><p>screenshots, none while paused</p></div>
+    <div class="rv d3"><b class="dm">0</b><p>messages asking who’s online</p></div>
   </div>
 </section>
 
-<!-- ============ the end of the night ============ -->
-<section class="final" aria-labelledby="final-h">
-  <div class="dawn-moon" aria-hidden="true"></div>
-  <h2 id="final-h" class="r">Let the owl keep watch.</h2>
-  <p class="r">Seven days free, every feature on, no card. Set up before your coffee cools.</p>
-  <div class="ctas r"><a class="btn primary big" href="/signup">Start free trial</a><a class="btn ghost big" href="mailto:hello@staffwarden.com?subject=Staffwarden%20demo">Book a demo</a></div>
+<!-- ============ the price ============ -->
+<section class="pricing wrap" id="pricing" aria-labelledby="price-h">
+  <div class="price-say">
+    <p class="stamp rv"><span class="dm">The 1st</span> Pay day</p>
+    <h2 id="price-h" class="cx rv d1">One price a person. Everything included.</h2>
+    <p class="sub rv d2">Desktop app, screenshots, attendance, time off, payroll, HR, projects and the client portal. No tiers to compare.</p>
+    <div class="calc rv d3">
+      <label for="ppl"><span>How many people will track time?</span><output class="dm" for="ppl" data-ppl>25 people</output></label>
+      <input id="ppl" type="range" min="2" max="300" value="25">
+    </div>
+    <p class="fine rv d4">Try it free for 7 days, no card needed. Add or remove people any time and the bill follows. Running a big team, or need something special? <a href="mailto:hello@staffwarden.com?subject=Staffwarden%20custom%20price">Talk to us about a custom price</a>.</p>
+  </div>
+  <div class="till rv">
+    <div class="till-slot" aria-hidden="true"></div>
+    <div class="till-out">
+      <div class="receipt print dm" data-each="4">
+        <p class="r-head"><b>Staffwarden</b><span>Bill, each month</span></p>
+        <p><span>People</span><span data-ppl>25 people</span></p>
+        <p><span>Each</span><span>$4</span></p>
+        <p><span>Every feature</span><span>Included</span></p>
+        <p class="r-total"><span>A month</span><b data-total>$100</b></p>
+        <a class="btn r-btn" href="/signup">Start your 7-day trial</a>
+        <p class="r-note">US dollars, by card through Stripe, every month. The account owner, archived people and clients on the portal don’t count.</p>
+      </div>
+    </div>
+  </div>
 </section>
+
+<!-- ============ questions ============ -->
+<section class="faq wrap" id="questions" aria-labelledby="faq-h">
+  <h2 id="faq-h" class="cx h-l rv">Questions, answered.</h2>
+  <div class="faq-list rv d1">
+    <details><summary>Does it work across time zones and different shifts?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>Yes. Each person can have their own hours and time zone, from early mornings to overnight shifts. A shift can cross midnight and still count for the day it began.</p></details>
+    <details><summary>What do the screenshots actually capture?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>The screen in use, 1 to 3 times every 10 minutes at random moments, only while the timer runs. Private windows and notifications are blacked out first, on the employee’s own computer.</p></details>
+    <details><summary>Can it run our payroll?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>It works out each payslip from tracked hours, attendance, time off and expenses, in your own currency, and anyone can be paid in another. You approve it and mark each person paid. For companies in Pakistan it also takes income tax and EOBI.</p></details>
+    <details><summary>Will my team push back on being tracked?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>They see everything that’s tracked about them, they’re asked before tracking starts, and they’re told about every change. That openness is the point.</p></details>
+    <details><summary>What happens after the free trial?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>Nothing is charged unless you add a card. If you don’t, tracking pauses and everything stays readable for 60 days, so you can still decide or take your data away.</p></details>
+    <details><summary>How long does it take to set up?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>Make your company’s space, invite your people by email, set your shift hours, and they install the desktop app. Most teams are tracking the same day.</p></details>
+  </div>
+</section>
+
+<!-- ============ the last word ============ -->
+<div class="final-wrap">
+<section class="final rv" aria-labelledby="final-h">
+  <div class="eyes" role="img" aria-label="Two owl eyes, watching">
+    <div class="eye-pair"><span class="eye"><i data-pupil></i></span><span class="eye"><i data-pupil></i></span></div>
+    <svg viewBox="0 0 46 40" aria-hidden="true"><path d="M4 2h38L23 38z" fill="#F7B544"/></svg>
+  </div>
+  <h2 id="final-h" class="cx"><span class="line"><span>Let the owl</span></span><span class="line d1"><span>keep watch.</span></span></h2>
+  <p>Seven days free, every feature on, no card. Set up before your coffee cools.</p>
+  <div class="ctas"><a class="btn dark" href="/signup">Start free trial</a><a class="btn outline" href="mailto:hello@staffwarden.com?subject=Staffwarden%20demo">Book a demo</a></div>
+</section>
+</div>
 </main>
 
 <footer class="foot">
-  <div class="wrap foot-grid">
-    <div><a class="brand" href="/welcome"><span>Staffwarden</span></a><p>Hours, attendance, HR and payroll for remote teams, anywhere.</p></div>
-    <div><b>Product</b><a href="#features">Features</a><a href="#shift">A working day</a><a href="#pricing">Pricing</a><a href="/download">Download the app</a></div>
-    <div><b>Trust</b><a href="#privacy">What’s tracked</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/terms#refunds">Cancelling and refunds</a></div>
-    <div><b>Company</b><a href="mailto:hello@staffwarden.com">Contact</a><a href="/signin">Sign in</a><a href="/signup">Start free trial</a></div>
+  <div class="wrap foot-in">
+    <p>Hours, attendance, HR and payroll for remote and office teams, anywhere.</p>
+    <div class="foot-cols">
+      <div><b>Product</b><a href="#day">A working day</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="/download">Download the app</a></div>
+      <div><b>Trust</b><a href="#privacy">What’s tracked</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/terms#refunds">Cancelling and refunds</a></div>
+      <div><b>Company</b><a href="mailto:hello@staffwarden.com">Contact</a><a href="/signin">Sign in</a><a href="/signup">Start free trial</a></div>
+    </div>
   </div>
+  <div class="wordmark cx rv" aria-hidden="true">Staffwarden</div>
+  <p class="copy dm">© 2026 Staffwarden</p>
 </footer>
-<script src="/js/welcome.js" defer></script>
 </body>
 </html>
