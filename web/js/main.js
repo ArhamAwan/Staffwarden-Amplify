@@ -147,19 +147,27 @@ export async function showDownloads(box, { dark = true } = {}) {
   box.classList.toggle('light', !dark);
 }
 
-// on the sign-in page the owl's eyes follow the cursor, and he covers them while the password is typed
+// on the sign-in page the owl's eyes follow the pointer, and shut while a password is typed
 function watchLogin() {
-  const page = app.querySelector('.si'), o = app.querySelector('.si-owl .owl'), look = o && o.querySelector('.ow-look');
-  if (!page || !look) return;
-  page.addEventListener('pointermove', (e) => {
-    const r = o.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * 0.58;
-    const dx = Math.max(-2.4, Math.min(2.4, (e.clientX - cx) / 140)), dy = Math.max(-1.8, Math.min(1.8, (e.clientY - cy) / 160));
-    look.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+  const page = app.querySelector('.sgn'), eyes = page && page.querySelector('.sgn-eyes');
+  if (!eyes) return;
+  const look = (x, y) => eyes.querySelectorAll('i').forEach((p) => {
+    const e = p.parentElement.getBoundingClientRect();
+    let dx = (x - e.left - e.width / 2) / 320, dy = (y - e.top - e.height / 2) / 320; const k = Math.hypot(dx, dy); if (k > 1) { dx /= k; dy /= k; }
+    p.style.transform = `translate(${(dx * e.width * 0.2).toFixed(1)}px,${(dy * e.width * 0.2).toFixed(1)}px)`;
   });
-  const pw = document.getElementById('pw');
-  pw.addEventListener('focus', () => o.classList.add('shut'));
-  pw.addEventListener('blur', () => o.classList.remove('shut'));
+  page.addEventListener('pointermove', (e) => look(e.clientX, e.clientY), { passive: true });
+  page.addEventListener('focusout', () => eyes.classList.remove('shut'));
+  page.addEventListener('focusin', (e) => eyes.classList.toggle('shut', e.target.matches('input[type="password"]')));
+  const c = page.querySelector('.sgn-card').getBoundingClientRect(); look(c.left + c.width / 2, c.top + 200);   // until the pointer moves, they look at the form
+  // the ruler across the top is the visitor's own day: a hand at the time it is now
+  const hand = page.querySelector('.ru-hand'), out = page.querySelector('.ru-clock b');
+  const clock = () => { const d = new Date(), h = d.getHours(); out.textContent = `${((h + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; hand.style.left = `${((h * 60 + d.getMinutes()) / 14.4).toFixed(2)}%`; };
+  clock();
+  const t = setInterval(() => { if (!page.isConnected) clearInterval(t); else clock(); }, 15000);
 }
+const SX_OWL = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><circle cx="24.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="39.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="24.5" cy="37.5" r="4.2" fill="#120C2E"/><circle cx="39.5" cy="37.5" r="4.2" fill="#120C2E"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/></svg>';
+const SX_RULER = `<div class="sgn-ruler" aria-hidden="true"><span class="ru-name">${SX_OWL}<span class="wide">Today</span></span><span class="ru-track"><span class="ru-ticks"></span><span class="ru-hours">${[['12 AM', 0], ['3', 3, 1], ['6', 6], ['9', 9, 1], ['12 PM', 12], ['3', 15, 1], ['6', 18], ['9', 21, 1]].map(([t, h, w]) => `<span${w ? ' class="wide"' : ''} style="left:${(h / 0.24).toFixed(2)}%">${t}</span>`).join('')}</span><span class="ru-hand"></span></span><span class="ru-clock"><i></i><span class="wide">Your time</span> <b></b></span></div>`;
 
 // `choose`: signed in with a one-time password, which has to be replaced before anything else
 async function showLogin(msg, email, { choose = null } = {}) {
@@ -168,31 +176,29 @@ async function showLogin(msg, email, { choose = null } = {}) {
   const pre = email || (/^#signin\?email=([^&]+)/.exec(location.hash) || [])[1];
   const preEmail = pre ? decodeURIComponent(pre) : '';
   const home = co.apex ? `${co.apex}/welcome` : '/welcome';
-  // one screen, never scrolls: the owl in front of the moon on the left, one glass card on the right
-  app.innerHTML = `<div class="si">
-    <div class="si-sky" aria-hidden="true"><i class="si-stars"></i><i class="si-stars s2"></i><i class="si-glow"></i></div>
-    <header class="si-top"><span class="si-brand"><span class="mark">${HELM}</span><b class="wordmark">Staffwarden</b></span><a class="si-home" href="${esc(home)}">What is Staffwarden?</a></header>
-    <section class="si-art" aria-hidden="true">
-      <div class="si-stage"><div class="si-moon"></div><div class="si-owl">${owl('live')}</div></div>
-      <p class="si-tag">Keeping watch, so you don’t have&nbsp;to.</p>
-    </section>
-    <section class="si-card" aria-labelledby="si-h" id="si-card"></section>
-    <footer class="si-foot">Time is tracked only while you choose to, and private windows never leave your computer.</footer>
+  // always dark, like the landing page: "Welcome back." with the owl's eyes on the left, one card on the right
+  app.innerHTML = `<div class="sgn">
+    ${SX_RULER}
+    <header class="sgn-top"><span class="sgn-mark">${SX_OWL}<b>Staffwarden</b></span><a class="sgn-home" href="${esc(home)}">What is Staffwarden?</a></header>
+    <main class="sgn-main">
+      <section class="sgn-story"><div class="sgn-eyes" aria-hidden="true"><span><i></i></span><span><i></i></span></div><p class="sgn-hello">Welcome<br>back.</p><p class="sgn-trust">Time is tracked only while you choose to, and private windows never leave your computer.</p></section>
+      <section class="sgn-card" aria-labelledby="si-h" id="si-card"></section>
+    </main>
   </div>`;
+  watchLogin();
   const card = document.getElementById('si-card');
-  const coRow = co.address ? `<div class="si-co"><span class="si-co-lg" style="background:${co.brand ? esc(co.brand) : '#6B55D6'}">${co.icon ? `<img src="${esc(co.icon)}" alt="">` : esc((co.name || '?').trim()[0].toUpperCase())}</span><span class="si-co-t"><b>${esc(co.name || '')}</b><span>${esc(co.address)}</span></span></div>` : '';
+  const coRow = co.address ? `<div class="sgn-co"><span class="sgn-co-lg" style="background:${co.brand ? esc(co.brand) : '#6B55D6'}">${co.icon ? `<img src="${esc(co.icon)}" alt="">` : esc((co.name || '?').trim()[0].toUpperCase())}</span><span class="sgn-co-t"><b>${esc(co.name || '')}</b><span>${esc(co.address)}</span></span></div>` : '';
   function signInCard(m = msg, em = preEmail) {
-    card.innerHTML = `<h1 id="si-h">Welcome back</h1><p class="si-sub">${co.address ? `Sign in to ${esc(co.name || 'your company')}.` : 'Sign in with the email and password you were given.'}</p>
+    card.innerHTML = `<h1 id="si-h">Sign in</h1><p class="sgn-sub">${co.address ? `Sign in to ${esc(co.name || 'your company')}.` : 'Sign in with the email and password you were given.'}</p>
       ${coRow}
       <form id="login" novalidate>
-        <label class="si-f"><span>Email or username</span><input id="em" name="email" type="text" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" required placeholder="you@company.com" value="${esc(em)}"></label>
-        <label class="si-f"><span>Password</span><input id="pw" name="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
+        <label class="sgn-f"><span>Email or username</span><input id="em" name="email" type="text" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" required placeholder="you@company.com" value="${esc(em)}"></label>
+        <label class="sgn-f"><span>Password</span><input id="pw" name="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
         <p class="err" role="alert" id="login-err">${esc(m || '')}</p>
-        <button class="si-go" type="submit">Sign in</button></form>
-      <div class="si-links"><button type="button" class="si-forgot" id="forgot">Forgot password?</button>${co.apex ? `<a href="${esc(co.apex)}/signin">Not ${esc(co.name || 'your company')}?</a>` : ''}</div>
+        <button class="sgn-go" type="submit">Sign in</button></form>
+      <div class="sgn-links"><button type="button" class="sgn-link" id="forgot">Forgot password?</button>${co.apex ? `<a href="${esc(co.apex)}/signin">Not ${esc(co.name || 'your company')}?</a>` : ''}</div>
       <div id="dl" class="si-dl"></div>`;
     showDownloads(document.getElementById('dl'), { dark: false });
-    watchLogin();
     const f = document.getElementById('login');
     (em ? f.password : f.email).focus();
     f.addEventListener('submit', async (e) => {
@@ -213,15 +219,15 @@ async function showLogin(msg, email, { choose = null } = {}) {
   // a login a manager made: the person chooses their own password now, before anything else
   function chooseCard(otp, who) {
     const first = ((who && who.name) || '').split(' ')[0];
-    card.innerHTML = `<h1 id="si-h">${first ? `Welcome, ${esc(first)}` : 'Welcome'}</h1><p class="si-sub">You signed in with a one-time password. Choose your own now: you’ll use it here and in the desktop app.</p>
+    card.innerHTML = `<h1 id="si-h">${first ? `Welcome, ${esc(first)}` : 'Welcome'}</h1><p class="sgn-sub">You signed in with a one-time password. Choose your own now: you’ll use it here and in the desktop app.</p>
       ${coRow}
       <form id="cp" novalidate>
-        ${otp ? '' : '<label class="si-f"><span>One-time password</span><input name="otp" type="password" autocomplete="current-password" required placeholder="From your slip"></label>'}
-        <label class="si-f"><span>New password</span><input name="pw1" type="password" autocomplete="new-password" required minlength="10" placeholder="At least 10 characters"></label>
-        <label class="si-f"><span>Type it again</span><input name="pw2" type="password" autocomplete="new-password" required minlength="10"></label>
+        ${otp ? '' : '<label class="sgn-f"><span>One-time password</span><input name="otp" type="password" autocomplete="current-password" required placeholder="From your slip"></label>'}
+        <label class="sgn-f"><span>New password</span><input name="pw1" type="password" autocomplete="new-password" required minlength="10" placeholder="At least 10 characters"></label>
+        <label class="sgn-f"><span>Type it again</span><input name="pw2" type="password" autocomplete="new-password" required minlength="10"></label>
         <p class="err" role="alert" id="cp-err"></p>
-        <button class="si-go" type="submit">Save and continue</button></form>
-      <div class="si-links"><button type="button" class="si-forgot" id="cp-out">Sign out</button></div>`;
+        <button class="sgn-go" type="submit">Save and continue</button></form>
+      <div class="sgn-links"><button type="button" class="sgn-link" id="cp-out">Sign out</button></div>`;
     const f = document.getElementById('cp'), err = document.getElementById('cp-err');
     (f.otp || f.pw1).focus();
     document.getElementById('cp-out').addEventListener('click', () => actions.logout());
@@ -242,17 +248,17 @@ async function showLogin(msg, email, { choose = null } = {}) {
   function forgotCard(em) {
     // a username (no email): only a manager can help
     if (em && !em.includes('@')) {
-      card.innerHTML = `<h1 id="si-h">Forgot your password?</h1><p class="si-sub">Signing in with a username? Ask your manager for a new one-time password. They make it from People, in a minute.</p>
-        <div class="si-links"><button type="button" class="si-forgot" id="back">Back to sign in</button></div>`;
+      card.innerHTML = `<h1 id="si-h">Forgot your password?</h1><p class="sgn-sub">Signing in with a username? Ask your manager for a new one-time password. They make it from People, in a minute.</p>
+        <div class="sgn-links"><button type="button" class="sgn-link" id="back">Back to sign in</button></div>`;
       document.getElementById('back').addEventListener('click', () => signInCard('', em));
       return;
     }
-    card.innerHTML = co.forgot ? `<h1 id="si-h">New password</h1><p class="si-sub">Type your email. If it’s one of ${esc(co.name || 'the company')}’s, we’ll send a link to set a new password.</p>
-      <form id="fg" novalidate><label class="si-f"><span>Email</span><input name="email" type="email" autocomplete="username" required placeholder="you@company.com" value="${esc(em)}"></label>
-        <p class="err" role="alert" id="fg-err"></p><button class="si-go" type="submit">Email me a link</button></form>
-      <div class="si-links"><button type="button" class="si-forgot" id="back">Back to sign in</button></div>`
-      : `<h1 id="si-h">Forgot your password?</h1><p class="si-sub">Ask whoever runs Staffwarden at your company. They can set a new one for you from People, in a minute.</p>
-      <div class="si-links"><button type="button" class="si-forgot" id="back">Back to sign in</button></div>`;
+    card.innerHTML = co.forgot ? `<h1 id="si-h">New password</h1><p class="sgn-sub">Type your email. If it’s one of ${esc(co.name || 'the company')}’s, we’ll send a link to set a new password.</p>
+      <form id="fg" novalidate><label class="sgn-f"><span>Email</span><input name="email" type="email" autocomplete="username" required placeholder="you@company.com" value="${esc(em)}"></label>
+        <p class="err" role="alert" id="fg-err"></p><button class="sgn-go" type="submit">Email me a link</button></form>
+      <div class="sgn-links"><button type="button" class="sgn-link" id="back">Back to sign in</button></div>`
+      : `<h1 id="si-h">Forgot your password?</h1><p class="sgn-sub">Ask whoever runs Staffwarden at your company. They can set a new one for you from People, in a minute.</p>
+      <div class="sgn-links"><button type="button" class="sgn-link" id="back">Back to sign in</button></div>`;
     document.getElementById('back').addEventListener('click', () => signInCard('', em));
     const fg = document.getElementById('fg');
     if (!fg) return;
@@ -264,8 +270,8 @@ async function showLogin(msg, email, { choose = null } = {}) {
       err.textContent = ''; btn.disabled = true;
       try {
         await post('/api/auth/forgot', { email: v });
-        card.innerHTML = `<h1 id="si-h">Check your email</h1><p class="si-sub">If <b>${esc(v)}</b> belongs to ${esc(co.name || 'the company')}, a link is on its way. It works for 30 minutes, once.</p>
-          <div class="si-links"><button type="button" class="si-forgot" id="back">Back to sign in</button></div>`;
+        card.innerHTML = `<h1 id="si-h">Check your email</h1><p class="sgn-sub">If <b>${esc(v)}</b> belongs to ${esc(co.name || 'the company')}, a link is on its way. It works for 30 minutes, once.</p>
+          <div class="sgn-links"><button type="button" class="sgn-link" id="back">Back to sign in</button></div>`;
         document.getElementById('back').addEventListener('click', () => signInCard('', v));
       } catch (ex) { err.textContent = errMsg(ex); btn.disabled = false; }
     });

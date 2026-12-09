@@ -1,7 +1,6 @@
 // The plain address's own pages: start a free trial (you, the code, your company), find your company by
 // email, and forgot password. Each company lives at its own address, so these pages end by sending the
 // person there: the new owner signed in by a one-time code, everyone else to their company's sign-in.
-import { owl } from './util.js';
 import { initPickers } from './picker.js';
 initPickers();
 
@@ -12,7 +11,7 @@ const $ = (sel) => root.querySelector(sel);
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const MAIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg>';
 const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-const MINI = owl('still');
+const MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><circle cx="24.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="39.5" cy="37" r="8.5" fill="#F3F0FF"/><circle cx="24.5" cy="37.5" r="4.2" fill="#120C2E"/><circle cx="39.5" cy="37.5" r="4.2" fill="#120C2E"/><path d="M29.5 43h5L32 47.5z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><circle cx="32" cy="18.5" r="4.4" fill="#C3B3FF"/></svg>';
 
 async function call(method, url, body) {
   let res;
@@ -32,14 +31,41 @@ const busy = (btn, on, label) => {
   if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(label || 'One moment')}`; }
   else { btn.disabled = false; if (btn.dataset.label) btn.innerHTML = btn.dataset.label; }
 };
-const showErr = (msg) => { const e = $('.err'); if (e) e.textContent = msg || ''; };
+// the error line under the form; the field that was just focused for it turns red until it is typed in again
+const showErr = (msg) => {
+  const e = $('.err'); if (e) e.textContent = msg || '';
+  root.querySelectorAll('.inp[aria-invalid="true"]').forEach((i) => i.removeAttribute('aria-invalid'));
+  const a = document.activeElement;
+  if (msg && a && root.contains(a) && a.matches('input.inp, textarea.inp')) { a.setAttribute('aria-invalid', 'true'); a.addEventListener('input', () => { a.removeAttribute('aria-invalid'); if (e && e.textContent === msg) e.textContent = ''; }, { once: true }); }
+};
 
 let cfg = { base_domain: 'staffwarden.com', trial_days: 14, countries: [], plans: [] };
 const cfgReady = call('GET', '/api/platform/config').then((c) => { cfg = c; }).catch(() => { /* the defaults do */ });
 
+// the ruler across the top is the visitor's own day: a hand at the time it is now
+const RULER = `<div class="st-ruler" aria-hidden="true"><span class="ru-name">${MINI}<span class="wide">Today</span></span><span class="ru-track"><span class="ru-ticks"></span><span class="ru-hours dm">${[['12 AM', 0], ['3', 3, 1], ['6', 6], ['9', 9, 1], ['12 PM', 12], ['3', 15, 1], ['6', 18], ['9', 21, 1]].map(([t, h, w]) => `<span${w ? ' class="wide"' : ''} style="left:${(h / 0.24).toFixed(2)}%">${t}</span>`).join('')}</span><span class="ru-hand"></span></span><span class="ru-clock dm"><i></i><span class="wide">Your time</span> <b></b></span></div>`;
+function drawClock() {
+  const hand = $('.ru-hand'), out = $('.ru-clock b');
+  if (!hand || !out) return;
+  const d = new Date(), h = d.getHours();
+  out.textContent = `${((h + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  hand.style.left = `${((h * 60 + d.getMinutes()) / 14.4).toFixed(2)}%`;
+}
+setInterval(drawClock, 15000);
+// the owl's eyes on "Welcome back": they look at the pointer, and at the form until it moves
+function look(x, y) {
+  root.querySelectorAll('.st-eyes i').forEach((p) => {
+    const e = p.parentElement.getBoundingClientRect();
+    let dx = (x - e.left - e.width / 2) / 320, dy = (y - e.top - e.height / 2) / 320; const k = Math.hypot(dx, dy); if (k > 1) { dx /= k; dy /= k; }
+    p.style.transform = `translate(${(dx * e.width * 0.2).toFixed(1)}px,${(dy * e.width * 0.2).toFixed(1)}px)`;
+  });
+}
+addEventListener('pointermove', (e) => look(e.clientX, e.clientY), { passive: true });
 function page({ right, story, cardClass = '', foot = '' }) {
-  root.innerHTML = `<header class="st-top"><a class="st-mark" href="/welcome" aria-label="Staffwarden home"><span class="ic">${MINI}</span><b>Staffwarden</b></a><span class="st-top-r">${right || ''}</span></header>
-    <main class="st-main">${story}<section class="st-card st-in ${cardClass}">${cardHtml}</section></main>${foot ? `<p class="st-foot">${foot}</p>` : ''}`;
+  root.innerHTML = `${RULER}<header class="st-top"><a class="st-mark" href="/welcome" aria-label="Staffwarden home"><span class="ic">${MINI}</span><b>Staffwarden</b></a><span class="st-top-r">${right || ''}</span></header>
+    <main class="st-main${cardClass === 'narrow' ? ' mid' : ''}">${story}<section class="st-card st-in ${cardClass}">${cardHtml}</section></main>${foot ? `<p class="st-foot">${foot}</p>` : ''}`;
+  drawClock();
+  const card = $('.st-card'); if (card && $('.st-eyes')) { const r = card.getBoundingClientRect(); look(r.left + r.width / 2, r.top + r.height * 0.4); }
 }
 let cardHtml = '';
 function show(opts, card) { cardHtml = card; page(opts); const f = root.querySelector('[autofocus]'); if (f && matchMedia('(min-width: 981px)').matches) f.focus(); }
@@ -106,7 +132,7 @@ function signupCode() {
       <p class="err" role="alert"></p>
       <button class="btn pri wide big" type="submit">Continue</button>
     </form>
-    <p class="muted" style="margin:0;font-size:14px;line-height:1.6;text-align:center">Nothing yet? Check spam. You can <button type="button" class="link" id="again">send it again</button>, or <button type="button" class="link" id="other">use another email</button>.</p>`);
+    <p class="note" style="text-align:center">Nothing yet? Check spam. You can <button type="button" class="link" id="again">send it again</button>, or <button type="button" class="link" id="other">use another email</button>.</p>`);
   const boxes = [...root.querySelectorAll('.code input')];
   if (!matchMedia('(min-width: 981px)').matches) boxes[0].focus({ preventScroll: true });
   const value = () => boxes.map((b) => b.value).join('');
@@ -207,8 +233,8 @@ function signupCompany() {
     right: `<span class="pill green">${CHECK}<span>${esc(s.email)} checked</span></span>`,
     story: `<section class="st-story"><h1>This is where your team will sign in.</h1>
       <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span class="u">https://<b id="pv">${esc(s.slug || 'your-company')}</b>.${esc(base)}</span></div>
-      <p class="lede hide-sm" style="font-size:16px">Your people get this address in their invite and type it once in the desktop app. It can’t be changed later without everyone signing in again, so pick one you’ll keep.</p>
-      <div class="hide-sm"><p class="muted" style="margin:0 0 10px;font-size:13.5px;font-weight:650">Set up from your country, change any of it in Settings</p><div class="sets" id="sets"></div></div></section>`,
+      <p class="lede hide-sm">Your people get this address in their invite and type it once in the desktop app. It can’t be changed later without everyone signing in again, so pick one you’ll keep.</p>
+      <div class="hide-sm"><p class="muted" style="margin:0 0 10px;font-size:14px;font-weight:600">Set up from your country, change any of it in Settings</p><div class="sets" id="sets"></div></div></section>`,
   }, `${steps(2)}
     <h2>Your company</h2>
     <form id="f" novalidate style="display:contents">
@@ -320,7 +346,7 @@ function requestForm(prefill = {}) {
         <div class="field"><label for="cn">Company</label><input id="cn" class="inp" name="company" autocomplete="organization" required maxlength="80" value="${esc(prefill.company || '')}"></div>
       </div>
       <div class="field"><label for="em">Work email</label><input id="em" class="inp" name="email" type="email" autocomplete="email" required maxlength="200" value="${esc(prefill.email || '')}" aria-describedby="em-h"><small id="em-h">We send a 6-digit code here to check it’s yours.</small></div>
-      <div class="field"><span class="lab" id="sz-l">Team size</span>
+      <div class="field"><span class="lab" id="sz-l">Team size <span class="opt-l">Optional</span></span>
         <div class="size" role="group" aria-labelledby="sz-l">${RSIZES.map(([v, l]) => `<button type="button" data-size="${v}" aria-pressed="${prefill.size === v}">${l}</button>`).join('')}</div></div>
       <div class="field"><label for="co">Country</label><select id="co" class="sel" name="country">${cfg.countries.map((c) => `<option value="${esc(c.code)}"${c.code === country ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="nt">What do you want to use it for? <span class="opt-l">Optional</span></label><textarea id="nt" class="inp ta" name="note" rows="3" maxlength="600">${esc(prefill.note || '')}</textarea></div>
@@ -386,8 +412,8 @@ async function requestStatus() {
   show({
     right: haveAccount,
     story: `<section class="st-story"><h1>${esc(head)}</h1><p class="lede">${lede}</p>
-      <p class="muted" style="margin:0;font-size:14.5px;line-height:1.55">Wrong email, or a question first? Write to <a href="mailto:hello@staffwarden.com">hello@staffwarden.com</a>.</p></section>`,
-  }, `<div class="rq-h"><h2>Your request</h2><span class="pill ${STATE[0]}">${esc(STATE[1])}</span></div>
+      <p class="muted" style="font-size:15px">Wrong email, or a question first? Write to <a href="mailto:hello@staffwarden.com">hello@staffwarden.com</a>.</p></section>`,
+  }, `${r.status === 'waiting' ? RSTEPS(2) : r.status === 'approved' ? RSTEPS(3) : r.status === 'done' ? RSTEPS(4) : ''}<div class="rq-h"><h2>Your request</h2><span class="pill ${STATE[0]}">${esc(STATE[1])}</span></div>
     <ol class="tl">${stepRow('done', 'Request sent', sent)}${stepRow(r.verified_at ? 'done' : 'now', 'Email confirmed', r.email)}${['declined', 'withdrawn'].includes(r.status) ? stepRow('off', r.status === 'declined' ? 'Not approved' : 'Withdrawn', r.status === 'declined' ? 'The reason is in your email' : 'You can ask again any time') : `${stepRow(review, 'Review', review === 'done' ? 'Approved' : 'Usually within one working day')}${stepRow(setup, 'Set up your company', setup === 'done' ? 'Done' : 'Pick your address and password from the email')}`}</ol>
     <dl class="rq-facts"><div><dt>Company</dt><dd>${esc(r.company)}</dd></div><div><dt>Team size</dt><dd>${esc(r.size_text || 'Not given')}</dd></div></dl>
     <p class="err" role="alert"></p>
@@ -420,7 +446,7 @@ async function setupPage() {
   const zones = [...new Set([info.tz, here].filter(Boolean))];
   show({
     right: `<span class="opt">Setting up as ${esc(info.email)}</span>`,
-    story: `<section class="st-story"><span class="pill green" style="align-self:flex-start">${CHECK}<span>Approved</span></span><h1>This is where your team will sign in.</h1>
+    story: `<section class="st-story"><span class="pill green">${CHECK}<span>Approved</span></span><h1>This is where your team will sign in.</h1>
       <p class="lede">Pick a short address for ${esc(info.company)} and a password for yourself. Your ${info.trial_days}-day trial starts the moment you finish.</p></section>`,
   }, `${RSTEPS(3)}
     <h2>Your company</h2>
@@ -475,8 +501,6 @@ async function setupPage() {
 }
 
 // ---------------- find your company ----------------
-const COLORS = ['#1D4ED8', '#0F766E', '#B45309', '#7C3AED', '#BE185D', '#15803D', '#C2410C', '#4338CA'];
-const colorOf = (s) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 const when = (iso) => {
   if (!iso) return 'not used yet';
   const t = Date.parse(String(iso).replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(iso) ? '' : 'Z'));
@@ -484,20 +508,20 @@ const when = (iso) => {
   if (days <= 0) return 'used today'; if (days === 1) return 'used yesterday';
   return `used ${new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
 };
-const moonArt = `<section class="st-art" aria-hidden="true"><div class="st-moon">${owl('still')}</div><p class="st-tag">Keeping watch, so<br>you don’t have to.</p></section>`;
 const trustLine = 'Time is tracked only while you choose to, and private windows never leave your computer.';
+const moonArt = `<section class="st-story st-hello"><div class="st-eyes" aria-hidden="true"><span><i></i></span><span><i></i></span></div><h1>Welcome<br>back.</h1><p class="st-trust hide-sm">${trustLine}</p></section>`;
 const goTo = (c, email) => { location.href = `${c.url}/#signin?email=${encodeURIComponent(email)}`; };
 
 function signin(prefill = '') {
   document.title = 'Sign in · Staffwarden';
-  show({ right: `<a class="btn sm" href="/signup" style="color:var(--ink)">${cfg.signup === 'approval' ? 'Request access' : 'Start a free trial'}</a>`, story: moonArt, cardClass: 'narrow', foot: trustLine },
-    `<div><h2>Welcome back</h2><p class="sub">Start with your work email. We’ll find your company.</p></div>
+  show({ right: `<span class="opt">New to Staffwarden? </span><a class="st-pill" href="/signup">${cfg.signup === 'approval' ? 'Request access' : 'Start a free trial'}</a>`, story: moonArt, cardClass: 'narrow' },
+    `<div><h2>Sign in</h2><p class="sub">Start with your work email. We’ll find your company.</p></div>
     <form id="f" novalidate style="display:contents">
       <div class="field"><label for="em">Email</label><input id="em" class="inp" name="email" type="email" autocomplete="username" required value="${esc(prefill)}" autofocus></div>
       <p class="err" role="alert"></p>
       <button class="btn pri wide big" type="submit">Continue</button>
     </form>
-    <p class="muted" style="margin:0;font-size:14px;text-align:center">Forgot your password? <a href="/forgot">Reset it</a></p>`);
+    <p class="note" style="text-align:center">Forgot your password? <a href="/forgot">Reset it</a></p>`);
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]'), email = e.target.email.value.trim();
@@ -513,11 +537,11 @@ function signin(prefill = '') {
 }
 function pick(email, list) {
   document.title = list.length ? 'Which company? · Staffwarden' : 'Sign in · Staffwarden';
-  show({ right: `<a class="btn sm" href="/signup" style="color:var(--ink)">${cfg.signup === 'approval' ? 'Request access' : 'Start a free trial'}</a>`, story: moonArt, cardClass: 'narrow', foot: trustLine },
+  show({ right: `<span class="opt">New to Staffwarden? </span><a class="st-pill" href="/signup">${cfg.signup === 'approval' ? 'Request access' : 'Start a free trial'}</a>`, story: moonArt, cardClass: 'narrow' },
     list.length ? `<div><h2>Which company?</h2><p class="sub">This email is in ${list.length === 2 ? 'two' : list.length} companies. Each has its own password.</p></div>
       <div class="fake"><span>${esc(email)}</span><button type="button" id="chg">Change</button></div>
-      <ul class="cos">${list.map((c, i) => `<li><a href="${esc(c.url)}/#signin?email=${encodeURIComponent(email)}"${i === 0 ? ' autofocus' : ''}><span class="lg" style="background:${colorOf(c.slug)}">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><span class="t"><b>${esc(c.name)}</b><span class="s">${esc(c.address)} · ${c.kind === 'client' ? 'client portal' : 'team'}</span></span>${CHEV}</a></li>`).join('')}</ul>
-      <p class="faint" style="margin:0;font-size:13px;line-height:1.5">Missing one? Its owner may have removed you, or invited a different email.</p>`
+      <ul class="cos">${list.map((c, i) => `<li><a href="${esc(c.url)}/#signin?email=${encodeURIComponent(email)}"${i === 0 ? ' autofocus' : ''}><span class="lg">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><span class="t"><b>${esc(c.name)}</b><span class="s">${esc(c.address)} · ${c.kind === 'client' ? 'client portal' : 'team'}</span></span>${CHEV}</a></li>`).join('')}</ul>
+      <p class="note">Missing one? Its owner may have removed you, or invited a different email.</p>`
       : `<div><h2>No company found</h2><p class="sub">We couldn’t find a company with this email.</p></div>
       <div class="fake"><span>${esc(email)}</span><button type="button" id="chg">Change</button></div>
       <div class="none">Check the email in your invite. It may be a different address, or the invite hasn’t been sent yet. Ask whoever runs Staffwarden at your company.</div>
@@ -527,14 +551,14 @@ function pick(email, list) {
 
 function forgot(prefill = '') {
   document.title = 'Forgot your password · Staffwarden';
-  show({ right: '<a href="/signin">Back to sign in</a>', story: moonArt, cardClass: 'narrow', foot: trustLine },
+  show({ right: '<a href="/signin">Back to sign in</a>', story: moonArt, cardClass: 'narrow' },
     `<div><h2>Forgot your password?</h2><p class="sub">Type your work email. If it belongs to a company here, we’ll send a link to set a new one.</p></div>
     <form id="f" novalidate style="display:contents">
       <div class="field"><label for="em">Email</label><input id="em" class="inp" name="email" type="email" autocomplete="username" required value="${esc(prefill)}" autofocus></div>
       <p class="err" role="alert"></p>
       <button class="btn pri wide big" type="submit">Email me a link</button>
     </form>
-    <p class="faint" style="margin:0;font-size:13px;line-height:1.5">Forgot which email? Ask whoever runs Staffwarden at your company; they can reset it from People.</p>`);
+    <p class="note">Forgot which email? Ask whoever runs Staffwarden at your company; they can reset it from People.</p>`);
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]'), email = e.target.email.value.trim();
@@ -542,10 +566,10 @@ function forgot(prefill = '') {
     showErr(''); busy(btn, true, 'Sending');
     try {
       await call('POST', '/api/platform/forgot', { email });
-      show({ right: '<a href="/signin">Back to sign in</a>', story: moonArt, cardClass: 'narrow', foot: trustLine },
+      show({ right: '<a href="/signin">Back to sign in</a>', story: moonArt, cardClass: 'narrow' },
         `<div><h2>Check your email</h2></div>
         <div class="sent" role="status">${MAIL}<span>If <b>${esc(email)}</b> belongs to a company here, a link is on its way. It works for 30 minutes, once.</span></div>
-        <p class="muted" style="margin:0;font-size:14px;line-height:1.55">Nothing after a few minutes? Check spam, or <button type="button" class="link" id="retry">try another email</button>.</p>
+        <p class="note">Nothing after a few minutes? Check spam, or <button type="button" class="link" id="retry">try another email</button>.</p>
         <a class="btn wide" href="/signin">Back to sign in</a>`);
       $('#retry').addEventListener('click', () => forgot(email));
     } catch (ex) { busy(btn, false); showErr(ex.message); }
