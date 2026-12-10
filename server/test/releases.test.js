@@ -102,3 +102,19 @@ test('a person can opt into early access for themselves, and only themselves', a
   assert.equal(early.offer, '2.7.0', 'early person is offered the newest build');
   assert.equal(early.cap, null, 'and is not capped');
 });
+
+test('the new look is staged: off for a stable company, on for early access, and /api/me says so', async () => {
+  mk('lookstable'); mk('lookearly');
+  await call('POST', '/api/console/companies/lookearly/channel', { channel: 'early' });
+  assert.ok(!feats('lookstable').includes('new-look'), 'a stable company keeps the old look until it is released to it');
+  assert.ok(feats('lookearly').includes('new-look'), 'an early access company gets it');
+  const sign = async (slug) => (await req(`${slug}.${apex}`, 'POST', '/api/auth/login', { email: `o@${slug}.test`, password: 'a-long-pass-123' })).data.token;
+  const me = async (slug) => { const saved = token; token = await sign(slug); try { return (await req(`${slug}.${apex}`, 'GET', '/api/me')).data; } finally { token = saved; } };
+  assert.ok(!(await me('lookstable')).released.includes('new-look'));
+  assert.ok((await me('lookearly')).released.includes('new-look'));
+  // released to one company by name
+  await call('POST', '/api/console/releases/new-look', { audience: 'chosen', companies: ['lookstable'] });
+  assert.ok(feats('lookstable').includes('new-look'));
+  await call('POST', '/api/console/releases/new-look', { audience: 'nobody', companies: [] });
+  assert.ok(!feats('lookstable').includes('new-look'));
+});

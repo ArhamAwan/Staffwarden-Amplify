@@ -736,7 +736,7 @@ function createPanel() {
   panel = new BrowserWindow({
     width: PANEL_W, height: 460, show: false, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, transparent: process.platform === 'darwin', hasShadow: true,
-    backgroundColor: process.platform === 'darwin' ? '#00000000' : '#161A23', roundedCorners: true,
+    backgroundColor: process.platform === 'darwin' ? '#00000000' : '#15171D', roundedCorners: true,
     // night glass: on a Mac the panel blurs whatever is behind it, like the system menus
     ...(process.platform === 'darwin' ? { vibrancy: 'popover', visualEffectState: 'active' } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -876,7 +876,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 440, height: 860, minWidth: 400, minHeight: 640, show: true, title: 'Staffwarden',
     // night glass: on a Mac the window is see-through and blurs the desktop behind it; elsewhere a solid night background
-    ...(process.platform === 'darwin' ? { vibrancy: 'under-window', visualEffectState: 'followWindow', backgroundColor: '#00000000', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } } : { backgroundColor: '#0F1117' }),
+    ...(process.platform === 'darwin' ? { vibrancy: 'under-window', visualEffectState: 'followWindow', backgroundColor: '#00000000', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } } : { backgroundColor: '#0E0F13' }),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.setMenuBarVisibility(false);

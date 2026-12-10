@@ -1,0 +1,141 @@
+/* The new look (released company by company, see server/platform/releases.js "new-look").
+   Everything here sits under html[data-look="2"], so a company it is not released to sees no change.
+   Colours come from look2-palette.css; this file is type, shape and motion. */
+@font-face { font-family: Archivo; src: url(/fonts/archivo.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Doto; src: url(/fonts/doto.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+/* digits only, at one weight: a figure like "5 of 7" gets dot-matrix numbers and plain words */
+@font-face { font-family: DotoNum; src: url(/fonts/doto-num.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+20, U+24-25, U+2B-3A, U+A3, U+2013, U+20AC, U+2212; }
+:root[data-look="2"] {
+  --display: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --body: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --sans: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --serif: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --logo: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --dots: DotoNum, Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --ground: #0E0F13; --glass: #15171D; --glass-edge: #272A34; --focus: #C3B3FF;
+  --l2-page: #0E0F13; --l2-panel: #15171D; --l2-track: #1F222B; --l2-line: #272A34; --l2-line2: #3A3D49; --l2-edge: #6A6D7D;
+  --l2-ink: #ECEAE4; --l2-soft: #C9C8CF; --l2-mute: #9B9DAA; --l2-violet: #8C78E8; --l2-lilac: #C3B3FF;
+  --l2-ok: #3DD68C; --l2-warn: #F2B84B; --l2-bad: #F0705A; --l2-badink: #F5A796;
+  --ease: cubic-bezier(.2, .7, .15, 1); --t-quick: 120ms; --t-base: 200ms; --t-slow: 360ms;
+  --r-panel: 14px; --r-ctl: 11px;
+  color-scheme: dark;
+}
+
+/* ---------- type ---------- */
+:root[data-look="2"] body { font-family: var(--body); color: var(--l2-ink); background: var(--l2-page); font-feature-settings: "ss01"; }
+:root[data-look="2"] :is(h1, h2, h3) { font-family: var(--display); letter-spacing: -.012em; }
+:root[data-look="2"] #view > .page-h h1, :root[data-look="2"] .phd h1 { font-size: 26px; font-weight: 800; letter-spacing: -.015em; }
+:root[data-look="2"] .panel > header h2, :root[data-look="2"] .panel header h2, :root[data-look="2"] .card > header h2 { font-size: 17px; font-weight: 700; letter-spacing: -.005em; }
+/* dot-matrix numbers, for the figures a page is about (not every number in a table) */
+:root[data-look="2"] :is(.kpi .v, .sh-tile > b, .lb-tile b, .lb-block b, .bt-ring-c b, .hero-stats b.num, .dial-c b.big, .l2-dots) { font-family: var(--dots); font-weight: 700; letter-spacing: 0; font-variant-numeric: normal; }
+:root[data-look="2"] :is(.kpi .v, .sh-tile > b, .hero-stats b.num, .dial-c b.big) small.u { font-family: Doto, var(--body); font-weight: 900; font-size: .62em; color: inherit; margin-right: .2em; }
+:root[data-look="2"] .kpi .v small:not(.u) { font-family: var(--body); font-weight: 600; }
+/* the headline a dashboard opens with */
+:root[data-look="2"] .sh-big { font-family: var(--display); font-stretch: 62%; font-weight: 900; text-transform: uppercase; font-size: clamp(44px, 5.4vw, 76px); line-height: .88; letter-spacing: -.012em; color: var(--l2-ink); }
+:root[data-look="2"] ::selection { background: var(--l2-violet); color: var(--l2-page); }
+
+/* ---------- the frame: menu and top strip ---------- */
+/* the menu keeps its shape and its open-on-hover behaviour; only its surface changes */
+:root[data-look="2"] .rail { background: #111318 !important; border: 1px solid var(--l2-line) !important; box-shadow: none !important; }
+@media (min-width: 901px) { :root[data-look="2"] .rail { border-radius: 14px !important; } }
+:root[data-look="2"] .rail .brand b.wordmark { font-family: var(--display); font-style: normal; font-weight: 800; font-size: 17px; letter-spacing: -.01em; }
+:root[data-look="2"] .rail-search { border: 1px solid var(--l2-line2) !important; border-radius: 10px !important; background: transparent !important; color: var(--l2-mute) !important; box-shadow: none !important; }
+:root[data-look="2"] .rail-search kbd { border: 1px solid var(--l2-line2); background: transparent; color: var(--l2-mute); border-radius: 6px; }
+:root[data-look="2"] .nav { border-radius: 10px; font-weight: 500; color: var(--l2-soft); }
+:root[data-look="2"] .nav:hover { background: #1A1D25; color: var(--l2-ink); text-decoration: none; }
+:root[data-look="2"] .nav[aria-current="page"] { background: var(--l2-violet) !important; color: var(--l2-page) !important; font-weight: 700; box-shadow: none !important; }
+:root[data-look="2"] .nav[aria-current="page"] :is(svg, span, b) { color: var(--l2-page) !important; }
+:root[data-look="2"] .nav[aria-current="page"]::before { display: none; }
+:root[data-look="2"] .nav-h { color: var(--l2-mute); font-weight: 600; letter-spacing: 0; text-transform: none; }
+:root[data-look="2"] .who { border: 1px solid var(--l2-line) !important; border-radius: 12px !important; background: transparent !important; box-shadow: none !important; }
+:root[data-look="2"] .livepill { background: transparent !important; color: var(--l2-mute) !important; font-weight: 500; padding-left: 0; }
+:root[data-look="2"] .livepill.live i { background: var(--l2-ok); }
+
+/* ---------- buttons ---------- */
+:root[data-look="2"] .btn { border-radius: var(--r-ctl); border-color: var(--l2-line2); background: transparent; color: var(--l2-ink); font-weight: 600; }
+:root[data-look="2"] .btn:hover:not(:disabled) { border-color: var(--l2-edge); background: #1A1D25; text-decoration: none; }
+:root[data-look="2"] .btn:active:not(:disabled) { transform: scale(.97); }
+:root[data-look="2"] :is(.btn.primary, .btn.good, .bt-go) { background: var(--l2-violet) !important; border-color: transparent !important; color: var(--l2-page) !important; font-weight: 700; }
+:root[data-look="2"] :is(.btn.primary, .btn.good, .bt-go):hover:not(:disabled) { background: #A08FF0 !important; }
+:root[data-look="2"] :is(.btn.primary, .btn.good, .bt-go) svg { color: var(--l2-page); }
+:root[data-look="2"] .btn.danger { color: var(--l2-badink); border-color: #6B2F26; }
+:root[data-look="2"] .btn.danger:hover:not(:disabled) { background: #241614; border-color: var(--l2-bad); }
+:root[data-look="2"] .btn.solid-danger { background: var(--l2-bad); border-color: transparent; color: var(--l2-page); font-weight: 700; }
+:root[data-look="2"] .linkbtn { color: var(--l2-lilac); }
+
+/* ---------- surfaces ---------- */
+:root[data-look="2"] :is(.panel, .card, .tcard) { background: var(--l2-panel); border: 1px solid var(--l2-line); border-radius: var(--r-panel); box-shadow: none; }
+:root[data-look="2"] .avatar { background: #272A34 !important; color: var(--l2-ink) !important; box-shadow: none !important; font-weight: 700; }
+:root[data-look="2"] .tag { background: transparent !important; border: 1px solid currentColor; border-radius: 99px; font-weight: 600; }
+
+/* ---------- fields ---------- */
+:root[data-look="2"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea) { border-radius: 10px; }
+:root[data-look="2"] :is(input, select, textarea):focus-visible { outline: 2px solid var(--l2-lilac); outline-offset: 1px; }
+
+/* ---------- tabs ---------- */
+:root[data-look="2"] .tab { color: var(--l2-mute); }
+:root[data-look="2"] .tab:is(.on, .active, [aria-selected="true"]) { color: var(--l2-ink); border-bottom-color: var(--l2-violet); }
+
+/* ---------- tiles: one surface; the figure carries the state, not the background ---------- */
+:root[data-look="2"] :is(.kpi, .lb-tile, .lb-block, .hero, .sr-state, .tch-q) { background: var(--l2-panel) !important; border: 1px solid var(--l2-line) !important; box-shadow: none !important; }
+:root[data-look="2"] .kpi :is(.v, .v small) { color: var(--l2-ink) !important; }
+:root[data-look="2"] .kpi.warn .f { color: var(--l2-warn); } :root[data-look="2"] .kpi.bad .f { color: var(--l2-badink); }
+:root[data-look="2"] .kpi .l { color: var(--l2-mute); font-weight: 600; }
+:root[data-look="2"] .banner { background: var(--l2-panel) !important; border: 1px solid var(--l2-line2) !important; }
+:root[data-look="2"] .banner.bad { border-color: #6B2F26 !important; }
+:root[data-look="2"] .sr-state.final { border-color: #1F4D38 !important; }
+
+/* a dot-matrix figure turns into blocks when it is very large, so the biggest tiles are held back */
+:root[data-look="2"] .lv-bento > :is(.bt-wa, .bt-aw, .bt-ho) .v { font-size: clamp(34px, 14cqi, 52px) !important; }
+/* ---------- people: initials sit on one neutral disc ---------- */
+:root[data-look="2"] :is(.avatar, .lb-av, .sto-av, .sc-av, .as-fav, .ntk-av, .nk-pc, .lk-av, .gh-pav, .bpp-av, .cav, .pkey, .cmark, .nk-team) { background: #272A34 !important; color: var(--l2-ink) !important; box-shadow: none !important; font-weight: 700; }
+:root[data-look="2"] :is(.avatar, .avatar.sm, .avatar.xs, .pkey) { font-size: 11.5px; letter-spacing: 0; }
+:root[data-look="2"] .cav, :root[data-look="2"] .cav.sm, :root[data-look="2"] .nb-row > .cav { font-size: 11.5px !important; }
+:root[data-look="2"] .avatar.lg { font-size: 18px; }
+:root[data-look="2"] .pp-role { font-size: 11.5px; }
+
+/* ---------- small controls ---------- */
+:root[data-look="2"] .seg { background: transparent; border: 1px solid var(--l2-line2); border-radius: var(--r-ctl); }
+:root[data-look="2"] .seg :is(button, a)[aria-pressed="true"], :root[data-look="2"] .seg :is(button, a)[aria-current="true"], :root[data-look="2"] .seg :is(button, a).on { background: #272A34; color: var(--l2-ink); box-shadow: none; }
+:root[data-look="2"] .chip { background: transparent; border-color: var(--l2-line2); color: var(--l2-soft); }
+:root[data-look="2"] .meter { background: var(--l2-track); }
+:root[data-look="2"] .switch input:checked + span { background: var(--l2-violet); }
+:root[data-look="2"] .switch span::after { background: var(--l2-ink); box-shadow: none; }
+:root[data-look="2"] .switch input:checked + span::after { background: var(--l2-page); }
+:root[data-look="2"] :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--l2-violet); }
+:root[data-look="2"] .ch-hb.boost { background: transparent !important; border: 1px solid var(--l2-line2) !important; color: var(--l2-ink) !important; }
+:root[data-look="2"] .ch-hb.boost svg { color: var(--l2-warn); }
+:root[data-look="2"] .nk-fi.on { background: #272A34 !important; } :root[data-look="2"] .nk-fi.on :is(span, svg) { color: var(--l2-ink) !important; }
+:root[data-look="2"] .tsg-dh em { background: var(--l2-violet); color: var(--l2-page) !important; font-weight: 700; }
+
+:root[data-look="2"] .ab-pill { background: var(--l2-panel) !important; border-color: var(--l2-line2) !important; color: var(--l2-ink) !important; }
+:root[data-look="2"] .ab-pill .ab-go { background: var(--l2-warn) !important; color: var(--l2-page) !important; font-weight: 700; }
+:root[data-look="2"] .tch-n { color: var(--l2-page) !important; font-weight: 700; }
+:root[data-look="2"] :is(td.nm, .lb-li-n) b em { color: var(--l2-lilac) !important; font-style: normal; }
+:root[data-look="2"] .cal .d.today .n { color: var(--l2-page) !important; font-weight: 700; }
+/* ---------- layers ---------- */
+:root[data-look="2"] :is(.modal, .wz) { background: var(--l2-panel) !important; border: 1px solid var(--l2-line2); border-radius: 16px; }
+:root[data-look="2"] .tpanel { background: var(--l2-panel) !important; border-left: 1px solid var(--l2-line2); }
+:root[data-look="2"] .scrim { background: rgba(8, 9, 12, .72); }
+:root[data-look="2"] .npanel { background: var(--l2-panel) !important; border: 1px solid var(--l2-line2) !important; border-radius: 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, .5) !important; }
+:root[data-look="2"] .toast { background: #1F222B !important; border: 1px solid var(--l2-line2); color: var(--l2-ink); border-radius: 12px; }
+:root[data-look="2"] .toast.bad { border-color: var(--l2-bad); }
+
+/* ---------- motion: one curve, three speeds; nothing moves when the system asks for less ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes l2Rise { from { opacity: 0; transform: translateY(12px); } }
+  @keyframes l2Pop { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes l2Drop { from { opacity: 0; transform: translateY(-6px); } }
+  @keyframes l2Side { from { opacity: 0; transform: translateX(36px); } }
+  :root[data-look="2"] #view.enter > :not(.page-h) { animation: l2Rise var(--t-slow) var(--ease) both !important; }
+  :root[data-look="2"] #view.enter > :nth-child(2) { animation-delay: 65ms !important; } :root[data-look="2"] #view.enter > :nth-child(3) { animation-delay: 130ms !important; }
+  :root[data-look="2"] #view.enter > :nth-child(4) { animation-delay: 195ms !important; } :root[data-look="2"] #view.enter > :nth-child(5) { animation-delay: 260ms !important; }
+  :root[data-look="2"] #view.enter > :nth-child(6) { animation-delay: 325ms !important; } :root[data-look="2"] #view.enter > :nth-child(n+7) { animation-delay: 390ms !important; }
+  :root[data-look="2"] :is(.btn, .nav, .chip, .tab, .seg button, .rail-search, input, select, textarea) { transition: background-color var(--t-quick) var(--ease), border-color var(--t-quick) var(--ease), color var(--t-quick) var(--ease), transform var(--t-quick) var(--ease); }
+  :root[data-look="2"] :is(.modal, .wz) { animation: l2Pop var(--t-base) var(--ease) both; }
+  :root[data-look="2"] .tpanel { animation: l2Side var(--t-slow) var(--ease) both; }
+  :root[data-look="2"] :is(.npanel, .menu, .prd-pop, .hr-menu) { animation: l2Drop var(--t-base) var(--ease) both; }
+  :root[data-look="2"] .toast { animation: l2Rise var(--t-base) var(--ease) both; }
+  :root[data-look="2"] .switch span, :root[data-look="2"] .switch span::after { transition: background-color var(--t-base) var(--ease), transform var(--t-base) var(--ease); }
+  :root[data-look="2"] .meter i { transition: width .7s var(--ease); }
+}

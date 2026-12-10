@@ -34,9 +34,13 @@ import shotrates from './pages/shotrates.js';
 import { projectsPage as projects, projectPage as project } from './pages/projects.js';
 import { reviewPage as review } from './pages/pm.js';
 import notes from './pages/notes.js';
-import { applyTheme, clearTheme } from './theme.js';
+import { applyTheme, clearTheme, setLook } from './theme.js';
 // the person's colour theme (a client always sees the company's own look)
-const syncTheme = () => { if (!S.me || S.me.kind === 'client') clearTheme(); else applyTheme(S.me.theme, S.me.brand); };
+const syncTheme = () => {
+  // the new look goes to the companies it is released to (a client keeps the company's own look)
+  if (S.me) setLook(S.me.kind !== 'client' && (S.me.released || []).includes('new-look'));
+  if (!S.me || S.me.kind === 'client') clearTheme(); else applyTheme(S.me.theme, S.me.brand);
+};
 import { settingsPage, auditPage } from './pages/settings.js';
 import profile from './pages/profile.js';
 import { requestsPage } from './pages/explain.js';

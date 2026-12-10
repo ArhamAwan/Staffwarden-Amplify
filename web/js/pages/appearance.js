@@ -3,7 +3,7 @@
 import { html, raw } from '../util.js';
 import { put } from '../api.js';
 import { S, actions, toast, errMsg } from '../ui.js';
-import { THEMES, applyTheme, swatches, previewStyle } from '../theme.js';
+import { THEMES, applyTheme, swatches, previewStyle, newLook } from '../theme.js';
 
 // a small picture of the app in a theme; its colours come from that theme's own variables
 function mini(id, brand) {
@@ -17,6 +17,22 @@ export function appearanceTab(me, tabs) {
   const cur = me.theme || 'dark', own = me.theme_own, def = me.theme_default || 'dark';
   const owner = me.role === 'owner';
   const defName = (THEMES.find((t) => t.id === def) || THEMES[0]).name;
+  // the new look has one set of colours, so there is nothing to pick; the person's earlier choice is kept
+  if (newLook()) return html`<div class="page-h"><div><h1>Appearance</h1><p class="sub">The colours of Staffwarden</p></div>${tabs}</div>
+  <div class="ap">
+    <div class="ap-col">
+      <section class="panel" aria-labelledby="ap-th"><header><h2 id="ap-th">One look, dark</h2></header><div class="body">
+        <p class="ap-lead" style="margin:0 0 8px">Your company is on the new look, which comes in dark only for now.</p>
+        <p class="muted small" style="margin:0;line-height:1.5">${own && own !== 'dark' ? `Your earlier choice, ${(THEMES.find((t) => t.id === own) || THEMES[0]).name}, is saved and is not shown while the new look is on.` : 'There is nothing to choose here yet. A light version will show up on this page when it is ready.'}</p>
+      </div></section>
+    </div>
+    <aside class="ap-side">
+      <section class="panel" aria-labelledby="ap-nc"><header><h2 id="ap-nc">What the colours mean</h2></header><div class="body">
+        <div class="ap-st"><span class="tag present"><i></i>Working</span><span class="muted small">On the timer, done, approved</span>
+          <span class="tag pending"><i></i>On break</span><span class="muted small">Breaks, waiting, nothing planned</span>
+          <span class="tag absent"><i></i>Late</span><span class="muted small">Late, overdue, absent</span></div></div></section>
+    </aside>
+  </div>`;
   return html`<div class="page-h"><div><h1>Appearance</h1><p class="sub">The colours of Staffwarden, for you</p></div>${tabs}</div>
   <div class="ap">
     <div class="ap-col">

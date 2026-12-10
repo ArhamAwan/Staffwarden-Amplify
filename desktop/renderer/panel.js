@@ -8,16 +8,9 @@ const REASONS = [{ id: 'break', label: 'Short break' }, { id: 'lunch', label: 'L
 let st = null, info = null, tasks = [], projects = [], view = 'main', err = '', key = '', chosen = '';
 try { chosen = localStorage.getItem('wh_panel_task') || ''; } catch { /* fine */ }
 
-// light or dark: the same choice as the main window (they share this computer's settings)
-function applyTheme() {
-  let p = 'auto'; try { p = localStorage.getItem('sw-theme') || 'auto'; } catch { /* fine */ }
-  let light = p === 'light';
-  if (p === 'auto') { try { light = matchMedia('(prefers-color-scheme: light)').matches; } catch { light = false; } }
-  document.documentElement.classList.toggle('light', light);
-}
+// one look, dark, the same as the main window
+function applyTheme() { document.documentElement.classList.remove('light'); }
 applyTheme();
-try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme); } catch { /* older engines */ }
-window.addEventListener('storage', (e) => { if (e.key === 'sw-theme') applyTheme(); });
 
 const pad = (n) => String(n).padStart(2, '0');
 const hms = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };

@@ -90,17 +90,9 @@ const COLORS = ['#4B6BB5', '#2F7D6D', '#B4612A', '#7C5BD6', '#B8467A', '#2E8A4E'
 const colorOf = (t) => COLORS[[...String(t)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 const projColor = (pid) => (pid ? COLORS[Math.abs(Number(pid) || 0) % COLORS.length] : null);
 
-// ---------- light or dark: follows the computer unless the person picks one ----------
-const themePref = () => { try { return localStorage.getItem('sw-theme') || 'auto'; } catch { return 'auto'; } };
-function applyTheme() {
-  const p = themePref();
-  let light = p === 'light';
-  if (p === 'auto') { try { light = matchMedia('(prefers-color-scheme: light)').matches; } catch { light = false; } }
-  document.documentElement.classList.toggle('light', light);
-}
+// ---------- one look, dark (0.9.75): an earlier light or "match my computer" choice stays saved and is not used ----------
+function applyTheme() { document.documentElement.classList.remove('light'); }
 applyTheme();
-try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme); } catch { /* older engines */ }
-window.addEventListener('storage', (e) => { if (e.key === 'sw-theme') applyTheme(); });
 
 // ---------- what is captured, in words ----------
 const shotsN = () => (lastStatus && lastStatus.active && lastStatus.shotsPer10 != null ? lastStatus.shotsPer10 : me && me.shots_per_10 != null ? me.shots_per_10 : settings && settings.shots_per_10 != null ? settings.shots_per_10 : 2);
@@ -479,7 +471,8 @@ function mainView(st) {
     el('div', { id: 'barhost' }),
     el('div', { class: 'wk', id: 'weekhost', hidden: true }),
     el('div', { class: 'legend', id: 'legend' }, el('span', {}, el('i', { class: 'w' }), 'Working'), el('span', {}, el('i', { class: 'b' }), 'Break'), el('span', {}, el('i', { class: 'i' }), 'Idle, counted'),
-      el('span', { id: 'planleg', hidden: true }, el('i', { class: 'p' }), el('span', { id: 'plantext' }))));
+      el('span', { id: 'planleg', hidden: true }, el('i', { class: 'p' }), el('span', { id: 'plantext' }))),
+    el('div', { id: 'acts' }));
   const tile = (i, label, id, sub) => el('div', { class: 'card tile' }, el('span', { class: 'tl' }, el('span', { class: 'chipi' }, ico(i)), el('span', { id: id + '-h' }, label)), el('b', { class: 'tv num', id }), el('span', { class: 'ts', id: id + '-l' }, sub));
   const body = el('div', { class: 'body', id: 'body' },
     el('div', { id: 'updslot' }),
@@ -489,9 +482,8 @@ function mainView(st) {
     el('div', { id: 'donebox' }),
     el('div', { id: 'ckbox' }),
     hero,
-    el('div', { id: 'taskbox' }),
-    el('div', { id: 'acts' }),
     el('div', { class: 'err', role: 'alert', id: 'err' }),
+    el('div', { id: 'taskbox' }),
     el('div', { class: 'tiles' }, tile('pause', 'Breaks', 't-break', ''), tile('camera', 'Screenshots', 't-shots', ''), tile('pulse', 'Activity', 't-act', 'Keyboard, mouse')),
     el('section', { class: 'card list', id: 'mytasks', 'aria-labelledby': 'yt-h' }),
     el('div', { class: 'card' }, el('div', { class: 'priv' }, ico('eye'), el('div', {}, el('span', { id: 'privtext' }), ' ', el('button', { class: 'linkbtn', id: 'test', onclick: testCapture }, 'Test a screenshot'))), el('div', { id: 'preview' })),
@@ -834,10 +826,6 @@ function settingsSheet() {
       p.popup === 'clip' ? seg('Which corner', [['right', 'Bottom right'], ['left', 'Bottom left']], p.corner, async (v) => drawBoost(await API.setBoostPrefs({ corner: v }))) : null);
   };
   API.boostPrefs().then(drawBoost);
-  const themeRow = el('div', { class: 'set' });
-  const drawTheme = () => themeRow.replaceChildren(el('span', { class: 'tt full' }, el('b', {}, 'Appearance'), el('small', {}, 'Match your computer, or pick one')),
-    seg('Appearance', [['auto', 'Match computer'], ['light', 'Light'], ['dark', 'Dark']], themePref(), (v) => { try { localStorage.setItem('sw-theme', v); } catch { /* fine */ } applyTheme(); drawTheme(); }));
-  drawTheme();
   // which builds this person is offered: stable (only what the company has released to them) or early (the newest, right away)
   const chRow = el('div', { class: 'set' });
   const companyEarly = !!(me && me.update_channel_company === 'early');
@@ -873,7 +861,7 @@ function settingsSheet() {
     el('div', { class: 'scroller' },
       monitorRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, 'Open when this computer starts'), el('small', {}, cap.auto_start ? 'Your company requires this' : 'So the timer is ready when your shift begins')), login),
-      boostRow, themeRow, chRow,
+      boostRow, chRow,
       el('div', { class: 'set' }, el('span', { class: 'tt' }, el('b', {}, `Version ${(upd && upd.current) || ''}`), verMsg), chk)));
 }
 

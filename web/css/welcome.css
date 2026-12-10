@@ -369,6 +369,10 @@ i { font-style: normal; }
 [data-live] { scroll-behavior: smooth; }
 [data-live] .line > span { transform: translateY(112%); transition: transform 1.1s var(--e); }
 [data-live] .line.in > span { transform: none; }
+/* the second line of the headline sits on a block of the one purple; when the page is live the block sweeps in after the line has risen */
+.hl { padding: 0 .05em; margin: 0 -.05em; background: linear-gradient(#8C78E8, #8C78E8) no-repeat 0 0 / 100% 100%; color: #0E0F13; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+[data-live] .hl { background-size: 0% 100%; color: inherit; }
+[data-live] .line.in .hl { background-size: 100% 100%; color: #0E0F13; transition: background-size .7s var(--e) .7s, color .45s linear .85s; }
 [data-live] .rv { opacity: 0; transform: translateY(34px); transition: opacity .9s var(--e), transform .9s var(--e); }
 [data-live] .rv.in { opacity: 1; transform: none; }
 [data-live] .d1, [data-live] .d1 > span { transition-delay: .1s; }

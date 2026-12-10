@@ -132,6 +132,7 @@ function mountReleases({ on, consoleUser, store, iso, now, need, row, slugs, eve
   return { list, has, releasedFeatures, desktopReleaseFor, desktopState, startingChannel, cmp, stableDesktop, recordBuild };
 }
 const FEATURES = [
+  { key: 'new-look', title: 'The new look', note: 'The whole website in the look of the new front page: graphite, one purple, dot-matrix numbers, and motion when pages open. Dark only. The old look stays for every company this is not released to.' },
   { key: 'break-grace', title: 'Break grace period', note: 'A break taken at the scheduled break time gets 15 minutes after it ends. The app reminds the person during those minutes, then puts the timer back on work by itself. Needs desktop app 0.9.56.' },
 ];
 

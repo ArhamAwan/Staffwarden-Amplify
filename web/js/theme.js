@@ -25,15 +25,26 @@ export const previewStyle = (id) => Object.entries(PREVIEW[resolve(id)]).map(([n
 export const swatches = (id) => (THEMES.find((t) => t.id === known(id)) || THEMES[0]).sw;
 
 let current = 'dark';
+// The new look (released company by company): graphite and one purple, dark only. While it is on, the
+// light and "match my computer" choices are kept but not applied.
+let look = false;
+try { look = localStorage.getItem('sw-look') === '2'; } catch { /* private window */ }
+export const newLook = () => look;
+export function setLook(on) {
+  look = !!on;
+  const root = document.documentElement;
+  if (look) root.dataset.look = '2'; else delete root.dataset.look;
+  try { if (look) localStorage.setItem('sw-look', '2'); else localStorage.removeItem('sw-look'); } catch { /* private window */ }
+}
 // put a mode on the page (and remember it for the next visit)
 export function applyTheme(id) {
   current = known(id);
-  const mode = resolve(current);
+  const mode = look ? 'dark' : resolve(current);
   const root = document.documentElement;
   if (mode === 'light') root.dataset.mode = 'light'; else delete root.dataset.mode;
   root.dataset.theme = current;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', mode === 'light' ? '#F5F6F8' : '#0F1117');
+  if (meta) meta.setAttribute('content', look ? '#0E0F13' : mode === 'light' ? '#F5F6F8' : '#0F1117');
   try { localStorage.setItem('sw-mode', current); localStorage.removeItem('sw-theme-css'); } catch { /* private window */ }
 }
 // following the computer: change along with it

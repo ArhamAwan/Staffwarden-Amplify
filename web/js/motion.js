@@ -12,7 +12,9 @@ export function enter(view) {
   view.classList.add('enter');
   clearTimeout(enterTimer);
   enterTimer = setTimeout(() => view.classList.remove('enter'), 1200);
-  view.querySelectorAll('.kpi .v').forEach((v, i) => countUp(v, 120 + i * 60));
+  // the new look also counts the dashboard's own tiles
+  const figs = document.documentElement.dataset.look === '2' ? '.kpi .v, .sh-tile > b' : '.kpi .v';
+  view.querySelectorAll(figs).forEach((v, i) => countUp(v, 120 + Math.min(i, 8) * 60));
 }
 
 // big numbers in tiles: "27h 04m" gets a smaller h and m so the digits can be large and still fit
@@ -27,7 +29,8 @@ function unitizeOne(el) {
 }
 export function unitize(root) {
   if (!root || !root.querySelectorAll) return;
-  for (const el of root.querySelectorAll('.kpis .kpi .v, .sh-tile > b')) if (!el.dataset.counting) unitizeOne(el);
+  const sel = document.documentElement.dataset.look === '2' ? '.kpis .kpi .v, .sh-tile > b, .hero-stats b.num, .dial-c b.big' : '.kpis .kpi .v, .sh-tile > b';
+  for (const el of root.querySelectorAll(sel)) if (!el.dataset.counting) unitizeOne(el);
 }
 
 // "150h 33m" -> counts 0h 00m up to it. Only the digits move; units stay put.
