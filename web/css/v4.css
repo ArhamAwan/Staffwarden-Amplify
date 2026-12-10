@@ -1737,6 +1737,8 @@ body > #sysban.portal > b { flex: 0 1 auto; }
 .ss-grace { background: var(--c-491); border-left: 2px solid var(--c-5); }
 .ss-pin { position: absolute; top: -26px; transform: translateX(-50%); font-size: 12px; font-weight: 600; color: var(--work-ink); white-space: nowrap; }
 .ss-pin.end { color: var(--ink-2); }
+.ss-pin.rt { transform: translateX(6px); }
+.ss-pin.lf { transform: translateX(calc(-100% - 6px)); }
 .ss-bar { margin-top: 28px; }
 .ss-axis { position: relative; height: 18px; margin-top: 6px; }
 .ss-tick { position: absolute; transform: translateX(0); font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }

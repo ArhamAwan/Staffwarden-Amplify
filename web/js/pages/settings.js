@@ -69,12 +69,17 @@ function shiftStrip(f) {
   const len = (a, b) => ((((b - a) % 1440) + 1440) % 1440 || 1440) / 1440 * 100;
   const bs = hm(f.break_start), be = hm(f.break_end), grace = Number(f.grace_min) || 0;
   const ticks = [0, 6, 12, 18].map((h) => { const m = (origin + h * 60) % 1440; return html`<span class="ss-tick" style="left:${(h / 24) * 100}%">${short(`${String(Math.floor(m / 60)).padStart(2, '0')}:00`)}</span>`; });
-  const work = (se - ss + 1440) % 1440 - (bs != null && be != null ? breakLen(f.break_start, f.break_end) : 0);
+  const work = ((se - ss + 1440) % 1440 || 1440) - (bs != null && be != null ? breakLen(f.break_start, f.break_end) : 0);
+  // a shift of nearly the whole day ends right beside where it starts: the two time labels then sit either
+  // side of that point instead of on top of each other
+  const endAt = (pos(ss) + len(ss, se)) % 100 || 100;
+  const near = Math.abs(endAt - pos(ss)) < 9;
+  const endFirst = endAt <= pos(ss);
   return html`<div class="ss" aria-hidden="true">
-      <div class="ss-bar"><i class="ss-shift" style="left:${pos(ss)}%;width:${len(ss, se)}%"></i>${pos(ss) + len(ss, se) > 100 ? html`<i class="ss-shift" style="left:0;width:${pos(ss) + len(ss, se) - 100}%"></i>` : ''}
+      <div class="ss-bar"><i class="ss-shift" style="left:${pos(ss)}%;width:${Math.min(len(ss, se), 100 - pos(ss))}%"></i>${pos(ss) + len(ss, se) > 100 ? html`<i class="ss-shift" style="left:0;width:${pos(ss) + len(ss, se) - 100}%"></i>` : ''}
         ${bs != null && be != null ? html`<i class="ss-break" style="left:${pos(bs)}%;width:${len(bs, be)}%"></i>` : ''}
         ${grace ? html`<i class="ss-grace" style="left:${pos(ss)}%;width:${(grace / 1440) * 100}%"></i>` : ''}
-        <b class="ss-pin" style="left:${pos(ss)}%">${short(f.shift_start)}</b><b class="ss-pin end" style="left:${(pos(ss) + len(ss, se)) % 100 || 100}%">${short(f.shift_end)}</b></div>
+        <b class="ss-pin${near ? (endFirst ? ' rt' : ' lf') : ''}" style="left:${pos(ss)}%">${short(f.shift_start)}</b><b class="ss-pin end${near ? (endFirst ? ' lf' : ' rt') : ''}" style="left:${endAt}%">${short(f.shift_end)}</b></div>
       <div class="ss-axis">${ticks}</div></div>
     <p class="ss-sum"><b>${dur(Math.max(0, work) * 60)}</b> of work${bs != null && be != null ? html`, with a <b>${dur(breakLen(f.break_start, f.break_end) * 60)}</b> break from ${short(f.break_start)} to ${short(f.break_end)}` : ', no fixed break'}${grace ? html`. Starting up to <b>${grace} min</b> late still counts as on time` : ''}.${(se < ss) ? html` The shift crosses midnight, so work until ${short(f.shift_end)} counts for the day it began.` : ''}</p>`;
 }
