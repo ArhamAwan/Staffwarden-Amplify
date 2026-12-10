@@ -709,6 +709,14 @@ function renderOverlay() {
         const x = await API.pause(r.id); if (x.error) $('err').textContent = x.error;
       } }, r.label, planId && r.id === planId && sh && sh.breakText ? el('small', {}, `Planned ${sh.breakText.split(/\s*[–-]\s*/)[0]}`) : null)));
     ctl.append(pop);
+    // open where the whole list can be seen: under the button when it fits there, above when it fits there,
+    // otherwise under the button with the page scrolled so nothing is cut off by the top of the window
+    const sc = $('body'), cr = ctl.getBoundingClientRect(), br = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+    const need = pop.offsetHeight + 12;
+    if (br.bottom - cr.bottom >= need || cr.top - br.top < need) {
+      pop.classList.add('down');
+      if (br.bottom - cr.bottom < need) pop.scrollIntoView({ block: 'nearest' });
+    }
     // the popover lives in the controls (so it sits on the button) but leaves with the overlay
     const obs = () => { if (overlay !== 'reasons') pop.remove(); else requestAnimationFrame(obs); }; requestAnimationFrame(obs);
     menuKeys(pop);
@@ -1065,7 +1073,8 @@ function update(st) {
   $('t-shots').textContent = String(st.todayShots || 0);
   $('t-shots-l').textContent = shotsN() === 0 ? 'Off for you' : `${shotsN()} every ${shotsW()} min`;
   $('t-act').textContent = st.running && st.activityPct != null ? st.activityPct + '%' : '–';
-  $('t-act-l').textContent = st.otherDevice ? 'Not measured' : 'Keyboard, mouse';
+  // a dash needs a reason beside it: no timer yet, a break, or the timer running on another computer
+  $('t-act-l').textContent = st.otherDevice ? 'Not measured' : st.pause ? 'On a break' : !st.running ? 'Timer is off' : 'Keyboard, mouse';
   $('privtext').textContent = shotsN() === 0
     ? 'Screenshots are off for you. Only your time and activity are tracked, and only while you work.'
     : `Screenshots ${everyText()} at random, only while you work. Private windows are blacked out before anything leaves this computer.`;

@@ -3,8 +3,9 @@
    Colours come from look2-palette.css; this file is type, shape and motion. */
 @font-face { font-family: Archivo; src: url(/fonts/archivo.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 @font-face { font-family: Doto; src: url(/fonts/doto.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
-/* digits only, at one weight: a figure like "5 of 7" gets dot-matrix numbers and plain words */
-@font-face { font-family: DotoNum; src: url(/fonts/doto-num.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+20, U+24-25, U+2B-3A, U+A3, U+2013, U+20AC, U+2212; }
+/* digits only, at one weight: a figure like "5 of 7" gets dot-matrix numbers and plain words.
+   A dash is left out on purpose: "nothing to show" in dots reads as a row of loose dots, so it stays a plain dash */
+@font-face { font-family: DotoNum; src: url(/fonts/doto-num.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+20, U+24-25, U+2B-2C, U+2E-3A, U+A3, U+20AC; }
 :root[data-look="2"] {
   --display: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;
   --body: Archivo, -apple-system, "Segoe UI", system-ui, sans-serif;

@@ -1,9 +1,10 @@
-/* Staffwarden desktop, 0.9.75: the new look, the same as the website's. Graphite, one purple, dot-matrix
+/* Staffwarden desktop, 0.9.75 on: the new look, the same as the website's. Graphite, one purple, dot-matrix
    numbers. One stylesheet for the main window and the menu bar panel. Colours are tokens. Dark only.
    Spacing is 4/8/12/16/24. */
 @font-face { font-family: Archivo; src: url("fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; }
-/* digits only: a clock like 5:18:16 gets dot-matrix numbers; any words beside it stay in Archivo */
-@font-face { font-family: DotoNum; src: url("fonts/doto-num.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+20, U+24-25, U+2B-3A, U+A3, U+2013, U+20AC, U+2212; }
+/* digits only: a clock like 5:18:16 gets dot-matrix numbers; any words beside it stay in Archivo.
+   A dash is left out on purpose, so "nothing to show" stays a plain dash and not a row of loose dots */
+@font-face { font-family: DotoNum; src: url("fonts/doto-num.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+20, U+24-25, U+2B-2C, U+2E-3A, U+A3, U+20AC; }
 
 :root {
   --bg: #0E0F13; --card: #15171D; --card2: #1A1D25; --edge: #272A34; --edge2: #3A3D49; --field: #0E0F13; --fedge: #6A6D7D;
@@ -196,6 +197,8 @@ button.row { transition: background .12s ease; } button.row:hover:not(:disabled)
 .live { width: 8px; height: 8px; border-radius: 50%; background: var(--okdot); flex: none; }
 .pop { position: absolute; z-index: 21; background: var(--card2); border: 1px solid var(--edge2); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; animation: pop .16s var(--ease); }
 .pop.reasons { left: 0; bottom: calc(100% + 8px); width: 248px; transform-origin: bottom left; }
+.pop.reasons.down { bottom: auto; top: calc(100% + 8px); transform-origin: top left; margin-bottom: 12px; }
+.pop.reasons { max-height: min(420px, calc(100vh - 84px)); overflow-y: auto; }
 .pop.menu { right: 12px; top: 48px; width: 248px; transform-origin: top right; }
 .ph { padding: 8px 12px 4px; font-size: 12px; color: var(--faint); }
 .mi { display: flex; align-items: center; gap: 12px; width: 100%; height: 40px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 14px; transition: background .12s ease; }
