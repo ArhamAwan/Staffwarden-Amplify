@@ -1,0 +1,62 @@
+{
+  "expo": {
+    "name": "Staffwarden",
+    "slug": "staffwarden",
+    "scheme": "staffwarden",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0E0F13",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.staffwarden.app",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Unlock Staffwarden with Face ID instead of typing your password."
+      }
+    },
+    "android": {
+      "package": "com.staffwarden.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#1A1238",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock Staffwarden with Face ID instead of typing your password."
+        }
+      ],
+      "expo-image",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0E0F13",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 150
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#8C78E8"
+        }
+      ]
+    ],
+    "extra": {
+      "server": "https://staffwarden.com"
+    }
+  }
+}

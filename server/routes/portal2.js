@@ -158,6 +158,34 @@ module.exports = (ctx) => {
       (SELECT id FROM push_subs WHERE owner_kind = ? AND owner_id = ? ORDER BY id DESC LIMIT ${PUSH_DEVICES})`).run(kind, id, kind, id);
     return { ok: true };
   }, C);
+  // The phone app (staff only). Its address comes from Apple or Google through Expo's push service; the
+  // app also sends a key it made up once, which is what lets it move to another account or switch itself
+  // off later (after its session has ended too).
+  const apppush = require('../lib/apppush');
+  route('POST', '/api/push/app', ({ user, body }) => {
+    const token = str(body.token, 'token', 260);
+    need(apppush.TOKEN_RE.test(token), 400, 'That is not a phone address');
+    const key = str(body.key, 'key', 80);
+    need(/^[\w-]{16,64}$/.test(key), 400, 'Missing device key');
+    const named = (optStr(body.device, 'device', 120) || '').replace(/^(iphone|ipad|android)\b[\s:·-]*/i, '').trim();
+    const device = `${/^android/i.test(String(body.device || '')) ? 'Android' : 'iPhone'}: ${named || 'Staffwarden app'}`.slice(0, 120);
+    const ep = `expo:${token}`;
+    const had = db.prepare('SELECT * FROM push_subs WHERE endpoint = ?').get(ep);
+    need(!had || had.auth === key || (had.owner_kind === 'staff' && had.owner_id === user.id), 409, 'That device is already set up');
+    db.prepare(`INSERT INTO push_subs (owner_kind, owner_id, endpoint, p256dh, auth, device, created_at) VALUES ('staff',?,?,'',?,?,?)
+      ON CONFLICT(endpoint) DO UPDATE SET owner_kind = 'staff', owner_id = excluded.owner_id, p256dh = '', auth = excluded.auth, device = excluded.device, fails = 0`)
+      .run(user.id, ep, key, device, nowIso());
+    db.prepare(`DELETE FROM push_subs WHERE owner_kind = 'staff' AND owner_id = ? AND id NOT IN
+      (SELECT id FROM push_subs WHERE owner_kind = 'staff' AND owner_id = ? ORDER BY id DESC LIMIT ${PUSH_DEVICES})`).run(user.id, user.id);
+    return { ok: true };
+  });
+  // no session needed: the address and the key it was registered with are the proof
+  route('POST', '/api/push/app/off', ({ body }) => {
+    const token = String(body.token || ''), key = String(body.key || '');
+    need(apppush.TOKEN_RE.test(token) && /^[\w-]{16,64}$/.test(key), 400, 'Missing device key');
+    db.prepare('DELETE FROM push_subs WHERE endpoint = ? AND auth = ?').run(`expo:${token}`, key);
+    return { ok: true };
+  }, { open: true });
   route('POST', '/api/push/unsubscribe', ({ user, body }) => {
     const [kind, id] = ownerOf(user);
     db.prepare('DELETE FROM push_subs WHERE endpoint = ? AND owner_kind = ? AND owner_id = ?').run(String(body.endpoint || ''), kind, id);

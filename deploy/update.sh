@@ -25,7 +25,7 @@ if ! grep -q '^SCREENSHOT_MASTER_KEY=' "$ENVF" 2>/dev/null; then
   echo "================================================================"
   echo
 fi
-rsync -a --delete --exclude data --exclude node_modules --exclude desktop --exclude _to_delete --exclude .git "$SRC/" /opt/workhelm/
+rsync -a --delete --exclude data --exclude node_modules --exclude desktop --exclude mobile --exclude _to_delete --exclude .git "$SRC/" /opt/workhelm/
 systemctl restart workhelm
 # the nightly backup now covers every company too
 printf '#!/bin/sh\nbash /opt/workhelm/deploy/backup.sh\n' > /etc/cron.daily/workhelm-backup; chmod 755 /etc/cron.daily/workhelm-backup

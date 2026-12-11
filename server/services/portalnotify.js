@@ -1,5 +1,6 @@
 'use strict';
 const webpush = require('../lib/webpush');
+const apppush = require('../lib/apppush');
 
 // The client's bell and everyone's phone notifications.
 // Clients get their own notifications (client_notifications), never mixed with the team's. Anyone, staff
@@ -49,7 +50,8 @@ function createPortalNotify(ctx) {
   function pushTo(kind, id, payload, want = null) {
     const subs = db.prepare('SELECT * FROM push_subs WHERE owner_kind = ? AND owner_id = ?').all(kind, id).filter((s) => !want || want(s));
     for (const s of subs) {
-      const job = webpush.send(s, payload, vapid(), subject(), { fetchImpl: ctx.pushFetch || fetch }).then((status) => {
+      // the phone app's addresses go through its own service; a browser's through Web Push
+      const job = (apppush.isAppSub(s) ? apppush.send(s, payload, { fetchImpl: ctx.pushFetch || fetch }) : webpush.send(s, payload, vapid(), subject(), { fetchImpl: ctx.pushFetch || fetch })).then((status) => {
         if (status >= 200 && status < 300) db.prepare('UPDATE push_subs SET last_ok_at = ?, fails = 0 WHERE id = ?').run(nowIso(), s.id);
         else if (status === 404 || status === 410) db.prepare('DELETE FROM push_subs WHERE id = ?').run(s.id);   // that browser unsubscribed
         else db.prepare('UPDATE push_subs SET fails = fails + 1 WHERE id = ?').run(s.id);

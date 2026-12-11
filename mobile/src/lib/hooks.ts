@@ -1,0 +1,37 @@
+import { useMemo } from 'react';
+import { useQuery, UseQueryResult } from '@tanstack/react-query';
+import { api, ApiError } from './api';
+import { useAuth } from './auth';
+import { addDays, Fmt, monthEnd, monthStart, weekStart } from './format';
+
+const useGet = <T = any>(key: any[], path: string, o: { enabled?: boolean; every?: number } = {}) =>
+  useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(path), enabled: o.enabled !== false, refetchInterval: o.every });
+
+export const useSettings = () => useGet(['settings'], '/api/settings', { every: 10 * 60_000 });
+// how this person's times and dates are written
+export function useFmt(): Fmt & { weekStart: string } {
+  const { me } = useAuth();
+  const s = useSettings().data;
+  return useMemo(() => ({ tz: me?.tz_name || s?.tz_name || 'UTC', h12: (s?.time_format || '12') !== '24', mdy: (s?.date_format || 'mdy') !== 'dmy', weekStart: s?.week_start || 'mon' }), [me?.tz_name, s?.tz_name, s?.time_format, s?.date_format, s?.week_start]);
+}
+export const useMyDash = (on = true) => useGet(['dash', 'me'], '/api/dashboard/me', { every: 60_000, enabled: on });
+export const useTeamDash = (on = true) => useGet(['dash', 'team'], '/api/dashboard/team', { every: 60_000, enabled: on });
+export const useGrid = (who: number | 'all', from: string | null, to: string | null) =>
+  useGet(['grid', who, from, to], `/api/attendance?user_id=${who}&from=${from}&to=${to}`, { enabled: !!from && !!to });
+export const useShots = (day: string | null, uid: number | null) => useGet<any[]>(['shots', uid, day], `/api/screenshots?day=${day}&user_id=${uid}`, { enabled: !!day && !!uid, every: 5 * 60_000 });
+export const useTasks = () => useGet<any[]>(['tasks'], '/api/tasks');
+export const useLeaderboard = () => useGet(['leaderboard'], '/api/leaderboard');
+export const useAlerts = () => useGet(['alerts'], '/api/notifications?limit=30', { every: 2 * 60_000 });
+export const useAnnouncements = () => useGet<any[]>(['announcements'], '/api/announcements');
+export const useTimeOff = (on = true) => useGet<any[]>(['timeoff', 'pending'], '/api/timeoff?status=pending', { enabled: on });
+export const useUserDay = (id: number | null, day?: string | null) => useGet(['day', id, day || 'today'], `/api/users/${id}/day${day ? `?day=${day}` : ''}`, { enabled: !!id, every: 60_000 });
+export const usePerformance = (on = true) => useGet(['performance'], '/api/performance', { enabled: on });
+export const usePrefs = () => useGet(['prefs'], '/api/me/notify-prefs');
+
+export const weekOf = (day: string | undefined, start: string) => (day ? { from: weekStart(day, start), to: addDays(weekStart(day, start), 6) } : { from: null, to: null });
+export const monthOf = (day: string | undefined) => (day ? { from: monthStart(day), to: monthEnd(day) } : { from: null, to: null });
+
+// what to say when a screen is showing kept numbers because the phone can't reach the server
+export function offlineSince(q: UseQueryResult<any, ApiError>): number | null {
+  return q.error && q.error.offline && q.data ? q.dataUpdatedAt : null;
+}
