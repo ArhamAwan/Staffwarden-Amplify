@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import Constants from 'expo-constants';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { api, getSession } from './api';
 import { delItem, getItem, setItem } from './store';
@@ -11,11 +10,19 @@ import { delItem, getItem, setItem } from './store';
 // Alerts on this phone. The phone asks Apple or Google for an address, and the company's server sends to it.
 const TOKEN = 'sw.push', SECRET = 'sw.pushkey';
 const native = Platform.OS !== 'web';
-
-if (native) {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
-  });
+// Expo Go (the app used to try things out) cannot receive pushes, and warns if the push library is even loaded.
+// So the library is only loaded in the real app, the first time it is needed.
+const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+export const pushWorksHere = native && !inExpoGo;
+type Lib = typeof import('expo-notifications');
+let lib: Lib | null = null;
+function notifications(): Lib | null {
+  if (!pushWorksHere) return null;
+  if (!lib) {
+    lib = require('expo-notifications') as Lib;
+    lib.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }) });
+  }
+  return lib;
 }
 
 async function deviceKey(): Promise<string> {
@@ -23,10 +30,12 @@ async function deviceKey(): Promise<string> {
   if (!k) { k = Array.from(await Crypto.getRandomBytesAsync(18)).map((b) => b.toString(16).padStart(2, '0')).join(''); await setItem(SECRET, k); }
   return k;
 }
-export const pushIsOn = async () => native && !!(await getItem(TOKEN));
+export const pushIsOn = async () => pushWorksHere && !!(await getItem(TOKEN));
 
 export async function enablePush(): Promise<{ ok: boolean; why?: string }> {
   if (!native) return { ok: false, why: 'Alerts work in the app on a phone, not in a browser.' };
+  const Notifications = notifications();
+  if (!Notifications) return { ok: false, why: 'Alerts work in the installed Staffwarden app, not in Expo Go.' };
   if (!Device.isDevice) return { ok: false, why: 'Alerts need a real phone, not a simulator.' };
   try {
     let p = await Notifications.getPermissionsAsync();
@@ -55,7 +64,8 @@ export async function disablePush(base?: string): Promise<void> {
 // tapping an alert opens the list of alerts
 export function usePushTaps(ready: boolean) {
   useEffect(() => {
-    if (!native || !ready) return;
+    const Notifications = ready ? notifications() : null;
+    if (!Notifications) return;
     const sub = Notifications.addNotificationResponseReceivedListener(() => { router.push('/alerts'); });
     return () => sub.remove();
   }, [ready]);

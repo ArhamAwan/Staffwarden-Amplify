@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { disablePush, enablePush, pushIsOn } from '../lib/push';
+import { disablePush, enablePush, pushIsOn, pushWorksHere } from '../lib/push';
 import { useAlerts, useLeaderboard, useMyDash, usePrefs } from '../lib/hooks';
 import { C } from '../lib/theme';
 import { Avatar, Card, CardTitle, ErrorText, Lead, Row, Screen, Sw, Tx } from '../ui/kit';
@@ -51,14 +51,14 @@ export default function You() {
       </Card>
       <Card tight i={1}>
         {isManager && me.tracks_time ? <Row first lead={<Lead icon="grid" />} title="My own day" sub="Your hours, breaks and activity" chevron onPress={() => router.push('/me')} /> : null}
-        {me.leaderboard !== false ? <Row first={!(isManager && me.tracks_time)} lead={<Lead icon="cup" />} title="Leaderboard" sub={mine ? `${nth(mine.place)} this week` : 'This week, by hours'} chevron onPress={() => router.push('/leaderboard')} /> : null}
+        {me.leaderboard !== false ? <Row first={!(isManager && me.tracks_time)} lead={<Lead icon="cup" />} title="Leaderboard" sub={mine && mine.place ? `${nth(mine.place)} this week` : 'This week'} chevron onPress={() => router.push('/leaderboard')} /> : null}
         <Row first={me.leaderboard === false && !(isManager && me.tracks_time)} lead={<Lead icon="bell" />} title="Alerts" sub={alerts.data?.unread ? `${alerts.data.unread} new` : 'Nothing new'} chevron onPress={() => router.push('/alerts')} />
         {!isManager && dash?.kpis?.activity_pct != null ? <Row lead={<Lead icon="bolt" />} title="Activity today" sub={`${dash.kpis.activity_pct}% of tracked time with keyboard or mouse`} /> : null}
       </Card>
       <Card i={2} style={{ paddingBottom: 6 }}>
         <CardTitle title="On this phone" />
         {a.bioKind ? <Row first lead={<Lead icon="lock" />} title={`Unlock with ${a.bioKind}`} sub="Asked when you open the app" right={<Sw label={`Unlock with ${a.bioKind}`} value={a.bio} onChange={async (v) => { setWhy((await a.setBio(v)) ? null : 'That could not be changed.'); }} />} /> : null}
-        <Row first={!a.bioKind} lead={<Lead icon="bell" />} title="Alerts on this phone" sub={push ? 'On. Choose which ones below' : 'Reminders and announcements'} right={<Sw label="Alerts on this phone" value={push} disabled={busy} onChange={togglePush} />} />
+        <Row first={!a.bioKind} lead={<Lead icon="bell" />} title="Alerts on this phone" sub={!pushWorksHere ? 'Works in the installed app, not here' : push ? 'On. Choose which ones below' : 'Reminders and announcements'} right={<Sw label="Alerts on this phone" value={push} disabled={busy || !pushWorksHere} onChange={togglePush} />} />
         {push ? (prefs.data?.categories || []).map((c: any) => (
           <Row key={c.key} wrap title={c.label} sub={c.sub || undefined} right={<Sw label={c.label} value={!!c.channels?.phone} disabled={c.locked} onChange={(v) => setCat(c.key, v)} />} />
         )) : null}

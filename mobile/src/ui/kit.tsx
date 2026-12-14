@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet, Text, TextInput, TextStyle, useWindowDimensions, View, ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedProps, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SvgXml } from 'react-native-svg';
+import Svg, { Circle, parse, SvgAst, SvgXml } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { C, EASE, F, HIT, T } from '../lib/theme';
 import { initials } from '../lib/format';
 import { PATHS } from './iconPaths';
@@ -13,6 +13,9 @@ import { PATHS } from './iconPaths';
 export const MAXF = 1.35;
 // narrower than this and things are set a little smaller (the smallest phones are 320 wide)
 export const useNarrow = () => useWindowDimensions().width < 360;
+// Every tab is made ready when the app opens. Things that move when a screen opens (cards rising, bars growing,
+// figures counting up) wait until that screen is first looked at.
+const Shown = createContext(true);
 const tick = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
 
 // ---------- type ----------
@@ -40,9 +43,11 @@ export function Fig({ value, size = 21, color = C.text, style }: { value: string
 // counts up to a number once, when it first appears (not when motion is reduced)
 export function useCountUp(target: number, ms = 700): number {
   const reduced = useReducedMotion();
+  const shown = useContext(Shown);
   const [v, setV] = useState(reduced ? target : 0);
   const done = useRef(reduced);
   useEffect(() => {
+    if (!shown && !done.current) return;
     if (done.current || !target) { setV(target); return; }
     const t0 = Date.now(); let raf = 0;
     const step = () => {
@@ -52,14 +57,20 @@ export function useCountUp(target: number, ms = 700): number {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, ms]);
+  }, [target, ms, shown]);
   return v;
 }
 
 // ---------- icons ----------
+const drawn = new Map<string, ReturnType<typeof parse>>();
 export function Icon({ name, size = 20, color = C.text }: { name: string; size?: number; color?: string }) {
-  const inner = PATHS[name] || PATHS.info;
-  return <SvgXml width={size} height={size} xml={`<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`} />;
+  const key = `${name}|${color}`;
+  let ast = drawn.get(key);
+  if (ast === undefined) {   // each drawing is read once, however often it is shown
+    ast = parse(`<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${PATHS[name] || PATHS.info}</svg>`);
+    drawn.set(key, ast);
+  }
+  return ast ? <SvgAst ast={ast} override={{ width: size, height: size }} /> : null;
 }
 const OWL = (asleep: boolean) => `<svg viewBox="0 0 64 64"><g transform="translate(2.56 3.56) scale(0.92)"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><path d="M24 50c2.5 2 5 3 8 3s5.500-1 8-3M26 55.500c2 1.300 4 2 6 2s4-.7 6-2" stroke="#C3B3FF" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="24.500" cy="37" r="8.500" fill="#E9E6F5"/><circle cx="39.500" cy="37" r="8.500" fill="#E9E6F5"/>${asleep
   ? '<path d="M20 37.500c1.500 2 3 3 4.500 3s3-1 4.500-3M35 37.500c1.500 2 3 3 4.500 3s3-1 4.500-3" stroke="#1A1238" stroke-width="2" stroke-linecap="round" fill="none"/>'
@@ -85,9 +96,13 @@ export function Tap({ onPress, children, style, label, role = 'button', state, s
 type ScreenP = { title: string; sub?: string; back?: boolean; right?: React.ReactNode; children: React.ReactNode; onRefresh?: () => Promise<any> | void; scroll?: boolean; foot?: React.ReactNode };
 export function Screen({ title, sub, back, right, children, onRefresh, scroll = true, foot }: ScreenP) {
   const ins = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const [seen, setSeen] = useState(focused);
+  useEffect(() => { if (focused) setSeen(true); }, [focused]);
   const [busy, setBusy] = useState(false);
   const pull = async () => { if (!onRefresh) return; setBusy(true); try { await onRefresh(); } finally { setBusy(false); } };
   return (
+    <Shown.Provider value={seen}>
     <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: ins.top }}>
       <View style={st.head}>
         {back ? <IconBtn icon="left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /> : null}
@@ -105,6 +120,7 @@ export function Screen({ title, sub, back, right, children, onRefresh, scroll = 
       ) : <View style={{ flex: 1, gap: 12, paddingHorizontal: 14, paddingTop: 4 }}>{children}</View>}
       {foot}
     </View>
+    </Shown.Provider>
   );
 }
 export function IconBtn({ icon, label, onPress, badge }: { icon: string; label: string; onPress?: () => void; badge?: number }) {
@@ -118,8 +134,9 @@ export function IconBtn({ icon, label, onPress, badge }: { icon: string; label: 
 // cards rise in, one after another, when a screen opens
 export function Rise({ i = 0, children, style }: { i?: number; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
+  const shown = useContext(Shown);
   const p = useSharedValue(reduced ? 1 : 0);
-  useEffect(() => { p.value = reduced ? 1 : withDelay(i * 65, withTiming(1, { duration: T.slow, easing: EASE })); }, [p, reduced, i]);
+  useEffect(() => { if (reduced) p.value = 1; else if (shown) p.value = withDelay(i * 65, withTiming(1, { duration: T.slow, easing: EASE })); }, [p, reduced, i, shown]);
   const a = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ translateY: (1 - p.value) * 12 }] }));
   return <Animated.View style={[style, a]}>{children}</Animated.View>;
 }
@@ -179,24 +196,40 @@ export function Row({ lead, title, sub, subTone, right, onPress, wrap, first, un
   return onPress ? <Tap onPress={onPress} label={label || `${title}${sub ? `, ${sub}` : ''}`} scale={0.985} style={style}>{body}</Tap> : <View style={style}>{body}</View>;
 }
 export function Seg({ options, value, onChange, label }: { options: string[]; value: string; onChange: (v: string) => void; label: string }) {
+  const reduced = useReducedMotion();
+  const [w, setW] = useState(0);
+  const at = Math.max(0, options.indexOf(value));
+  const x = useSharedValue(at);
+  useEffect(() => { x.value = reduced ? at : withTiming(at, { duration: 260, easing: EASE }); }, [at, reduced, x]);
+  const each = w ? (w - 8 - 3 * (options.length - 1)) / options.length : 0;   // inside the border and the 3px padding
+  const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: x.value * (each + 3) }] }));
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={st.seg}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={st.seg} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      {each ? <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 3, bottom: 3, left: 3, width: each, borderRadius: 10, backgroundColor: C.line }, thumb]} /> : null}
       {options.map((o) => (
-        <Tap key={o} role="tab" state={{ selected: o === value }} onPress={() => { tick(); onChange(o); }} scale={0.98} style={[st.segI, o === value && { backgroundColor: C.line }]}>
+        <Tap key={o} role="tab" state={{ selected: o === value }} onPress={() => { tick(); onChange(o); }} scale={0.98} style={[st.segI, !each && o === value && { backgroundColor: C.line }]}>
           <Tx w="s" size={14.5} color={o === value ? C.text : C.mute}>{o}</Tx>
         </Tap>
       ))}
     </View>
   );
 }
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const reduced = useReducedMotion();
+  const p = useSharedValue(on ? 1 : 0);
+  useEffect(() => { p.value = reduced ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: T.mid, easing: EASE }); }, [on, reduced, p]);
+  const fill = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(140,120,232,0)', C.violet]), borderColor: interpolateColor(p.value, [0, 1], [C.line2, C.violet]) }));
+  const ink = useAnimatedStyle(() => ({ color: interpolateColor(p.value, [0, 1], [C.soft, C.ink]) }));
+  return (
+    <Tap role="tab" state={{ selected: on }} onPress={onPress} label={label}>
+      <Animated.View style={[st.chip, fill]}><Animated.Text maxFontSizeMultiplier={MAXF} style={[{ fontFamily: F.s, fontSize: 14 }, ink]}>{label}</Animated.Text></Animated.View>
+    </Tap>
+  );
+}
 export function Chips({ options, value, onChange }: { options: { key: string; label: string }[]; value: string; onChange: (k: string) => void }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ flexGrow: 0 }}>
-      {options.map((o) => (
-        <Tap key={o.key} role="tab" state={{ selected: o.key === value }} onPress={() => { tick(); onChange(o.key); }} style={[st.chip, o.key === value && { backgroundColor: C.violet, borderColor: 'transparent' }]}>
-          <Tx w="s" size={14} color={o.key === value ? C.ink : C.soft}>{o.label}</Tx>
-        </Tap>
-      ))}
+      {options.map((o) => <Chip key={o.key} label={o.label} on={o.key === value} onPress={() => { tick(); onChange(o.key); }} />)}
     </ScrollView>
   );
 }
@@ -242,7 +275,7 @@ export function Note({ icon = 'info', children }: { icon?: string; children: Rea
   return <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', paddingHorizontal: 2 }}><View style={{ marginTop: 1 }}><Icon name={icon} size={18} color={C.mute} /></View><Tx size={13.5} color={C.mute} style={{ flex: 1 }}>{children}</Tx></View>;
 }
 export function Banner({ children }: { children: React.ReactNode }) {
-  return <View accessibilityRole="alert" style={st.ban}><Icon name="warn" size={19} color={C.amber} /><Tx size={14} style={{ flex: 1 }}>{children}</Tx></View>;
+  return <Rise><View accessibilityRole="alert" style={st.ban}><Icon name="warn" size={19} color={C.amber} /><Tx size={14} style={{ flex: 1 }}>{children}</Tx></View></Rise>;
 }
 export function ErrorText({ children }: { children?: string | null }) {
   return children ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', gap: 8, marginTop: 14, alignItems: 'flex-start' }}><View style={{ marginTop: 1 }}><Icon name="warn" size={17} color={C.redText} /></View><Tx size={14} color={C.redText} style={{ flex: 1 }}>{children}</Tx></View> : null;
@@ -255,8 +288,9 @@ export function Empty({ title, text, asleep }: { title: string; text?: string; a
 // the day on one bar: work green, breaks amber, the wait before a late start hatched
 export function ShiftBar({ segs, from, to, lateFrom, ticks, dim }: { segs: [number, number, string][]; from: number; to: number; lateFrom?: number | null; ticks: { at: number; label: string }[]; dim?: boolean }) {
   const reduced = useReducedMotion();
+  const shown = useContext(Shown);
   const p = useSharedValue(reduced ? 1 : 0);
-  useEffect(() => { p.value = reduced ? 1 : withDelay(250, withTiming(1, { duration: 700, easing: EASE })); }, [p, reduced]);
+  useEffect(() => { if (reduced) p.value = 1; else if (shown) p.value = withDelay(250, withTiming(1, { duration: 700, easing: EASE })); }, [p, reduced, shown]);
   const clip = useAnimatedStyle(() => ({ width: `${p.value * 100}%` }));
   const [w, setW] = useState(0);
   const span = Math.max(1, to - from);
@@ -281,8 +315,9 @@ export function ShiftBar({ segs, from, to, lateFrom, ticks, dim }: { segs: [numb
 }
 function GrowBar({ pct, k, on }: { pct: number; k: number; on: boolean }) {
   const reduced = useReducedMotion();
+  const shown = useContext(Shown);
   const p = useSharedValue(reduced ? 1 : 0);
-  useEffect(() => { p.value = reduced ? 1 : withDelay(350 + k * 60, withTiming(1, { duration: 700, easing: EASE })); }, [p, reduced, k]);
+  useEffect(() => { if (reduced) p.value = 1; else if (shown) p.value = withDelay(350 + k * 60, withTiming(1, { duration: 700, easing: EASE })); }, [p, reduced, k, shown]);
   const a = useAnimatedStyle(() => ({ height: `${Math.max(pct ? 3 : 0, pct * p.value)}%` }));
   return pct ? <Animated.View style={[{ width: '100%', borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: on ? C.violet : C.line2 }, a]} /> : <View style={{ width: '100%', height: 2, backgroundColor: C.line }} />;
 }
@@ -299,14 +334,33 @@ export function WeekBars({ items, height = 96 }: { items: { label: string; value
     </View>
   );
 }
+// a thin bar that fills to its share when it first shows, and slides to the new share when the number changes
 export function Meter({ pct }: { pct: number }) {
-  return <View style={{ height: 5, borderRadius: 3, backgroundColor: C.track, marginTop: 7, overflow: 'hidden' }}><View style={{ width: `${Math.max(0, Math.min(100, pct))}%`, height: '100%', borderRadius: 3, backgroundColor: C.violet }} /></View>;
+  const reduced = useReducedMotion();
+  const to = Math.max(0, Math.min(100, pct || 0));
+  const shown = useContext(Shown);
+  const p = useSharedValue(reduced ? to : 0);
+  useEffect(() => { if (reduced) p.value = to; else if (shown) p.value = withDelay(200, withTiming(to, { duration: 600, easing: EASE })); }, [p, reduced, to, shown]);
+  const fill = useAnimatedStyle(() => ({ width: `${p.value}%` }));
+  return <View style={{ height: 5, borderRadius: 3, backgroundColor: C.track, marginTop: 7, overflow: 'hidden' }}><Animated.View style={[{ height: '100%', borderRadius: 3, backgroundColor: C.violet }, fill]} /></View>;
 }
+const ACircle = Animated.createAnimatedComponent(Circle);
+// a ring that draws itself round to its share
 export function Ring({ pct, label, size = 96 }: { pct: number; label: string; size?: number }) {
-  const r = (size - 10) / 2, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(1, pct)));
+  const reduced = useReducedMotion();
+  const r = (size - 10) / 2, c = 2 * Math.PI * r, to = Math.max(0, Math.min(1, pct || 0));
+  const shown = useContext(Shown);
+  const p = useSharedValue(reduced ? to : 0);
+  useEffect(() => { if (reduced) p.value = to; else if (shown) p.value = withDelay(250, withTiming(to, { duration: 800, easing: EASE })); }, [p, reduced, to, shown]);
+  const arc = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - p.value) }));
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={label}>
-      <View style={StyleSheet.absoluteFill}><SvgXml width={size} height={size} xml={`<svg viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${C.track}" stroke-width="8"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${C.violet}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`} /></View>
+      <View style={StyleSheet.absoluteFill}>
+        <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          <Circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.track} strokeWidth={8} />
+          <ACircle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.violet} strokeWidth={8} strokeLinecap="round" strokeDasharray={`${c} ${c}`} animatedProps={arc} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+        </Svg>
+      </View>
       <Fig value={label} size={17} />
     </View>
   );
