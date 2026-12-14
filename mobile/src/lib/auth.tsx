@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { api, ApiError, onUnauthorized, setSession } from './api';
 import { delItem, getItem, setItem } from './store';
@@ -28,7 +29,22 @@ type Ctx = State & {
 const AuthCtx = createContext<Ctx>(null as any);
 export const useAuth = () => useContext(AuthCtx);
 
-const KEY = 'sw.session', BIO = 'sw.bio', INTRO = 'sw.intro', LAST = 'sw.last';
+const KEY = 'sw.session', BIO = 'sw.bio', INTRO = 'sw.intro', LAST = 'sw.last', ME = 'sw.me';
+
+// The keychain holds the secret part (the session) and has room for little else. Who the person is (name, role, how
+// their company writes dates) is not secret and is kept beside the other kept numbers.
+async function store(saved: Saved): Promise<void> {
+  const { me, ...secret } = saved;
+  await setItem(KEY, JSON.stringify(secret));
+  try { await AsyncStorage.setItem(ME, JSON.stringify(me)); } catch { /* asked for again next time */ }
+}
+async function load(): Promise<Saved | null> {
+  let saved: any = null;
+  try { const raw = await getItem(KEY); saved = raw ? JSON.parse(raw) : null; } catch { saved = null; }
+  if (!saved || !saved.token || !saved.base) return null;
+  if (!saved.me) { try { const raw = await AsyncStorage.getItem(ME); saved.me = raw ? JSON.parse(raw) : null; } catch { saved.me = null; } }
+  return saved as Saved;
+}
 
 async function bioKindNow(): Promise<string | null> {
   if (Platform.OS === 'web') return null;
@@ -49,11 +65,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async (reason?: 'expired') => {
     const had = ref.current.saved;
+    ref.current = { ...ref.current, saved: null };   // several screens can find out at once that the session ended: sign out once
     // this phone stops getting alerts for the account, whether the session still works or not
-    if (had) await disablePush(had.base);
-    if (had && !reason) { try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* the token is dropped here either way */ } }
+    if (had) disablePush(had.base).catch(() => {});
+    // told to the server in passing: signing out must not wait for a connection
+    if (had && !reason) api('/api/auth/logout', { method: 'POST', timeoutMs: 8000 }).catch(() => {});
     setSession(null);
     await delItem(KEY);
+    try { await AsyncStorage.removeItem(ME); } catch { /* nothing kept */ }
     await wipeCache();
     const last = had ? { ...had.company, email: had.email } : ref.current.lastCompany;
     if (last) await setItem(LAST, JSON.stringify(last));
@@ -62,7 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const keep = useCallback(async (saved: Saved) => {
     setSession({ base: saved.base, token: saved.token });
-    await setItem(KEY, JSON.stringify(saved));
+    await store(saved);
   }, []);
 
   const refreshMe = useCallback(async (from?: Saved) => {
@@ -70,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await api('/api/me');
       const next = { ...cur, me };
-      await setItem(KEY, JSON.stringify(next));
+      await store(next);
       setS((p) => (p.saved && p.saved.token === cur.token ? { ...p, saved: next } : p));
     } catch { /* offline: what we have is shown; a 401 signs out by itself */ }
   }, []);
@@ -79,9 +98,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     onUnauthorized(() => { if (ref.current.saved) signOut('expired'); });
     (async () => {
-      const [raw, bio, intro, last, kind] = await Promise.all([getItem(KEY), getItem(BIO), getItem(INTRO), getItem(LAST), bioKindNow()]);
-      let saved: Saved | null = null;
-      try { saved = raw ? JSON.parse(raw) : null; } catch { saved = null; }
+      const [found, bio, intro, last, kind] = await Promise.all([load(), getItem(BIO), getItem(INTRO), getItem(LAST), bioKindNow()]);
+      let saved: Saved | null = found;
+      // the session is there but who it belongs to is not (the phone cleared it): ask, or go back to the password
+      if (saved && !saved.me) {
+        setSession({ base: saved.base, token: saved.token });
+        try { saved = { ...saved, me: await api('/api/me', { timeoutMs: 8000 }) }; await store(saved); } catch { setSession(null); await delItem(KEY); saved = null; }
+      }
       let lastCompany = null; try { lastCompany = last ? JSON.parse(last) : null; } catch { /* none */ }
       const bioOn = bio === '1' && !!kind;
       if (saved) setSession({ base: saved.base, token: saved.token });

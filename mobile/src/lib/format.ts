@@ -17,18 +17,32 @@ export const hm = (s: string | null | undefined, f: Fmt, short = false) => {
   const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? minsLabel(Number(m[1]) * 60 + Number(m[2]), f, short) : '';
 };
 export const hmToMin = (s: string | null | undefined) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; };
+// Making a formatter is the slow part on a phone, and a long list asks for the same few again and again.
+const made: Record<string, Intl.DateTimeFormat> = {};
+const fmtr = (key: string, o: Intl.DateTimeFormatOptions) => made[key] || (made[key] = new Intl.DateTimeFormat('en-US', o));
 export function clock(iso: string | null | undefined, f: Fmt): string {
   if (!iso) return '';
-  try { return new Intl.DateTimeFormat('en-US', { hour: f.h12 ? 'numeric' : '2-digit', minute: '2-digit', hour12: f.h12, timeZone: f.tz }).format(new Date(iso)); }
-  catch { return new Date(iso).toISOString().slice(11, 16); }
+  try {
+    const s = fmtr(`c|${f.tz}|${f.h12}`, { hour: f.h12 ? 'numeric' : '2-digit', minute: '2-digit', hour12: f.h12, timeZone: f.tz }).format(new Date(iso));
+    // some phones write midnight as 24:05 on a 24-hour clock, and put an unusual space before AM
+    return s.replace(/[\u202f\u00a0]/g, ' ').replace(/^24:/, '00:');
+  } catch { return new Date(iso).toISOString().slice(11, 16); }
 }
 // "2026-12-10" as that calendar day, wherever the phone is
 const noon = (day: string) => new Date(`${day}T12:00:00Z`);
-const part = (day: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' }).format(noon(day));
-export const dayOf = (iso: string, f: Fmt) => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: f.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch { return iso.slice(0, 10); } };
+const part = (day: string, o: Intl.DateTimeFormatOptions) => fmtr(`p|${JSON.stringify(o)}`, { ...o, timeZone: 'UTC' }).format(noon(day));
+export const dayOf = (iso: string, f: Fmt) => {
+  try {
+    const p = fmtr(`d|${f.tz}`, { timeZone: f.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(iso));
+    const g = (t: string) => p.find((x) => x.type === t)?.value || '';
+    const d = `${g('year')}-${g('month')}-${g('day')}`;
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : iso.slice(0, 10);
+  } catch { return iso.slice(0, 10); }
+};
 export const addDays = (day: string, n: number) => new Date(noon(day).getTime() + n * 86400000).toISOString().slice(0, 10);
 export const weekdayIndex = (day: string) => noon(day).getUTCDay();   // 0 = Sunday
-export const weekStart = (day: string, start: string = 'mon') => addDays(day, -((weekdayIndex(day) - (start === 'sun' ? 0 : 1) + 7) % 7));
+export const firstWeekday = (start: string = 'mon') => (start === 'sun' ? 0 : start === 'sat' ? 6 : 1);
+export const weekStart = (day: string, start: string = 'mon') => addDays(day, -((weekdayIndex(day) - firstWeekday(start) + 7) % 7));
 export const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
 export const monthEnd = (day: string) => { const d = noon(monthStart(day)); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
 export const dom = (day: string) => Number(day.slice(8, 10));

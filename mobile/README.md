@@ -18,6 +18,36 @@ By default it asks `https://staffwarden.com` which company an email belongs to. 
 
 Checks: `npx tsc --noEmit` (types) and `npx expo-doctor` (versions and config).
 
+## Build an Android file you can install (APK)
+
+The quick way, built by Expo's servers (free plan is enough; no Android tools needed on your computer):
+
+```bash
+npm install -g eas-cli
+eas login
+eas init                                        # once: creates the project and writes its id into app.json
+eas build --platform android --profile preview  # ends with a link to an .apk
+```
+
+Open the link on the phone, download, and allow "install unknown apps" for the browser when Android asks.
+Every build made this way is signed with the same key (EAS keeps it), so a newer one installs over an older one.
+
+On your own computer instead (needs Android Studio, which brings the Android SDK, and JDK 17 or newer):
+
+```bash
+cd mobile
+npm ci
+npx expo prebuild --platform android            # writes the android/ folder (not kept in git)
+cd android
+./gradlew assembleRelease                       # the file: app/build/outputs/apk/release/app-release.apk
+```
+
+A build made this way is signed with a test key. It installs and runs, but the Play Store will not take it and a
+build signed with another key cannot be installed over it (uninstall first).
+
+Alerts do not work in either kind until `eas init` has been run and the Firebase file is in place (see below).
+The app says so in a sentence when the switch is tapped; everything else works.
+
 ## Build for the stores
 
 ```bash
@@ -52,8 +82,9 @@ Before the first store build, decide the app id (`com.staffwarden.app` in `app.j
 
 ## What is kept on the phone
 
-- The session, in the phone's keychain. It ends after 30 days, after 14 days without use, or when the
+- The session, in the phone's keychain (who you are, which is not secret, sits beside the kept numbers). It ends after 30 days, after 14 days without use, or when the
   password changes; the app then asks for the password again.
 - The last numbers shown (not alerts, not screenshots), for a day, so the app opens at once and still shows
   something with no connection. Signing out wipes it.
 - Screenshots are held in memory only while they are on screen.
+- On Android the app is left out of the phone's cloud backup, and asks for no storage or draw-over-apps permission.

@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { dur } from '../lib/format';
 import { useFmt, useLeaderboard, useTeamDash } from '../lib/hooks';
 import { C } from '../lib/theme';
-import { Avatar, Banner, Card, CardTitle, Fig, KRow, Lead, Row, Screen, SkelPage, Tx } from '../ui/kit';
+import { Avatar, Card, CardTitle, Fig, KRow, Lead, Problem, Row, Screen, SkelPage, Tx } from '../ui/kit';
 import { boardValue } from './Board';
 
 export default function Stats() {
@@ -12,7 +12,7 @@ export default function Stats() {
   const q = useTeamDash();
   const lb = useLeaderboard();
   const d = q.data;
-  if (!d) return <Screen title="Stats" onRefresh={() => q.refetch()}>{q.isError ? <Banner>{q.error.offline ? 'No connection.' : q.error.message}</Banner> : <SkelPage />}</Screen>;
+  if (!d) return <Screen title="Stats" onRefresh={() => q.refetch()}>{q.isError ? <Problem q={q} what="The numbers" /> : <SkelPage />}</Screen>;
   const k = d.kpis, ms: any[] = (d.members || []).filter((m: any) => m.week_expected_secs > 0 || m.week_secs > 0);
   const by = lb.data?.settings?.rank_by || 'hours';
   const low = ms.filter((m) => m.activity_pct != null).sort((a, b) => a.activity_pct - b.activity_pct)[0];

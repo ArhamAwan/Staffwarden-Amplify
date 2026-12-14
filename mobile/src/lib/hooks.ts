@@ -12,16 +12,15 @@ export const useSettings = () => useGet(['settings'], '/api/settings', { every: 
 export function useFmt(): Fmt & { weekStart: string } {
   const { me } = useAuth();
   const s = useSettings().data;
-  return useMemo(() => ({ tz: me?.tz_name || s?.tz_name || 'UTC', h12: (s?.time_format || '12') !== '24', mdy: (s?.date_format || 'mdy') !== 'dmy', weekStart: s?.week_start || 'mon' }), [me?.tz_name, s?.tz_name, s?.time_format, s?.date_format, s?.week_start]);
+  return useMemo(() => ({ tz: me?.tz_name || s?.tz_name || 'UTC', h12: (s?.time_format || '12') !== '24', mdy: !['dmy', 'dot'].includes(s?.date_format || 'mdy'), weekStart: s?.week_start || 'mon' }), [me?.tz_name, s?.tz_name, s?.time_format, s?.date_format, s?.week_start]);
 }
 export const useMyDash = (on = true) => useGet(['dash', 'me'], '/api/dashboard/me', { every: 60_000, enabled: on });
 export const useTeamDash = (on = true) => useGet(['dash', 'team'], '/api/dashboard/team', { every: 60_000, enabled: on });
 export const useGrid = (who: number | 'all', from: string | null, to: string | null) =>
   useGet(['grid', who, from, to], `/api/attendance?user_id=${who}&from=${from}&to=${to}`, { enabled: !!from && !!to });
-export const useShots = (day: string | null, uid: number | null) => useGet<any[]>(['shots', uid, day], `/api/screenshots?day=${day}&user_id=${uid}`, { enabled: !!day && !!uid, every: 5 * 60_000 });
 export const useTasks = () => useGet<any[]>(['tasks'], '/api/tasks');
 export const useLeaderboard = () => useGet(['leaderboard'], '/api/leaderboard');
-export const useAlerts = () => useGet(['alerts'], '/api/notifications?limit=30', { every: 2 * 60_000 });
+export const useAlerts = (limit = 30) => useQuery<any, ApiError>({ queryKey: ['alerts', limit], queryFn: () => api(`/api/notifications?limit=${limit}`), refetchInterval: 2 * 60_000, placeholderData: (prev: any) => prev });
 export const useAnnouncements = () => useGet<any[]>(['announcements'], '/api/announcements');
 export const useTimeOff = (on = true) => useGet<any[]>(['timeoff', 'pending'], '/api/timeoff?status=pending', { enabled: on });
 export const useUserDay = (id: number | null, day?: string | null) => useGet(['day', id, day || 'today'], `/api/users/${id}/day${day ? `?day=${day}` : ''}`, { enabled: !!id, every: 60_000 });

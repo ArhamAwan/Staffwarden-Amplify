@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth';
 import { clock, dayShort, dur, hm, lateBy, md } from '../lib/format';
 import { offlineSince, useFmt, useTeamDash, useTimeOff } from '../lib/hooks';
 import { C } from '../lib/theme';
-import { Avatar, Banner, Big, Btn, Card, Empty, Fig, IconBtn, KRow, Lead, Note, Pill, Row, Screen, SkelPage, Status, Tx } from '../ui/kit';
+import { Avatar, Banner, Big, Btn, Card, Empty, Fig, IconBtn, KRow, Lead, Note, Pill, Problem, Row, Screen, SkelPage, Status, Tx } from '../ui/kit';
 import { kept } from './Today';
 
 const pct = (n: number | null | undefined) => (n == null ? '–' : `${n}%`);
@@ -63,7 +63,7 @@ export function Needs() {
   const f = useFmt();
   const n = useNeeds();
   const d = n.team.data;
-  if (!d) return <Screen title="Needs you" onRefresh={() => n.team.refetch()}>{n.team.isError ? <Banner>{n.team.error.offline ? 'No connection.' : n.team.error.message}</Banner> : <SkelPage />}</Screen>;
+  if (!d) return <Screen title="Needs you" onRefresh={() => n.team.refetch()}>{n.team.isError ? <Problem q={n.team} what="What needs you" /> : <SkelPage />}</Screen>;
   return (
     <Screen title="Needs you" sub={n.count ? `${n.count} ${n.count === 1 ? 'thing' : 'things'}` : 'All clear'} onRefresh={() => Promise.all([n.team.refetch(), n.off.refetch()])}>
       {n.count ? (

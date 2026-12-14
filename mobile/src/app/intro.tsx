@@ -24,7 +24,7 @@ export default function Intro() {
         <Rise>
           <Big size={58} style={{ marginTop: 40 }}>{'Two things\nto know'}</Big>
           <View style={{ marginTop: 26 }}>
-            <Point first icon="eye" title={a.isManager ? 'This app shows your team’s numbers' : 'This app shows your numbers'} text={a.isManager ? 'Who is working, hours, attendance and screenshots. Approvals and changes are made on the website.' : 'Hours, breaks, attendance, screenshots and tasks. Nothing is recorded by your phone.'} />
+            <Point first icon="eye" title={a.isManager ? 'This app shows your team’s numbers' : 'This app shows your numbers'} text={a.isManager ? 'Who is working, hours, attendance and screenshots. Approvals and changes are made on the website.' : a.me?.capabilities?.hide_shots ? 'Hours, breaks, attendance and tasks. Nothing is recorded by your phone.' : 'Hours, breaks, attendance, screenshots and tasks. Nothing is recorded by your phone.'} />
             <Point icon="laptop" title="The timer runs on your computer" text="Start and stop your shift in the Staffwarden desktop app, as before." />
             {a.bioKind ? <Point icon="lock" title={`Unlock with ${a.bioKind}`} text="So you do not type your password each time." right={<Sw label={`Unlock with ${a.bioKind}`} value={a.bio} onChange={async (v) => { setWhy((await a.setBio(v)) ? null : 'That could not be turned on. You can try again later under You.'); }} />} /> : null}
           </View>

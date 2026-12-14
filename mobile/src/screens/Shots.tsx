@@ -3,12 +3,12 @@ import { FlatList, RefreshControl, View } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../lib/auth';
 import { addDays, clock, dom, md, plural, wdShort } from '../lib/format';
-import { useFmt, useMyDash, useShots, useTeamDash } from '../lib/hooks';
+import { useFmt, useMyDash, useTeamDash, useUserDay } from '../lib/hooks';
 import { C } from '../lib/theme';
 import { AuthImage } from '../ui/AuthImage';
-import { Banner, Chips, Empty, Note, Screen, Skel, Tap, Tx, useNarrow } from '../ui/kit';
+import { Chips, Empty, Note, Problem, Screen, Skel, Tap, Tx, useNarrow } from '../ui/kit';
 
-// A day's screenshots for one person: their own, or (for a manager) someone on their team.
+// A working day's screenshots for one person: their own, or (for a manager) someone on their team.
 export default function Shots({ uid, name, back }: { uid: number; name?: string; back?: boolean }) {
   const { me, isManager } = useAuth();
   const f = useFmt();
@@ -17,8 +17,10 @@ export default function Shots({ uid, name, back }: { uid: number; name?: string;
   const today: string | undefined = (isManager ? team : mine).data?.day;
   const [pick, setPick] = useState<string | null>(null);
   const day = pick || today || null;
-  const q = useShots(day, uid);
-  const list = (q.data || []).slice().reverse();
+  // A day here is a working day, the same one the hours are counted for: a night shift's screenshots stay together
+  // even though it crosses midnight.
+  const q = useUserDay(uid, day);
+  const list: any[] = (q.data?.shots_list || []).slice().sort((a: any, b: any) => (a.taken_at < b.taken_at ? 1 : -1));
   const first = (name || '').split(' ')[0];
   const narrow = useNarrow();
   const days = today ? [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(today, -n)) : [];
@@ -26,9 +28,9 @@ export default function Shots({ uid, name, back }: { uid: number; name?: string;
     <View style={{ gap: 12, paddingBottom: 12 }}>
       {days.length ? <Chips value={day || ''} onChange={setPick} options={days.map((d, i) => ({ key: d, label: i === 0 ? 'Today' : `${wdShort(d)} ${dom(d)}` }))} /> : null}
       {own
-        ? <Note icon="shield">{`${me.shots_per_10 || 1} every ${me.shots_window || 10} minutes while your timer runs. Never during a break. Private windows are blacked out before anything leaves your computer.`}</Note>
-        : <Note icon="shield">{`${first || 'This person'} can see these too. None are taken during a break.`}</Note>}
-      {q.isError && !q.data ? <Banner>{q.error.offline ? 'No connection. Screenshots are not kept on the phone, so they show when you are back online.' : q.error.message}</Banner> : null}
+        ? <Note icon="shield">{me.shots_per_10 === 0 ? 'Screenshots are switched off for you, so none are being taken.' : `${me.shots_per_10 || 1} every ${me.shots_window || 10} minutes while your timer runs. Never during a break. Private windows are blacked out before anything leaves your computer.`}</Note>
+        : <Note icon="shield">{me?.capabilities?.hide_shots ? 'None are taken during a break.' : `${first || 'This person'} can see these too. None are taken during a break.`}</Note>}
+      {q.isError && !q.data ? <Problem q={q} what="Screenshots are not kept on the phone, so they" /> : null}
       {q.isPending && day ? <View style={{ flexDirection: 'row', gap: 10 }}><Skel h={136} w="48.5%" r={12} /><Skel h={136} w="48.5%" r={12} /></View> : null}
       {q.data && !list.length ? <Empty title="No screenshots" text={day === today ? 'None have been taken today yet.' : `None were taken on ${md(day!, f)}.`} /> : null}
     </View>

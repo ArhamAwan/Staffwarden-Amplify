@@ -277,6 +277,15 @@ export function Note({ icon = 'info', children }: { icon?: string; children: Rea
 export function Banner({ children }: { children: React.ReactNode }) {
   return <Rise><View accessibilityRole="alert" style={st.ban}><Icon name="warn" size={19} color={C.amber} /><Tx size={14} style={{ flex: 1 }}>{children}</Tx></View></Rise>;
 }
+// something could not be loaded: say so, and offer another try
+export function Problem({ q, what = 'This' }: { q: { error: any; refetch: () => any; isFetching: boolean }; what?: string }) {
+  return (
+    <>
+      <Banner>{q.error?.offline ? `No connection. ${what} will show when you are back online.` : q.error?.message || 'That could not be loaded.'}</Banner>
+      <Btn ghost label="Try again" onPress={() => { q.refetch(); }} busy={q.isFetching} />
+    </>
+  );
+}
 export function ErrorText({ children }: { children?: string | null }) {
   return children ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', gap: 8, marginTop: 14, alignItems: 'flex-start' }}><View style={{ marginTop: 1 }}><Icon name="warn" size={17} color={C.redText} /></View><Tx size={14} color={C.redText} style={{ flex: 1 }}>{children}</Tx></View> : null;
 }

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { dur, range } from '../lib/format';
 import { useFmt, useLeaderboard } from '../lib/hooks';
 import { C } from '../lib/theme';
-import { Avatar, Banner, Card, Fig, Meter, Note, Row, Screen, SkelPage, Tx } from '../ui/kit';
+import { Avatar, Card, Fig, Meter, Note, Problem, Row, Screen, SkelPage, Tx } from '../ui/kit';
 
 export const boardValue = (r: any, by: string) => (by === 'activity' ? (r.activity_pct == null ? '–' : `${r.activity_pct}%`) : by === 'points' && r.points != null ? String(r.points) : dur(r.hours_secs));
 export default function Board() {
@@ -16,7 +16,7 @@ export default function Board() {
   const val = (r: any) => (by === 'activity' ? r.activity_pct || 0 : by === 'points' ? r.points || 0 : r.hours_secs || 0);
   return (
     <Screen title="Leaderboard" back sub={d ? `${d.label}, by ${by} · ${range(d.from, d.to, f)}` : undefined} onRefresh={() => q.refetch()}>
-      {!d ? (q.isError ? <Banner>{q.error.offline ? 'No connection.' : q.error.message}</Banner> : <SkelPage />) : (
+      {!d ? (q.isError ? <Problem q={q} what="The leaderboard" /> : <SkelPage />) : (
         <>
           <Card tight i={0}>
             {rows.map((r, i) => (

@@ -10,17 +10,20 @@ export const STATE: Record<string, { label: string; tone: 'ok' | 'warn' | 'bad' 
   working: { label: 'Tracking on your computer', tone: 'ok' }, break: { label: 'On a break', tone: 'warn' }, idle: { label: 'Idle: no keyboard or mouse', tone: 'warn' },
   no_signal: { label: 'No signal from your computer', tone: 'bad' }, offline: { label: 'Timer is off', tone: 'mute' },
 };
-export function barOf(segs: any[] | undefined, shiftStart: string, shiftEnd: string, f: any) {
-  const list: [number, number, string][] = (segs || []).map((s: any) => [Number(s[0]), Number(s[1]), String(s[2] || 'w')]);
+// The server counts a day's minutes from where that person's day begins (midnight for a day shift, mid-morning for a
+// night shift), so a shift that runs past midnight stays in one piece. `dayStart` puts them back on the clock.
+export function barOf(segs: any[] | undefined, shiftStart: string, shiftEnd: string, f: any, dayStart = 0) {
+  const list: [number, number, string][] = (segs || []).map((s: any) => [Number(s[0]) + dayStart, Number(s[1]) + dayStart, String(s[2] || 'w')]);
   let from = hmToMin(shiftStart), to = hmToMin(shiftEnd);
-  if (to <= from) to += 1440;
+  if (from < dayStart) from += 1440;
+  while (to <= from) to += 1440;
   for (const s of list) { from = Math.min(from, Math.floor(s[0] / 60) * 60); to = Math.max(to, Math.ceil(s[1] / 60) * 60); }
   // the two ends, and every third hour of the clock between them (not crowding the ends)
   const span = to - from, step = span > 14 * 60 ? 360 : 180;
   const ticks = [{ at: from, label: minsLabel(from, f, true) }];
   for (let m = Math.ceil((from + 1) / step) * step; m < to; m += step) if (m - from > span * 0.14 && to - m > span * 0.14) ticks.push({ at: m, label: minsLabel(m, f, true) });
   ticks.push({ at: to, label: minsLabel(to, f, true) });
-  return { list, from, to, ticks };
+  return { list, from, to, ticks, shiftFrom: hmToMin(shiftStart) + (hmToMin(shiftStart) < dayStart ? 1440 : 0) };
 }
 export const kept = (at: number, f: { h12: boolean }) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: f.h12 }).format(new Date(at));
 
@@ -69,7 +72,7 @@ export default function Today({ back }: { back?: boolean }) {
     : att.late_by_min > 0 ? `Started at ${clock(att.first_in, f)}, ${lateBy(att.late_by_min)} late.`
       : behind > 900 ? `${dur(behind)} behind your ${hours} hours so far. You started at ${clock(att.first_in, f)}.`
         : `On pace for your ${hours} hours. You started at ${clock(att.first_in, f)}.`;
-  const bar = barOf(d.today?.segs, u.shift_start, u.shift_end, f);
+  const bar = barOf(d.today?.segs, u.shift_start, u.shift_end, f, u.day_start_min || 0);
   const news = (ann.data || [])[0];
   return (
     <Screen title="Your shift" sub={sub} back={back} right={bell} onRefresh={refresh}>
@@ -78,7 +81,7 @@ export default function Today({ back }: { back?: boolean }) {
         <Status label={stale ? `As of ${kept(stale, f)}` : st.label} tone={stale ? 'mute' : st.tone} />
         <Big size={50} color={stale ? C.soft : C.text} style={{ marginTop: 6 }}>{`${dur(worked)} worked`}</Big>
         <Tx size={14} color={C.soft} style={{ marginTop: 8 }}>{pace}</Tx>
-        <ShiftBar segs={bar.list} from={bar.from} to={bar.to} ticks={bar.ticks} dim={!!stale} lateFrom={att.late_by_min > 0 ? hmToMin(u.shift_start) : null} />
+        <ShiftBar segs={bar.list} from={bar.from} to={bar.to} ticks={bar.ticks} dim={!!stale} lateFrom={att.late_by_min > 0 ? bar.shiftFrom : null} />
         <KRow items={[{ label: 'Breaks', value: dur(k.break_secs) }, { label: 'Activity', value: k.activity_pct == null ? '–' : `${k.activity_pct}%` }, { label: 'Left', value: dur(Math.max(0, (att.expected_secs || k.daily_target_secs) - k.worked_secs)) }]} />
       </Card>
       {live.task || live.project ? (
@@ -88,7 +91,7 @@ export default function Today({ back }: { back?: boolean }) {
         </Card>
       ) : null}
       <Card tight i={2}>
-        {me?.capabilities?.hide_shots ? null : <Row first lead={<Lead icon="cam" />} title={`${k.shots} ${k.shots === 1 ? 'screenshot' : 'screenshots'} today`} sub={`${me?.shots_per_10 || 1} every ${me?.shots_window || 10} minutes of work`} chevron onPress={() => router.navigate('/screens')} />}
+        {me?.capabilities?.hide_shots ? null : <Row first lead={<Lead icon="cam" />} title={`${k.shots} ${k.shots === 1 ? 'screenshot' : 'screenshots'} today`} sub={me?.shots_per_10 === 0 ? 'Switched off for you' : `${me?.shots_per_10 || 1} every ${me?.shots_window || 10} minutes of work`} chevron onPress={() => router.navigate('/screens')} />}
         <Row first={!!me?.capabilities?.hide_shots} lead={<Lead icon="clock" />} title="This week" sub={`${dur(k.week_secs)} of ${Math.round(k.week_target_secs / 3600)}h planned`} chevron onPress={() => router.navigate('/time')} />
         {news ? <Row lines={3} lead={<Lead icon="mega" />} title={news.title} sub={`Announcement · ${when(news.created_at, d.day, f)}`} chevron onPress={() => router.push('/alerts')} /> : null}
       </Card>

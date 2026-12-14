@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, ScrollView, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError, PLATFORM } from '../lib/api';
 import { Company, useAuth } from '../lib/auth';
@@ -76,9 +76,14 @@ export default function SignIn() {
     catch (x) { const er = x as ApiError; setErr(er.offline ? 'No connection. Check your internet and try again.' : er.message); setBusy(false); }
   };
   const other = () => { setStep('email'); setCompany(null); setPassword(''); setErr(null); };
+  useEffect(() => {
+    if (step === 'email') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { other(); return true; });
+    return () => sub.remove();
+  }, [step]);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: ins.top + 26, paddingBottom: ins.bottom + 24, paddingHorizontal: 24 }}>
         {step === 'email' ? (
           <Rise key="email" style={{ flex: 1 }}>

@@ -16,7 +16,7 @@ export const queryClient = new QueryClient({
 });
 export const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'sw.cache', throttleTime: 1500 });
 // alerts (they can mention pay), alert settings and screenshot lists are asked for fresh every time, never kept
-const NEVER_KEPT = new Set(['alerts', 'prefs', 'shots']);
+const NEVER_KEPT = new Set(['alerts', 'prefs', 'day']);   // 'day' is one person's day, which carries their screenshot list
 export const keepOnPhone = (q: { state: { status: string }; queryKey: readonly unknown[] }) => q.state.status === 'success' && !NEVER_KEPT.has(String(q.queryKey[0]));
 export async function wipeCache() {
   queryClient.clear();

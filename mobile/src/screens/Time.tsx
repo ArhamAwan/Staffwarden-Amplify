@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../lib/auth';
-import { addDays, clock, dayLong, dom, dur, hm, lateBy, mdLong, monthLong, monthYear, plural, range, wdLong, wdShort, weekdayIndex } from '../lib/format';
+import { addDays, clock, dayLong, dom, dur, firstWeekday, hm, lateBy, mdLong, monthLong, monthYear, plural, range, wdLong, wdShort, weekdayIndex } from '../lib/format';
 import { monthOf, offlineSince, useFmt, useGrid, useMyDash, useTeamDash, weekOf } from '../lib/hooks';
 import { C } from '../lib/theme';
 import { Avatar, Banner, Btn, Card, CardTitle, Fig, KRow, Lead, Meter, Pill, Ring, Row, Screen, Seg, SkelPage, Tx, useCountUp, WeekBars } from '../ui/kit';
@@ -59,7 +59,7 @@ function MyMonth({ day, uid }: { day: string; uid: number }) {
   const days: string[] = q.data.days;
   const past = days.filter((d) => d <= day);
   const present = past.filter((d) => ['present', 'late'].includes(cells[d]?.status)), late = past.filter((d) => cells[d]?.status === 'late'), absent = past.filter((d) => cells[d]?.status === 'absent');
-  const lead = (weekdayIndex(days[0]) - (f.weekStart === 'sun' ? 0 : 1) + 7) % 7;
+  const lead = (weekdayIndex(days[0]) - firstWeekday(f.weekStart) + 7) % 7;
   const grid: (string | null)[] = [...Array(lead).fill(null), ...days];
   while (grid.length % 7) grid.push(null);
   const heads = Array.from({ length: 7 }, (_, i) => wdShort(addDays(days[0], i - lead))[0]);

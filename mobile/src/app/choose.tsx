@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { KeyboardAvoidingView, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -24,7 +24,7 @@ export default function Choose() {
     catch (x) { const e = x as ApiError; setErr(e.offline ? 'No connection. Check your internet and try again.' : e.message); setBusy(false); }
   };
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: ins.top + 26, paddingBottom: ins.bottom + 24, paddingHorizontal: 24 }}>
         <Rise>
           <Big size={58} style={{ marginTop: 40 }}>{'Choose your\npassword'}</Big>
