@@ -269,19 +269,27 @@ function wizardSteps(review) {
   const list = [
     { title: first ? `Welcome, ${first}` : 'Welcome', text: 'Staffwarden records your working time, and only while you choose to. Here is exactly what it does, step by step.', points: [
       ['shield', `Only for ${co}`, 'Your time and screenshots go only to your company’s Staffwarden account. They aren’t sold or shared with anyone else.'],
-      ['clock', 'Only while the timer runs', cap.auto_start
-        ? 'Nothing is recorded outside your shift.'
-        : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
-    { title: 'You are in control', text: cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
+      cap.always_on
+        ? ['clock', 'Whenever this computer is on', 'Your company tracks this account whenever this computer is on and you are signed in: any hour and any day, also outside your shift and on days off. Nothing is recorded on a break, or while the computer is asleep or off.']
+        : ['clock', 'Only while the timer runs', cap.auto_start
+          ? 'Nothing is recorded outside your shift.'
+          : 'Nothing is recorded before you press Start, on a break, or after you stop.']] },
+    { title: 'You are in control', text: cap.always_on ? 'Your company has set this account to track by itself whenever this computer is on. Your own shift still decides whether you are on time.' : cap.auto_start ? 'Your company has set this account to start tracking by itself once your shift begins.' : 'Nothing is recorded until you press Start.', points: [
       cap.no_breaks
         ? ['cup', 'Your break happens by itself', me && me.break_start && me.break_end ? `There’s no break button on this account. Your timer goes on break by itself at ${ampmTxt(me.break_start)}, and starts again when you’re back after ${ampmTxt(me.break_end)}, or 15 minutes later at the latest.` : 'There’s no break button on this account. If your company sets a break time, the timer goes on break by itself then.']
         : ['cup', 'Breaks are yours', 'Take a break any time and pick why: a short break, lunch, prayer or something personal. Breaks are not counted.'],
       cap.no_breaks ? null : ['list', 'Every break is saved', 'Each one is kept with its start and end, so your day adds up.'],
-      ['moon', 'If the computer sleeps', 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
-      ['gear', 'Opening and closing', cap.auto_start
+      ['moon', 'If the computer sleeps', cap.always_on
+        ? 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. Outside your shift, or after hours asleep, the timer stops at the moment the computer went to sleep and starts again when you open it.'
+        : 'During your shift the timer carries on when it is back; the time it was off counts as work and shows as idle. After your shift, or after hours asleep, the timer stops at the moment the computer went to sleep.'],
+      ['gear', 'Opening and closing', cap.always_on
+        ? 'Staffwarden opens by itself when this computer starts, and your timer starts with it at any time of day. You never need to press Start.'
+        : cap.auto_start
         ? 'Staffwarden opens by itself when this computer starts, and your timer starts with it once a shift begins. You never need to press Start.'
         : 'Staffwarden only opens when this computer starts if you turn that on. Closing the window keeps it in the menu bar; press Stop when you finish.'],
-      cap.no_stop
+      cap.no_stop && cap.always_on
+        ? ['check', 'The timer runs while the computer is on', 'There is no Stop button on this account. Your timer ends when the computer goes to sleep or shuts down; it doesn’t stop if you simply close or quit the app.']
+        : cap.no_stop
         ? ['check', 'The timer ends with your shift', 'There is no Stop button on this account. Your timer ends automatically at the end of your shift; it doesn’t stop if you simply close or quit the app.']
         : ['check', 'A reminder at the end', 'When your shift ends you get a reminder to stop your timer before you shut down. Stop asks “are you sure?” first.']].filter(Boolean) },
     shotsN() === 0
@@ -294,14 +302,16 @@ function wizardSteps(review) {
         settings && settings.blur_shots ? ['eye', 'Blurred first', 'Screenshots are blurred on this computer before they are sent, so only the outline of your work can be seen.'] : null,
         (me && me.capabilities && me.capabilities.no_quit) ? ['clock', 'Open for your whole shift', 'Your company keeps Staffwarden open during your shift, so it can’t be quit until your shift ends. Shutting down your computer still works.'] : null,
         (me && me.capabilities && me.capabilities.lock_on_break) ? ['lock', 'Your screen is covered on a break', 'When a break starts, your screen is covered and the computer locks, so nothing you were working on is left on view while you’re away. Nothing is captured.'] : null,
-        ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
+        cap.idle_shots
+          ? ['cup', 'Never on a break', `While you are on a break or stopped, no screenshots are taken. When you stop using the keyboard and mouse they carry on for ${cap.idle_shots} minutes, then wait until you are back.`]
+          : ['cup', 'Never on a break', 'While you are on a break, idle or stopped, no screenshots are taken.']].filter(Boolean) },
     { title: 'Private windows are blacked out', text: `Before a screenshot is saved, ${hiddenList()} are painted solid black on this computer. The original never leaves your computer.`, points: [
       ['lock', 'Only the private window', 'Only that window is painted black. The rest of the screen is captured as normal.'],
       cap.no_test_shot || cap.hide_shots ? null : ['camera', 'See it for yourself', 'Use Test a screenshot in the menu any time to see exactly what gets captured.'],
       ['warn', 'Message previews', 'Message pop-ups are not windows, so turn off message previews in your notifications.']].filter(Boolean) },
     { title: 'Activity, never keystrokes', text: 'The app measures how much you use your keyboard and mouse, as a percentage. It never records what you type, so passwords and messages are never captured.', points: [
       ['eye', 'Not which apps', 'Which apps or websites you use is not recorded.'],
-      ['moon', `Idle after ${idle} minutes`, `After ${idle} minutes with no keyboard or mouse, your timer keeps running but that time is marked idle, and no screenshots are taken until you are back.`]] },
+      ['moon', `Idle after ${idle} minutes`, `After ${idle} minutes with no keyboard or mouse, your timer keeps running but that time is marked idle, and ${cap.idle_shots ? `screenshots stop once ${cap.idle_shots} minutes have passed without keyboard or mouse` : 'no screenshots are taken until you are back'}.`]] },
     { title: 'Work on your tasks', text: 'Your work comes as tasks in projects. Pick the task before you press Start, so your time counts towards it.', points: [
       ['list', 'Yours first', 'Your own tasks are listed first; overdue ones are marked, and the project fills itself in.'],
       ['check', 'When you finish', settings && settings.task_review_required === false ? 'Starting moves the task to In progress. When you finish, mark it done.' : 'Starting moves the task to In progress. When you finish, press Send for review; a manager or the project lead approves it.'],
@@ -386,9 +396,11 @@ function shortPolicyView() {
   const cap = (me && me.capabilities) || {};
   const shots = shotsN() > 0;
   const points = [
-    ['clock', 'Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
+    cap.always_on
+      ? ['clock', 'Whenever this computer is on', 'Your company tracks this account whenever this computer is on and you are signed in: any hour and any day, also outside your shift. Nothing is recorded on a break, or while the computer is asleep or off.']
+      : ['clock', 'Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start, on a break, or after you stop.'],
     shots
-      ? ['screen', 'Screenshots while you work', `A screenshot is taken ${everyText()}, at random moments. Private and banking windows are blacked out first, on this computer, and it never records what you type.`]
+      ? ['screen', 'Screenshots while you work', `A screenshot is taken ${everyText()}, at random moments. Private and banking windows are blacked out first, on this computer, and it never records what you type.${cap.idle_shots ? ` They carry on for ${cap.idle_shots} minutes after you stop using the keyboard and mouse, and never on a break.` : ''}`]
       : ['eye', 'Time and activity', 'Your working time and keyboard and mouse activity level are recorded — never what you type.'],
     (cap.lock_on_break) ? ['lock', 'Screen covered on breaks', 'When a break starts your screen is covered and the computer locks, so nothing is left on view while you’re away.'] : null,
     ['shield', `Only for ${co}`, 'Your data goes only to your company’s Staffwarden account. It isn’t sold or shared. The full details are a tap away and in Settings.'],
@@ -614,7 +626,7 @@ function buildActs(st) {
   else ctl.append(el('button', { class: 'btn go', id: 'resume', onclick: async () => { err.textContent = ''; const x = await API.resume(); if (x.error) err.textContent = x.error; } }, ico('play'), 'Back to work'));
   if (!cap.no_stop) ctl.append(el('button', { class: 'btn stop', id: 'stop', onclick: (e) => openOverlay('stop', e.currentTarget) }, ico('stop'), 'Stop'));
   if (ctl.children.length) box.append(ctl);
-  if (cap.no_stop) box.append(el('div', { class: 'note', id: 'nostop-note' }, ico('clock'), el('span', {}, 'Ends automatically at the end of your shift. There’s no Stop button on this account.')));
+  if (cap.no_stop) box.append(el('div', { class: 'note', id: 'nostop-note' }, ico('clock'), el('span', {}, cap.always_on ? 'Runs whenever this computer is on. There’s no Stop button on this account.' : 'Ends automatically at the end of your shift. There’s no Stop button on this account.')));
 }
 // your open tasks; the current one can be sent for review from here
 function buildMyTasks(st) {
@@ -999,7 +1011,7 @@ function renderIdle(st) {
   if (!show) { if (box.firstChild) clear(box); return; }
   const mins = st.idleSinceMs ? Math.max(1, Math.round((Date.now() - st.idleSinceMs) / 60000)) : null;
   const paid = !isHourly() || (me.capabilities.hourly && me.capabilities.hourly.pay_idle);
-  const text = `${mins ? `No keyboard or mouse for ${mins} minute${mins === 1 ? '' : 's'}.` : 'No keyboard or mouse for a while.'} ${paid ? 'It still counts, shown as idle time' : 'This time isn’t paid'}, and screenshots wait until you’re back.`;
+  const text = `${mins ? `No keyboard or mouse for ${mins} minute${mins === 1 ? '' : 's'}.` : 'No keyboard or mouse for a while.'} ${paid ? 'It still counts, shown as idle time' : 'This time isn’t paid'}, and ${me.capabilities.idle_shots ? `screenshots carry on until ${me.capabilities.idle_shots} minutes have passed` : 'screenshots wait until you’re back'}.`;
   if (box.firstChild) { const t = box.querySelector('.idletext'); if (t && t.textContent !== text) t.textContent = text; return; }
   box.append(enter(el('div', { class: 'note idl', role: 'alert' }, ico('moon'), el('div', { style: 'flex:1' }, el('b', {}, 'Are you still there?'), el('div', { class: 'idletext' }, text),
     el('div', { class: 'acts2' }, el('button', { class: 'btn sm pri', onclick: () => clear(box) }, 'I’m here'), isHourly() ? el('button', { class: 'btn sm sec', onclick: async () => { const r = await API.stop(); if (r && r.error) toast(r.error); } }, 'Stop for now') : el('button', { class: 'btn sm sec', onclick: (e) => { const p = $('pause'); if (p) openOverlay('reasons', p); else e.currentTarget.blur(); } }, 'Take a break'))))));
@@ -1153,6 +1165,8 @@ API.onStatus((s) => { if ($('hero')) update(s); else lastStatus = s; });
 API.onEvent((e) => {
   if (e.type === 'idle-pause' || e.type === 'sleep-pause') toast('The timer paused itself. That time is not counted. Press Back to work when you are back.');
   if (e.type === 'reconnected') toast(e.note);
+  // what is captured changed (a company rule, a setting): show what changed and ask, now, rather than only on the next Start
+  if (e.type === 'agree-again' && !$('chg-accept') && !$('wz-accept') && !$('wz-next')) boot();
 });
 API.onConfirmStop(() => { if ($('hero') && $('stop') && lastStatus && lastStatus.active) openOverlay('stop', $('stop')); });
 // New or changed projects and tasks (made on the website): reload both, and redraw only if something changed.

@@ -312,6 +312,14 @@ function createApp(opts = {}) {
   // Check in and check out (a company rule): whose attendance comes from pressing Check in rather than from the timer.
   // The same people the timer rules are for; someone paid by the hour never (flexible hours, no attendance).
   const checkInFor = (u) => timerRuled(u) && !!capabilities().check_in;
+  // tracked whenever the computer is on (their own shift still decides late and absent), and screenshots that carry
+  // on for a while after the keyboard and mouse go quiet: both for the people the timer rules apply to. Both are
+  // behind the 'any-time-tracking' release, so the rule sits in the console but does nothing until the company has it.
+  const feature = (k) => !!(opts.tenant && opts.tenant.releasedFeatures && opts.tenant.releasedFeatures().includes(k));
+  const anyTimeFeature = () => feature('any-time-tracking');
+  const alwaysOnFor = (u) => timerRuled(u) && !!capabilities().always_on && anyTimeFeature();
+  const IDLE_SHOT_MIN = 30;
+  const idleShotsFor = (u) => (timerRuled(u) && !!capabilities().idle_shots && anyTimeFeature() ? IDLE_SHOT_MIN : 0);
   // The most people a company can have, set per company in the console (none set = no limit). Everyone
   // switched on counts, invited or not, except the owner. Adding, inviting, importing or switching someone
   // back on past it is refused; lowering it never switches anyone off.
@@ -406,7 +414,7 @@ function createApp(opts = {}) {
       // per-company capabilities (empty for a normal company). The covert flags are never sent to the staff they hide things from.
       // The timer rules (no stop, no breaks, auto-start) are for staff: a manager's or owner's own app and timer keep every control.
       released: opts.tenant && opts.tenant.releasedFeatures ? opts.tenant.releasedFeatures() : [],
-      capabilities: (() => { const c = capabilities(); const mine = !isManager(u), ruled = timerRuled(u); return { hide_shots: !!c.hide_from_staff, no_breaks: ruled && !!c.no_breaks, no_stop: ruled && !!c.no_stop, auto_start: ruled && !!c.auto_start, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, no_how_to: mine && !!c.no_how_to, no_open_web: mine && !!c.no_open_web, lock_on_break: ruled && !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: mine && !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: ruled && !!c.no_quit, check_in: ruled && !!c.check_in, check_in_office: ruled && !!c.check_in && !!c.check_in_office,
+      capabilities: (() => { const c = capabilities(); const mine = !isManager(u), ruled = timerRuled(u); return { hide_shots: !!c.hide_from_staff, no_breaks: ruled && !!c.no_breaks, no_stop: ruled && !!c.no_stop, auto_start: ruled && (!!c.auto_start || (!!c.always_on && anyTimeFeature())), always_on: ruled && !!c.always_on && anyTimeFeature(), idle_shots: ruled && !!c.idle_shots && anyTimeFeature() ? IDLE_SHOT_MIN : 0, silent: mine && !fromApp ? false : !!c.silent, quiet: mine && !!c.quiet, short_intro: mine && !!c.short_intro, no_how_to: mine && !!c.no_how_to, no_open_web: mine && !!c.no_open_web, lock_on_break: ruled && !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: mine && !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: ruled && !!c.no_quit, check_in: ruled && !!c.check_in, check_in_office: ruled && !!c.check_in && !!c.check_in_office,
         // paid by the hour: the desktop app needs a task to start, has no break button and shows the week's hours
         hourly: (() => { const h = hourlyOf(u); return h ? { own_tasks: !!h.own_tasks, pay_idle: !!h.pay_idle, paid_leave: !!h.paid_leave } : null; })() }; })(),
       // for managers and the owner: the timer rules their staff work under (set for the company by Staffwarden)
@@ -415,7 +423,7 @@ function createApp(opts = {}) {
       // someone in the company is paid by the hour: managers, the owner and HR get "Approve hours"
       hourly_people: (isManager(u) || isHR(u)) ? (() => { try { return db.prepare("SELECT COUNT(*) n FROM pay_setup p JOIN users x ON x.id = p.user_id WHERE p.kind = 'hourly' AND x.active = 1").get().n; } catch { return 0; } })() : undefined,
       people_limit: isManager(u) && peopleLimit() != null ? { max: peopleLimit(), used: peopleCount() } : null,
-      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start, quiet: !!c.quiet, short_intro: !!c.short_intro, lock_on_break: !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: !!c.no_quit, apply_managers: !!c.apply_managers, no_how_to: !!c.no_how_to, no_open_web: !!c.no_open_web, check_in: !!c.check_in, check_in_office: !!c.check_in_office }; })() : undefined,
+      staff_rules: isManager(u) ? (() => { const c = capabilities(); return { no_stop: !!c.no_stop, no_breaks: !!c.no_breaks, auto_start: !!c.auto_start || (!!c.always_on && anyTimeFeature()), always_on: !!c.always_on && anyTimeFeature(), idle_shots: !!c.idle_shots && anyTimeFeature(), quiet: !!c.quiet, short_intro: !!c.short_intro, lock_on_break: !!c.lock_on_break, no_tours: !!c.no_tours, web_consent: !!c.web_consent, no_test_shot: !!c.no_test_shot, no_quit: !!c.no_quit, apply_managers: !!c.apply_managers, no_how_to: !!c.no_how_to, no_open_web: !!c.no_open_web, check_in: !!c.check_in, check_in_office: !!c.check_in_office }; })() : undefined,
       // which app builds they are offered: their own pick (stable, or early = the newest right away), and whether their company already gets everything
       update_channel: u.update_channel === 'early' ? 'early' : 'stable',
       update_channel_company: opts.tenant && opts.tenant.desktopRelease && opts.tenant.desktopRelease().channel === 'early' ? 'early' : 'stable',
@@ -646,7 +654,7 @@ function createApp(opts = {}) {
     isRealOwner,
     backupDir: opts.backupDir || null, offsiteLog: opts.offsiteLog || null,
     POLICY_VERSION, db, cfg, route, clientIp, tokenHash, verifyNobody, passwordProblem, now: clockNow, nowIso, emit, emitTo, emitUsers, emitPortal, emitClientUser, onlineNow, publicUrl: opts.publicUrl || null, pushFetch: opts.pushFetch || null, gifFetch: opts.gifFetch || null, releaseKey: opts.releaseKey, smtpOptions: opts.smtpOptions || null, publicClient, managersOf, sweepNotify, audit, publicUser, shotPolicy, SHOT_WINDOWS, SHOTS_MAX, effective, teamSettings, companyBlackout, extraBlackout, BLACKOUT_KEYS, shotDir, hashPassword, verifyPassword, newToken, PAUSE_REASONS,
-    isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, timerRuled, checkInFor, hourlyOf, hideShotsFrom,
+    isManager, isHR, needHR, hrDir, needConsent, needConsentNow, needManager, cmpVersion, POLICY_CHANGES, needOwner, canSee, visibleUsers, notJoined, desktopLive, targetUser, managedTeamIds, touch, removeShots, purgeOld, sweepStale, vault, shotWrite, shotRead, shotStats, secureShots, shotKeys, capabilities, timerRuled, checkInFor, alwaysOnFor, idleShotsFor, hourlyOf, hideShotsFrom,
     peopleLimit, peopleCount, needRoom,
     saveSetting, defaults, T, MAX_BODY, clockNow, listDownloads: () => listDownloads(), downloadsFor: (u) => downloadsFor(u), latestApp: (p, a, c) => latestApp(p, a, c), desktopGate: (u) => desktopGate(u), tryUser: (req) => { try { const x = authUser(req); return x && x.kind !== 'client' ? x : null; } catch { return null; } },
     // set when this company runs on the shared Staffwarden service (one app per company): its account and

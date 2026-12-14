@@ -50,6 +50,15 @@
 //                    A check-out not pressed is made at the end of the shift, marked as made by itself.
 //   check_in_office  with check_in: a check-in counts only from a work location (office network or "I'm at the office"),
 //                    like the timer's location check; remote workers and approved remote days check in anywhere.
+//   always_on        the timer runs whenever the person's computer is on and they are signed in: any hour, any day.
+//                    Desktop app (starts by itself on opening, on waking and on a new day; no stop at the end of the
+//                    shift) + server (attendance: with the timer running before the shift, someone "arrives" at the
+//                    first moment at or after their shift's start that they are at the computer, not when the timer
+//                    began). Their own shift still decides late and absent. Time outside the shift counts as work.
+//                    It widens what is recorded, so every person is shown it and agrees again before it applies.
+//   idle_shots       screenshots carry on for 30 minutes after the keyboard and mouse go quiet (people on calls),
+//                    then wait as before. Desktop app (takes them) + server (accepts them, for 30 minutes only).
+//                    Never on a break. Also shown to every person, who agrees again before it applies.
 //   lock_on_break    desktop app only: when a break starts, every screen is covered and the computer is
 //                    locked, so nothing sensitive is left visible while the person is away. A protection,
 //                    not monitoring: it captures nothing and is shown to staff plainly.
@@ -63,6 +72,8 @@ const FLAGS = {
   hide_from_staff: { def: false, owner: false, label: 'Hide screenshots from staff' },
   silent: { def: false, owner: false, label: 'Capture without a notice' },
   auto_start: { def: false, owner: true, label: 'Start when the laptop opens' },
+  always_on: { def: false, owner: true, label: 'Track whenever the laptop is on' },
+  idle_shots: { def: false, owner: true, label: 'Screenshots while idle' },
   no_stop: { def: false, owner: true, label: 'Staff can’t stop the timer' },
   no_breaks: { def: false, owner: true, label: 'No break button' },
   quiet: { def: false, owner: true, label: 'No notifications' },

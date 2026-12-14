@@ -310,7 +310,20 @@ function createCalc(ctx) {
     const expected = planned ? dailyTargetMin(u, day) * 60 : 0;
     const hasWork = m.worked_secs > 0 || m.running;
     let lateBy = 0;
-    if (m.first_start) {
+    // Tracked whenever the computer is on: the timer has often been running since long before the shift, so when it
+    // started says nothing about being on time. Someone arrives at the first moment, at or after their shift's start,
+    // that they are at the computer: timer running, not idle, not away and not on a break.
+    const anyTime = !ckOn && planned && !!(ctx.alwaysOnFor && ctx.alwaysOnFor(u));
+    let arrived = null;
+    if (anyTime) {
+      const rs = relMin(u, shiftStartMin(u, day));
+      for (const g of m.segs || []) { if (g[2] !== 'w' || g[1] <= rs) continue; arrived = Math.max(g[0], rs); break; }
+      if (arrived != null) {
+        lateBy = arrived - rs <= cfg.graceMin ? 0 : arrived - rs;
+        m = { ...m, first_start: T.iso(T.dayWindow(day, tz)[0] + arrived * 60000) };
+      }
+    }
+    if (!anyTime && m.first_start) {
       const fsMs = Date.parse(m.first_start);
       const startedToday = T.localDay(fsMs, tz) === day;
       if (startedToday) lateBy = Math.max(0, T.localMinOfDay(fsMs, tz) - relMin(u, shiftStartMin(u, day)));
@@ -326,6 +339,11 @@ function createCalc(ctx) {
     let status;
     if (before) status = 'before';
     else if (day > today) status = hol ? 'holiday' : lv ? 'leave' : !workday ? 'off' : 'upcoming';
+    // any time: the shift is under way and they have not been at the computer since it began, whatever ran before it
+    else if (anyTime && arrived == null && hasWork && day === today && (() => {
+      const nm = T.localMinOfDay(now, tz), rs = relMin(u, shiftStartMin(u, day));
+      return nm >= rs + cfg.graceMin && nm < rs + ((shiftEndMin(u, day) - shiftStartMin(u, day) + 1440) % 1440 || 1440);
+    })()) status = 'not_started';
     else if (hasWork) status = planned && lateBy > 0 ? 'late' : 'present';
     else if (hol) status = 'holiday';
     else if (lv) status = 'leave';

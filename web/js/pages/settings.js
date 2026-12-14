@@ -309,9 +309,11 @@ function staffRules() {
   const r = S.me && S.me.staff_rules;
   if (!r) return '';
   const on = [
-    r.no_stop && ['clock', 'Staff can’t stop the timer', 'There’s no Stop button. The timer stops by itself at the end of each person’s shift.'],
+    r.no_stop && ['clock', 'Staff can’t stop the timer', r.always_on ? 'There’s no Stop button. The timer stops when the computer sleeps or shuts down.' : 'There’s no Stop button. The timer stops by itself at the end of each person’s shift.'],
     r.no_breaks && ['pause', 'No break button', 'Staff can’t start or end breaks. The scheduled break happens by itself and ends when they’re back, or 15 minutes after it.'],
-    r.auto_start && ['repeat', 'Starts with the computer', 'The desktop app opens at sign-in and starts the timer once per shift.'],
+    r.always_on && ['repeat', 'Tracked whenever the computer is on', 'The timer starts by itself whenever a person’s computer is on and they are signed in, at any hour and on any day. Their own shift still decides late and absent: they are on time if they are at the computer when it starts. Time outside the shift counts as work.'],
+    r.auto_start && !r.always_on && ['repeat', 'Starts with the computer', 'The desktop app opens at sign-in and starts the timer once per shift.'],
+    r.idle_shots && ['camera', 'Screenshots while idle', 'Screenshots carry on for 30 minutes after the keyboard and mouse go quiet, then wait until the person is back. Never on a break.'],
     r.quiet && ['bell', 'No notifications for staff', 'Staff get no pop-ups from the app and aren’t asked to turn notifications on.'],
     r.lock_on_break && ['lock', 'Screen locks on breaks', 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left on view while staff are away. It captures nothing.'],
     r.web_consent && ['help', 'Staff agree on the website', 'New staff read what’s recorded and agree once on the website; the desktop app then opens straight to the timer.'],

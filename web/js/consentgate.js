@@ -20,9 +20,9 @@ function points() {
   const n = me.shots_per_10 ?? s.shots_per_10 ?? 2;
   const every = shotsWords(n, me.shots_window ?? s.shots_window);
   return [
-    ['Only while the timer runs', cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start in the desktop app, on a break, or after you stop.'],
+    [cap.always_on ? 'Whenever your computer is on' : 'Only while the timer runs', cap.always_on ? 'Your company tracks this account whenever your computer is on and you are signed in to the desktop app: any hour and any day, also outside your shift. The timer starts by itself. Nothing is recorded on a break, or while the computer is asleep or off.' : cap.auto_start ? 'Nothing is recorded outside your shift.' : 'Nothing is recorded before you press Start in the desktop app, on a break, or after you stop.'],
     n > 0
-      ? ['Screenshots while you work', `A screenshot is taken ${every}, at random moments. Private and banking windows are blacked out first, on your computer, and it never records what you type.`]
+      ? ['Screenshots while you work', `A screenshot is taken ${every}, at random moments. Private and banking windows are blacked out first, on your computer, and it never records what you type.${cap.idle_shots ? ` They carry on for ${cap.idle_shots} minutes after you stop using the keyboard and mouse, and never on a break.` : ''}`]
       : ['Time and activity', 'Your working time and keyboard and mouse activity level are recorded — never what you type.'],
     cap.lock_on_break ? ['Screen covered on breaks', 'When a break starts your screen is covered and the computer locks, so nothing is left on view while you’re away.'] : null,
     ['Only for ' + co, 'Your data goes only to your company’s Staffwarden account. It isn’t sold or shared. The full details are in the desktop app under Settings → How it works.'],

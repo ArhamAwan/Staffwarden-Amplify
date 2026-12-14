@@ -74,7 +74,9 @@ export async function mountCapabilities(api, slug, c) {
     hide_from_staff: 'Staff don’t see their own screenshots or the gallery. Enforced on the server, not just hidden.',
     silent: 'No capture sound, flash or reminder in the desktop app.',
     auto_start: 'The app opens with the computer and starts the timer once per shift.',
-    no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift.',
+    always_on: 'The timer starts by itself whenever a person’s computer is on and they are signed in: any hour, any day, days off included. Each person keeps their own shift, which still decides late and absent: someone is on time if they are at the computer when their shift starts. Time outside the shift counts as work. Staff see it in the desktop app’s “How it works” screen; there is no new question to answer. Needs the “Track whenever the laptop is on” release and desktop app 0.9.77 or newer.',
+    idle_shots: 'Screenshots carry on for 30 minutes after the keyboard and mouse go quiet (for people on calls), then wait until the person is back. Never on a break. Staff see it in the desktop app’s “How it works” screen; there is no new question to answer. Needs the “Track whenever the laptop is on” release.',
+    no_stop: 'There is no Stop button. The timer stops by itself at the end of the shift (with “Track whenever the laptop is on”: when the computer sleeps or shuts down).',
     no_breaks: 'Staff can’t start or end a break themselves. The scheduled break happens by itself, and the timer starts again when they’re back (or 15 minutes after the break ends).',
     quiet: 'No app notifications for staff — screenshots, idle, tasks, updates. The owner’s boosts still show.',
     lock_on_break: 'When a break starts, the screen is covered and the computer locks, so nothing sensitive is left visible while the person is away. A protection, not monitoring — it captures nothing. Staff are told plainly.',
@@ -108,6 +110,11 @@ export async function mountCapabilities(api, slug, c) {
         flags.auto_start = true; flags.no_stop = true;
       }
       if (k === 'check_in_office' && on) flags.check_in = true;
+      // tracking around the clock records more than staff agreed to: say so before it is switched on
+      if (k === 'always_on' && on) {
+        if (!await confirmDlg({ title: 'Track whenever the laptop is on?', text: `${esc(c.name)}’s staff will be tracked whenever their computer is on and they are signed in, <b>also outside their shift and on days off</b>, and that time counts as work. <b>Start when the laptop opens</b> goes on with it.`, action: 'Turn on', safe: true })) return;
+        flags.auto_start = true;
+      }
       flags[k] = on;
       if (k === 'check_in' && !on) flags.check_in_office = false;
       host.querySelectorAll('.cx-sw').forEach((x) => x.setAttribute('aria-checked', String(!!flags[x.dataset.k])));

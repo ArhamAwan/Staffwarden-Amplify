@@ -307,12 +307,16 @@ function build() {
       if (e.type === 'started' && e.offline) notify('Timer started offline', 'There is no internet right now. Your time is saved on this computer and sent to Staffwarden as soon as you are back online.', false);
       if (e.type === 'switch-refused') notify('Task not changed', `Staffwarden kept your timer on the earlier task: ${String(e.message).replace(/\.?$/, '.')}`, false);
       if (e.type === 'start-refused') notify('Timer stopped', `Staffwarden did not accept the timer you started while offline: ${String(e.message).replace(/\.?$/, ".")} That time was not counted.`, false);
-      if (e.type === 'idle-start') notify('You seem to be away', `No keyboard or mouse for ${mins(e.idleSecs)} min. Your timer is still running and this time is marked idle. No screenshots are taken until you're back.`, false);
+      if (e.type === 'idle-start') notify('You seem to be away', `No keyboard or mouse for ${mins(e.idleSecs)} min. Your timer is still running and this time is marked idle. ${tracker && tracker.idleShotsSecs ? `Screenshots carry on until ${Math.round(tracker.idleShotsSecs / 60)} minutes have passed without keyboard or mouse.` : `No screenshots are taken until you're back.`}`, false);
       if (e.type === 'away-stopped') notify('Timer stopped', `Your computer went to sleep at ${ampmAt(e.atMs)}${e.why === 'long' ? ' and stayed asleep for hours' : e.why === 'off-shift' ? ', outside your shift' : ''}, so the timer was stopped then. Start it again when you're working.`, false);
       if (e.type === 'away-resumed') notify('Timer continued', `Your computer was asleep for ${mins(e.gapSecs)} min. That time counts as work and shows as idle. Your timer is running again.`, false);
       if (e.type === 'reconnected') notify('Timer reconnected', e.note, false);
       // auto_start tries again only after the shift-end stop (the next shift). A stop the person chose stays stopped until the app is next opened or signed in.
       if (e.type === 'stopped' && e.reason === 'shift_end') autoStarted = false;
+      // The computer slept into another day, for hours, or outside the shift, and the session was ended where it went
+      // to sleep. That was not the person's choice, so the timer may start by itself again (it used to stay off until
+      // the app or the computer was restarted, which is why a laptop that was only closed did not start the next day).
+      if (e.type === 'away-stopped') { autoStarted = false; setTimeout(maybeAutoStart, 1500); }
       // the screen cover on a break (the lock_on_break rule), removed when the break ends
       if (['paused', 'resumed', 'stopped', 'started'].includes(e.type)) syncBreakCover();
       if (win && !win.isDestroyed()) win.webContents.send('event', e);
@@ -416,14 +420,20 @@ function endOnWake(sleptAt, wokeAt) {
   if (wokeAt - sleptAt >= LONG_SLEEP_MS) return 'long';
   // paid by the hour: time asleep isn't paid, so a session ends where the computer went to sleep (15 minutes' grace)
   if (isHourly()) return wokeAt - sleptAt >= 15 * 60000 ? 'off-shift' : false;
+  // tracked at any hour: a short sleep outside the shift is let go; a longer one ends the session where it went to sleep
+  if (alwaysOn()) return inShift(sleptAt) || wokeAt - sleptAt < 15 * 60000 ? false : 'off-shift';
   return inShift(sleptAt) ? false : 'off-shift';
 }
 const ampmAt = (ms) => { const tz = (user && user.tz_offset_min != null) ? user.tz_offset_min : -new Date().getTimezoneOffset(); const d = new Date(ms + tz * 60000); return ampm(d.getUTCHours() * 60 + d.getUTCMinutes()); };
 
 // Paid by the hour: flexible hours, so no shift at all here (no shift end, no reminders, no shift window)
 const isHourly = () => !!(caps && caps.hourly);
+// A company rule: tracked whenever this computer is on and the person is signed in, at any hour and on any day.
+// The person's own shift still decides late and absent (on the server); here there is simply no shift end. It only
+// applies once the person has seen it and agreed (user.consented covers what is captured now).
+const alwaysOn = () => !!(caps && caps.always_on) && !!(user && user.consented) && !isHourly();
 function shiftState(nowMs = Date.now()) {
-  if (!user || !user.shift_end || isHourly()) return { over: false };
+  if (!user || !user.shift_end || isHourly() || alwaysOn()) return { over: false };
   const tz = user.tz_offset_min ?? -new Date().getTimezoneOffset();
   const local = new Date(nowMs + tz * 60000);
   const nowMin = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -984,6 +994,7 @@ async function loadSettings() {
   applyPrivacySettings(settings);
   return settings;
 }
+let askedToAgree = null;
 function applyUser(u) {
   user = u;
   caps = (u && u.capabilities) || {};
@@ -992,6 +1003,15 @@ function applyUser(u) {
   // is replaced with an informational line (see trayMenu and the renderer's Settings sheet). It also
   // starts the timer itself, once per shift, rather than waiting for the person to press Start.
   if (caps.auto_start && !config.openAtLogin) setOpenAtLogin(true);
+  // What is captured changed and the person has to agree again (or has never agreed): bring the window forward with
+  // what changed, once per change. In a company where the timer starts by itself nobody presses Start, so without
+  // this the question was never seen and the timer simply never started.
+  const needs = !!(u && u.id && !u.consented);
+  const askKey = needs ? JSON.stringify([u.policy_version, ((u.policy_changes && u.policy_changes.settings) || []).map((l) => `${l.key}:${l.to}`)]) : null;
+  if (needs && askKey !== askedToAgree) { askedToAgree = askKey; setTimeout(() => { showWin(); if (win && !win.isDestroyed()) win.webContents.send('event', { type: 'agree-again' }); }, 400); }
+  if (!needs) askedToAgree = null;
+  // screenshots that carry on while idle: only once the person's agreement covers it
+  if (tracker) tracker.idleShotsSecs = caps.idle_shots && u && u.consented ? Math.max(60, Math.min(3600, Number(caps.idle_shots) * 60 || 1800)) : 0;
   maybeAutoStart();
   if (u && u.id) keepBoot({ user: u });
   if (u && u.id) { config.owner = `${String(config.serverUrl || '').replace(/\/+$/, '')}|${u.id}`; if (queue) queue.setOwner(config.owner); }
@@ -1026,12 +1046,14 @@ function keepAwake() {
 // tries again (on the next sign-in, or the next periodic refresh) until screen permission is granted and
 // the shift has begun; it never fires again after a stop until the next shift (shiftState().over is
 // false again) so an end-of-shift auto-stop is not immediately undone.
-let autoStarted = false;
+let autoStarted = false, autoStartedDay = null;
 function maybeAutoStart() {
+  // a new work day is a new shift: one start by itself per day, however the day before ended
+  if (autoStarted && tracker && autoStartedDay && tracker.today() !== autoStartedDay) autoStarted = false;
   if (autoStarted || !caps.auto_start || !tracker || !config.token) return;
   if (!user || !user.consented || tracker.status().active) return;
   if (screenPermission() !== 'granted' || shiftState().over) return;
-  autoStarted = true;
+  autoStarted = true; autoStartedDay = tracker.today();
   loadSettings().then(() => {
     tracker.configure(settings ? { idleLimitSecs: settings.idle_limit_min * 60, activeWindowSecs: settings.active_window_secs } : {});
     return tracker.start(null, null);
@@ -1231,6 +1253,11 @@ app.whenReady().then(() => {
   if (config.token) { client.me().then(applyUser).catch(() => {}); loadSettings().catch(() => {}); }
   powerMonitor.on('shutdown', (e) => { if (tracker && tracker.status().active) { e.preventDefault(); onShutdown().finally(() => app.quit()); } else { shuttingDown = true; quitting = true; } });   // never holds up a shutdown (no_quit included)
   win.on('session-end', () => { onShutdown(); });   // Windows
+  // tracked whenever the computer is on: opening the lid or unlocking is "the laptop is open" again, so a timer the
+  // person stopped (where that is allowed) or that ended with the sleep starts by itself once more
+  const reopened = () => { if (alwaysOn()) { autoStarted = false; setTimeout(maybeAutoStart, 3000); } };
+  powerMonitor.on('resume', reopened);
+  powerMonitor.on('unlock-screen', reopened);
   setInterval(shiftNudge, 60000);
   setInterval(breakNudge, 60000);
   setInterval(breakGraceTick, 15000);

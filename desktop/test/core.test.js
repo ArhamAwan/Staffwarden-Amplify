@@ -283,6 +283,28 @@ test('Tracker: stopping needs no confirmation in the engine, but a stop always e
   assert.equal(await r.tracker.resume(), false);
 });
 
+test('Tracker: with the company rule, screenshots carry on for 30 minutes after the keyboard goes quiet, then wait; never on a break', async () => {
+  const leftAt = Date.parse('2026-10-23T08:20:00Z'), backAt = Date.parse('2026-10-23T09:40:00Z');
+  const r = rig({ idle: (clock) => (clock < leftAt || clock >= backAt ? 0 : Math.floor((clock - leftAt) / 1000)), shotsPer10: 3 });
+  r.tracker.configure({ idleLimitSecs: 600 });
+  r.tracker.idleShotsSecs = 1800;
+  await r.tracker.start(null);
+  await r.run(99 * 60);                               // 08:00 to 09:39: left at 08:20, still away
+  assert.equal(r.tracker.status().idle, true, 'still marked idle after 10 minutes, as before');
+  // sent already, or still waiting to be sent
+  const all = () => [...r.calls.filter((c) => c[0] === 'shot').map((c) => c[1]), ...r.queue.items.filter((x) => x.type === 'screenshot').map((x) => x.taken_at)];
+  const shots = all();
+  const between = (a, b) => shots.filter((x) => x >= `2026-10-23T${a}:00.000Z` && x < `2026-10-23T${b}:00.000Z`).length;
+  assert.ok(between('08:20', '08:50') >= 6, 'they carried on through the first 30 minutes of quiet: ' + between('08:20', '08:50'));
+  assert.equal(between('08:50', '09:40'), 0, 'and stopped once 30 minutes had passed');
+  await r.run(11 * 60);                               // back at 09:40
+  assert.ok(all().filter((x) => x >= '2026-10-23T09:40:00.000Z').length > 0, 'capturing again once back');
+  const before = r.shotsTaken;
+  await r.tracker.pause({ reason: 'break' });
+  await r.run(20 * 60);
+  assert.equal(r.shotsTaken, before, 'nothing on a break, rule or no rule');
+});
+
 test('Tracker: walking away does NOT pause the timer; the stretch is marked idle and has no screenshots', async () => {
   const leftAt = Date.parse('2026-10-23T08:20:00Z'), backAt = Date.parse('2026-10-23T08:50:00Z');
   const r = rig({ idle: (clock) => (clock < leftAt || clock >= backAt ? 0 : Math.floor((clock - leftAt) / 1000)), shotsPer10: 3 });

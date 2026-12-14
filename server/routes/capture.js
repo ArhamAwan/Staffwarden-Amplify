@@ -57,8 +57,12 @@ module.exports = (ctx) => {
     need(entry, 409, 'The timer was not running when this screenshot was taken');
     const paused = db.prepare('SELECT 1 FROM pauses WHERE entry_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at > ?)').get(entry.id, takenAt, takenAt);
     need(!paused, 409, 'The timer was paused when this screenshot was taken');
-    const idle = db.prepare('SELECT 1 FROM idle_periods WHERE entry_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at > ?)').get(entry.id, takenAt, takenAt);
-    need(!idle, 409, 'The person was idle when this screenshot was taken');
+    const idle = db.prepare('SELECT started_at FROM idle_periods WHERE entry_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at > ?)').get(entry.id, takenAt, takenAt);
+    // A company can let screenshots carry on for a while after the keyboard and mouse go quiet (people on calls).
+    // The person has been shown that and agreed to it; past that stretch, idle means no screenshot, as for everyone.
+    const idleFor = ctx.idleShotsFor ? ctx.idleShotsFor(user) : 0;
+    const idleOk = !!idle && idleFor > 0 && Date.parse(takenAt) - Date.parse(idle.started_at) <= (idleFor + 1) * 60000;
+    need(!idle || idleOk, 409, 'The person was idle when this screenshot was taken');
     need(ctx.shotPolicy(user).per_10 > 0, 403, 'Screenshots are turned off for you');
     const privacy = body.privacy == null ? null : body.privacy;
     need(privacy === null || privacy === 'partial' || privacy === 'full', 400, 'privacy must be partial or full');

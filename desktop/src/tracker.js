@@ -35,6 +35,9 @@ class Tracker {
   }) {
     Object.assign(this, { client, queue, capture, idleSecs, now, rng, idleLimitSecs, slotMs, shotsPer10, shotsWindowMin, store, tzOffsetMin, uploadEveryMs, pingEveryMs, onEvent, endOnWake });
     this.idleSince = null;      // set while idle with the timer still running
+    // A company rule (shown to the person, who agreed to it): screenshots carry on for this long after the keyboard
+    // and mouse go quiet, for people on calls. 0 = none while idle, as for everyone else.
+    this.idleShotsSecs = 0;
     // Works on another device (an iPad, say): this computer's keyboard and mouse say nothing about the work,
     // so idle is not marked and activity is not measured. Screenshots follow the person's own setting.
     this.otherDevice = !!otherDevice;
@@ -281,12 +284,13 @@ class Tracker {
   // when input actually stopped) and anything captured since then is dropped.
   startIdle(atMs) {
     const at = Math.max(atMs, this.cur ? this.cur.s : atMs);
-    const dropped = this.queue.purgeShotsSince(iso(at));
+    // (not with the company's idle-screenshots rule: those minutes are inside the stretch that is still captured)
+    const dropped = this.idleShotsSecs > 0 ? 0 : this.queue.purgeShotsSince(iso(at));
     if (dropped) { const st = this.dayStats(at); st.shots = Math.max(0, st.shots - dropped); }
     this.closeCur(at);
     this.openCur('iw', at, { reason: 'idle', auto: true });
     this.idleSince = at;
-    this.shotTimes = this.shotTimes.filter((x) => x < at);
+    if (!(this.idleShotsSecs > 0)) this.shotTimes = this.shotTimes.filter((x) => x < at);
     this.queue.add({ type: 'idle', state: 'start', at: iso(at) });
     this.persist(true);
     this.onEvent({ type: 'idle-start', atMs: at, idleSecs: Math.round((this.now() - at) / 1000) });
@@ -410,7 +414,8 @@ class Tracker {
       if (due.length) {
         this.shotTimes = this.shotTimes.filter((x) => x > t);
         // no screenshots while idle, and none in the last seconds before idle is noticed
-        if (this.otherDevice || (this.idleSince == null && idle < this.idleLimitSecs)) for (let i = 0; i < due.length; i++) await this.shoot(t);
+        // (with the company's idle-screenshots rule: they carry on until the keyboard and mouse have been quiet that long)
+        if (this.otherDevice || (this.idleSince == null && idle < this.idleLimitSecs) || this.idleShotsOk(idle)) for (let i = 0; i < due.length; i++) await this.shoot(t);
       }
 
       if (t - this.lastUploadAt >= this.uploadEveryMs) {      // keep the dashboard current without waiting for the slot to end
@@ -425,10 +430,12 @@ class Tracker {
     this.persist();
   }
 
+  idleShotsOk(idle) { return this.idleShotsSecs > 0 && idle < this.idleShotsSecs; }
+
   async shoot(t) {
     try {
       const shots = await this.capture();
-      if (this.mode !== 'running' || this.idleSince != null) return; // paused, stopped or idle while the capture was in flight: discard it
+      if (this.mode !== 'running' || (this.idleSince != null && !this.idleShotsOk(this.idleSecs()))) return; // paused, stopped or idle while the capture was in flight: discard it
       for (const s of shots) {
         this.queue.addScreenshot({ slot_start: iso(slotStart(t, this.slotMs)), taken_at: iso(t), buf: s.buf, thumb: s.thumb, privacy: s.privacy || null });
       }
