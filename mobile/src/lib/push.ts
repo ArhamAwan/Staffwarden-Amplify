@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
+import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as Device from 'expo-device';
 import { router } from 'expo-router';
-import { api, getSession } from './api';
+import { api, ApiError, getSession } from './api';
 import { delItem, getItem, setItem } from './store';
 
 // Alerts on this phone. The phone asks Apple or Google for an address, and the company's server sends to it.
@@ -12,7 +13,7 @@ const TOKEN = 'sw.push', SECRET = 'sw.pushkey';
 const native = Platform.OS !== 'web';
 // Expo Go (the app used to try things out) cannot receive pushes, and warns if the push library is even loaded.
 // So the library is only loaded in the real app, the first time it is needed.
-const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const inExpoGo = isRunningInExpoGo();   // the same test the push library itself uses
 export const pushWorksHere = native && !inExpoGo;
 type Lib = typeof import('expo-notifications');
 let lib: Lib | null = null;
@@ -49,7 +50,10 @@ export async function enablePush(): Promise<{ ok: boolean; why?: string }> {
     await setItem(TOKEN, token);
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, why: e && e.offline ? 'No connection. Try again when you are online.' : (e && e.message) || 'Alerts could not be turned on.' };
+    // what the phone or the server said goes to the log; the person gets a sentence they can act on
+    if (__DEV__) console.warn('[push]', e);
+    if (e instanceof ApiError) return { ok: false, why: e.offline ? 'No connection. Try again when you are online.' : e.status === 404 ? 'Your company’s Staffwarden needs an update before alerts work on phones.' : e.message };
+    return { ok: false, why: 'Alerts could not be turned on on this phone. Nothing else is affected.' };
   }
 }
 // works with or without a session: the phone proves itself with the key it registered with
