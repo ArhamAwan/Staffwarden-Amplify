@@ -25,6 +25,11 @@ export const useAnnouncements = () => useGet<any[]>(['announcements'], '/api/ann
 export const useTimeOff = (on = true) => useGet<any[]>(['timeoff', 'pending'], '/api/timeoff?status=pending', { enabled: on });
 export const useUserDay = (id: number | null, day?: string | null) => useGet(['day', id, day || 'today'], `/api/users/${id}/day${day ? `?day=${day}` : ''}`, { enabled: !!id, every: 60_000 });
 export const usePerformance = (on = true) => useGet(['performance'], '/api/performance', { enabled: on });
+// projects and the tasks across them, for managers and the owner (the server shows each only what they may see)
+export const useProjects = (all = false, on = true) => useGet<any[]>(['projects', all], `/api/projects${all ? '?all=1' : ''}`, { every: 5 * 60_000, enabled: on });
+export const useProject = (id: number) => useGet<any>(['project', id], `/api/projects/${id}`, { enabled: id > 0 });
+export const useTeamTasks = (on = true) => useGet<any[]>(['tasks', 'team'], '/api/tasks?assignee=all&done_days=1', { every: 5 * 60_000, enabled: on });
+export const useTask = (id: number) => useGet<any>(['task', id], `/api/tasks/${id}`, { enabled: id > 0 });
 export const usePrefs = () => useGet(['prefs'], '/api/me/notify-prefs');
 
 export const weekOf = (day: string | undefined, start: string) => (day ? { from: weekStart(day, start), to: addDays(weekStart(day, start), 6) } : { from: null, to: null });

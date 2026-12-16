@@ -35,6 +35,9 @@ function Nav() {
         <Stack.Screen name="alerts" />
         <Stack.Screen name="me" />
         <Stack.Screen name="person/[id]" />
+        <Stack.Screen name="work/index" />
+        <Stack.Screen name="work/project/[id]" />
+        <Stack.Screen name="work/task/[id]" />
         <Stack.Screen name="shots/[id]" />
         <Stack.Screen name="shot/[id]" options={{ animation: 'fade', presentation: 'modal' }} />
       </Stack.Protected>

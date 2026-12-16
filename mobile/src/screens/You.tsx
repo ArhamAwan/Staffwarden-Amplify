@@ -6,10 +6,18 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { disablePush, enablePush, pushIsOn, pushWorksHere } from '../lib/push';
-import { useAlerts, useLeaderboard, useMyDash, usePrefs } from '../lib/hooks';
+import { useAlerts, useLeaderboard, useMyDash, usePrefs, useProjects, useTeamTasks } from '../lib/hooks';
 import { C } from '../lib/theme';
 import { Avatar, Card, CardTitle, ErrorText, Lead, Row, Screen, Sw, Tx } from '../ui/kit';
 
+// what the Projects and tasks row says: projects, open tasks, late ones
+function workSub(projects: any[] | undefined, tasks: any[] | undefined): string {
+  if (!projects || !tasks) return 'Where each project stands';
+  const open = tasks.filter((t) => t.status !== 'done'), late = open.filter((t) => t.overdue).length;
+  const active = projects.filter((p) => p.status === 'active' && !p.archived).length;
+  const bits = [active ? `${active} ${active === 1 ? 'project' : 'projects'}` : 'No projects yet', `${open.length} open ${open.length === 1 ? 'task' : 'tasks'}`, late ? `${late} late` : null];
+  return bits.filter(Boolean).join(' · ');
+}
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 export default function You() {
   const a = useAuth();
@@ -19,6 +27,8 @@ export default function You() {
   const lb = useLeaderboard();
   const alerts = useAlerts();
   const dash = useMyDash(!isManager).data;
+  const projects = useProjects(true, isManager).data;
+  const tasks = useTeamTasks(isManager).data;
   const [push, setPush] = useState(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
@@ -50,9 +60,10 @@ export default function You() {
         </View>
       </Card>
       <Card tight i={1}>
-        {isManager && me.tracks_time ? <Row first lead={<Lead icon="grid" />} title="My own day" sub="Your hours, breaks and activity" chevron onPress={() => router.push('/me')} /> : null}
-        {me.leaderboard !== false ? <Row first={!(isManager && me.tracks_time)} lead={<Lead icon="cup" />} title="Leaderboard" sub={mine && mine.place ? `${nth(mine.place)} this week` : 'This week'} chevron onPress={() => router.push('/leaderboard')} /> : null}
-        <Row first={me.leaderboard === false && !(isManager && me.tracks_time)} lead={<Lead icon="bell" />} title="Alerts" sub={alerts.data?.unread ? `${alerts.data.unread} new` : 'Nothing new'} chevron onPress={() => router.push('/alerts')} />
+        {isManager ? <Row first lead={<Lead icon="tasks" />} title="Projects and tasks" sub={workSub(projects, tasks)} chevron onPress={() => router.push('/work')} /> : null}
+        {isManager && me.tracks_time ? <Row lead={<Lead icon="grid" />} title="My own day" sub="Your hours, breaks and activity" chevron onPress={() => router.push('/me')} /> : null}
+        {me.leaderboard !== false ? <Row first={!isManager} lead={<Lead icon="cup" />} title="Leaderboard" sub={mine && mine.place ? `${nth(mine.place)} this week` : 'This week'} chevron onPress={() => router.push('/leaderboard')} /> : null}
+        <Row first={me.leaderboard === false && !isManager} lead={<Lead icon="bell" />} title="Alerts" sub={alerts.data?.unread ? `${alerts.data.unread} new` : 'Nothing new'} chevron onPress={() => router.push('/alerts')} />
         {!isManager && dash?.kpis?.activity_pct != null ? <Row lead={<Lead icon="bolt" />} title="Activity today" sub={`${dash.kpis.activity_pct}% of tracked time with keyboard or mouse`} /> : null}
       </Card>
       <Card i={2} style={{ paddingBottom: 6 }}>

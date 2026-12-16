@@ -344,14 +344,14 @@ export function WeekBars({ items, height = 96 }: { items: { label: string; value
   );
 }
 // a thin bar that fills to its share when it first shows, and slides to the new share when the number changes
-export function Meter({ pct }: { pct: number }) {
+export function Meter({ pct, tone }: { pct: number; tone?: 'warn' }) {
   const reduced = useReducedMotion();
   const to = Math.max(0, Math.min(100, pct || 0));
   const shown = useContext(Shown);
   const p = useSharedValue(reduced ? to : 0);
   useEffect(() => { if (reduced) p.value = to; else if (shown) p.value = withDelay(200, withTiming(to, { duration: 600, easing: EASE })); }, [p, reduced, to, shown]);
   const fill = useAnimatedStyle(() => ({ width: `${p.value}%` }));
-  return <View style={{ height: 5, borderRadius: 3, backgroundColor: C.track, marginTop: 7, overflow: 'hidden' }}><Animated.View style={[{ height: '100%', borderRadius: 3, backgroundColor: C.violet }, fill]} /></View>;
+  return <View style={{ height: 5, borderRadius: 3, backgroundColor: C.track, marginTop: 7, overflow: 'hidden' }}><Animated.View style={[{ height: '100%', borderRadius: 3, backgroundColor: tone === 'warn' ? C.amber : C.violet }, fill]} /></View>;
 }
 const ACircle = Animated.createAnimatedComponent(Circle);
 // a ring that draws itself round to its share
