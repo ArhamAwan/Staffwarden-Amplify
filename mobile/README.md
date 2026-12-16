@@ -64,6 +64,18 @@ Before the first store build, decide the app id (`com.staffwarden.app` in `app.j
 
 ## Alerts (push)
 
+Turning alerts on for Android (once):
+1. expo.dev: make a free account, create a project called `staffwarden`, copy its **Project ID** into `app.json`
+   under `expo.extra.eas.projectId` (and your Expo user name as `expo.owner`).
+2. console.firebase.google.com: add a project, then an Android app with the package name `com.staffwarden.app`.
+   Download `google-services.json` into this folder (`mobile/`). It is not a secret; `app.config.js` picks it up.
+3. Firebase → Project settings → Service accounts → Generate new private key. That file IS a secret: upload it
+   on expo.dev → the project → Credentials → Android → `com.staffwarden.app` → FCM V1 service account key.
+   Never put it in this folder or send it to anyone.
+4. `eas build --platform android --profile preview`, install the APK it links to (uninstall any test build first),
+   then You → Alerts on this phone → on.
+
+
 - They need a real phone and a build made with EAS (not Expo Go on Android). `eas init` must have been run,
   and EAS asks for the Apple push key and the Firebase file the first time it builds.
 - The company's server must be on web316 or newer (`POST /api/push/app`).

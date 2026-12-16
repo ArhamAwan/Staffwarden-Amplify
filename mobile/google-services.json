@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "537268933734",
+    "project_id": "staffwarden-8c378",
+    "storage_bucket": "staffwarden-8c378.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:537268933734:android:acaa1914efe997fb65c9a7",
+        "android_client_info": {
+          "package_name": "com.staffwarden.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAKJHSBiooQRalqU7OvN-_RSQJ2OrL5LTQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

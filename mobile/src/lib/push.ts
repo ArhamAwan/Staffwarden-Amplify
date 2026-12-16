@@ -65,8 +65,26 @@ export async function disablePush(base?: string): Promise<void> {
   try { if (b) await api('/api/push/app/off', { base: b, auth: false, body: { token, key: await deviceKey() } }); } catch { /* the server lets a dead address go by itself */ }
   await delItem(TOKEN);
 }
+// Each time the app opens signed in, a phone that has alerts on tells the server its address again: Google and
+// Apple change it now and then, and an address the server no longer has means alerts silently stop arriving.
+async function refreshPush(): Promise<void> {
+  const Notifications = notifications();
+  if (!Notifications || !Device.isDevice) return;
+  const old = await getItem(TOKEN);
+  if (!old) return;
+  try {
+    const p = await Notifications.getPermissionsAsync();
+    if (!p.granted) return;
+    const projectId = (Constants.expoConfig?.extra as any)?.eas?.projectId ?? (Constants as any).easConfig?.projectId;
+    if (!projectId) return;
+    const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    await api('/api/push/app', { body: { token, key: await deviceKey(), device: `${Platform.OS === 'ios' ? 'iPhone' : 'Android'}: ${Device.modelName || 'Staffwarden app'}` } });
+    if (token !== old) await setItem(TOKEN, token);
+  } catch (e) { if (__DEV__) console.warn('[push refresh]', e); }
+}
 // tapping an alert opens the list of alerts
 export function usePushTaps(ready: boolean) {
+  useEffect(() => { if (ready) refreshPush(); }, [ready]);
   useEffect(() => {
     const Notifications = ready ? notifications() : null;
     if (!Notifications) return;

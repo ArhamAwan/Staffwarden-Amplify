@@ -62,7 +62,11 @@
       ]
     ],
     "extra": {
-      "server": "https://staffwarden.com"
-    }
+      "server": "https://staffwarden.com",
+      "eas": {
+        "projectId": "5ccf8df7-a2b9-40b6-b98a-e90f29c2f96b"
+      }
+    },
+    "owner": "arhamawan1999"
   }
 }
