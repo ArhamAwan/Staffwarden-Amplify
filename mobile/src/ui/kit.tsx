@@ -159,12 +159,13 @@ export function Status({ label, tone = 'ok' }: { label: string; tone?: 'ok' | 'w
 // three numbers side by side
 export function KRow({ items }: { items: { label: string; value: string }[] }) {
   const narrow = useNarrow();
+  const w = useWindowDimensions().width;
   return (
     <View style={st.k}>
       {items.map((it, i) => (
         <View key={it.label} style={[{ flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: narrow ? 7 : 12 }, i > 0 && { borderLeftWidth: 1, borderLeftColor: C.line }]}>
           <Tx size={12.5} color={C.mute} numberOfLines={1}>{it.label}</Tx>
-          <Fig value={it.value} size={narrow ? (it.value.length >= 7 ? 14 : 17) : 21} style={{ marginTop: 2 }} />
+          <Fig value={it.value} size={narrow ? (it.value.length >= 7 ? 14 : 17) : w < 380 && it.value.length >= 7 ? 17 : 21} style={{ marginTop: 2 }} />
         </View>
       ))}
     </View>
@@ -322,21 +323,21 @@ export function ShiftBar({ segs, from, to, lateFrom, ticks, dim }: { segs: [numb
     </View>
   );
 }
-function GrowBar({ pct, k, on }: { pct: number; k: number; on: boolean }) {
+function GrowBar({ pct, k, on, warn }: { pct: number; k: number; on: boolean; warn?: boolean }) {
   const reduced = useReducedMotion();
   const shown = useContext(Shown);
   const p = useSharedValue(reduced ? 1 : 0);
   useEffect(() => { if (reduced) p.value = 1; else if (shown) p.value = withDelay(350 + k * 60, withTiming(1, { duration: 700, easing: EASE })); }, [p, reduced, k, shown]);
   const a = useAnimatedStyle(() => ({ height: `${Math.max(pct ? 3 : 0, pct * p.value)}%` }));
-  return pct ? <Animated.View style={[{ width: '100%', borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: on ? C.violet : C.line2 }, a]} /> : <View style={{ width: '100%', height: 2, backgroundColor: C.line }} />;
+  return pct ? <Animated.View style={[{ width: '100%', borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: on ? C.violet : warn ? C.amber : C.line2 }, a]} /> : <View style={{ width: '100%', height: 2, backgroundColor: C.line }} />;
 }
-export function WeekBars({ items, height = 96 }: { items: { label: string; value: number; on?: boolean }[]; height?: number }) {
-  const top = Math.max(1, ...items.map((i) => i.value));
+export function WeekBars({ items, height = 96, max, gap = 10 }: { items: { label: string; value: number; on?: boolean; warn?: boolean }[]; height?: number; max?: number; gap?: number }) {
+  const top = max || Math.max(1, ...items.map((i) => i.value));
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, height, marginTop: 16 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap, height, marginTop: 16 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {items.map((it, k) => (
         <View key={it.label + k} style={{ flex: 1, height: '100%', alignItems: 'center' }}>
-          <View style={{ flex: 1, width: '100%', justifyContent: 'flex-end' }}><GrowBar pct={(it.value / top) * 100} k={k} on={!!it.on} /></View>
+          <View style={{ flex: 1, width: '100%', justifyContent: 'flex-end' }}><GrowBar pct={Math.min(100, (it.value / top) * 100)} k={k} on={!!it.on} warn={it.warn} /></View>
           <Tx size={12.5} color={it.on ? C.text : C.mute} style={{ marginTop: 6 }}>{it.label}</Tx>
         </View>
       ))}

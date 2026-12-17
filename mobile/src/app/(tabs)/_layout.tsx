@@ -12,7 +12,7 @@ import { useNeeds } from '../../screens/Team';
 
 type Item = [route: string, icon: string, label: string];
 const EMPLOYEE: Item[] = [['index', 'grid', 'Today'], ['time', 'clock', 'Time'], ['screens', 'cam', 'Screens'], ['tasks', 'tasks', 'Tasks'], ['you', 'user', 'You']];
-const MANAGER: Item[] = [['index', 'users', 'Team'], ['needs', 'bell', 'Needs you'], ['time', 'clock', 'Time'], ['stats', 'bolt', 'Stats'], ['you', 'user', 'You']];
+const MANAGER: Item[] = [['index', 'users', 'Team'], ['needs', 'bell', 'Needs you'], ['time', 'clock', 'Time'], ['stats', 'bolt', 'Stats'], ['you', 'grid', 'More']];
 const PILL = 52;
 
 // one tab: the icon and its name fade from grey to lilac, and the icon lifts a little, as it becomes the open one

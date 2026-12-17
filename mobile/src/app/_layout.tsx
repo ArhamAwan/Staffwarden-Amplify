@@ -38,6 +38,12 @@ function Nav() {
         <Stack.Screen name="work/index" />
         <Stack.Screen name="work/project/[id]" />
         <Stack.Screen name="work/task/[id]" />
+        <Stack.Screen name="request/[id]" />
+        <Stack.Screen name="away" />
+        <Stack.Screen name="checkins" />
+        <Stack.Screen name="payroll" />
+        <Stack.Screen name="company" />
+        <Stack.Screen name="phone" />
         <Stack.Screen name="shots/[id]" />
         <Stack.Screen name="shot/[id]" options={{ animation: 'fade', presentation: 'modal' }} />
       </Stack.Protected>
