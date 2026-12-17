@@ -11,6 +11,7 @@ import { AuthProvider, useAuth } from '../lib/auth';
 import { keepOnPhone, persister, queryClient } from '../lib/query';
 import { usePushTaps } from '../lib/push';
 import { C } from '../lib/theme';
+import { Appearance, KeepPlace } from '../lib/appearance';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -24,6 +25,8 @@ function Nav() {
   usePushTaps(ready);
   if (a.status === 'loading') return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
+    <>
+    <KeepPlace />
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'slide_from_right' }}>
       <Stack.Protected guard={a.status === 'out'}><Stack.Screen name="signin" options={{ animation: 'fade' }} /></Stack.Protected>
       <Stack.Protected guard={a.status === 'locked'}><Stack.Screen name="locked" options={{ animation: 'fade' }} /></Stack.Protected>
@@ -48,6 +51,7 @@ function Nav() {
         <Stack.Screen name="shot/[id]" options={{ animation: 'fade', presentation: 'modal' }} />
       </Stack.Protected>
     </Stack>
+    </>
   );
 }
 
@@ -58,15 +62,20 @@ export default function Root() {
     'ArchivoCond-900': require('../../assets/fonts/ArchivoCond-900.ttf'), SWDots: require('../../assets/fonts/SWDots.ttf'),
   });
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: C.bg }}>
-      <SafeAreaProvider>
-        <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 24 * 3600_000, buster: '1', dehydrateOptions: { shouldDehydrateQuery: keepOnPhone } }}>
-          <AuthProvider>
-            <StatusBar style="light" />
-            {loaded ? <Nav /> : <View style={{ flex: 1, backgroundColor: C.bg }} />}
-          </AuthProvider>
-        </PersistQueryClientProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <Appearance>
+      {(scheme) => (
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: C.bg }}>
+          <SafeAreaProvider>
+            <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 24 * 3600_000, buster: '1', dehydrateOptions: { shouldDehydrateQuery: keepOnPhone } }}>
+              <AuthProvider>
+                <StatusBar style={scheme === 'light' ? 'dark' : 'light'} />
+                {/* a new look draws every screen again, from the colours of that look */}
+                {loaded ? <Nav key={scheme} /> : <View style={{ flex: 1, backgroundColor: C.bg }} />}
+              </AuthProvider>
+            </PersistQueryClientProvider>
+          </SafeAreaProvider>
+        </GestureHandlerRootView>
+      )}
+    </Appearance>
   );
 }

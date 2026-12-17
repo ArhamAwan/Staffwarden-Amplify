@@ -5,10 +5,11 @@ import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useAppearance } from '../lib/appearance';
 import { disablePush, enablePush, pushIsOn, pushWorksHere } from '../lib/push';
 import { useAlerts, useLeaderboard, useMyDash, usePrefs, useProjects, useTeamTasks } from '../lib/hooks';
 import { C } from '../lib/theme';
-import { Avatar, Card, CardTitle, ErrorText, Lead, Row, Screen, Sw, Tx } from '../ui/kit';
+import { Avatar, Card, CardTitle, ErrorText, Lead, Row, Screen, Seg, Sw, Tx } from '../ui/kit';
 
 // what the Projects and tasks row says: projects, open tasks, late ones
 export function workSub(projects: any[] | undefined, tasks: any[] | undefined): string {
@@ -22,6 +23,7 @@ export const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' :
 // this phone: Face ID, which alerts reach it, and signing out. Part of You for staff, its own screen for managers.
 export function PhoneSettings({ i = 2 }: { i?: number }) {
   const a = useAuth();
+  const look = useAppearance();
   const qc = useQueryClient();
   const prefs = usePrefs();
   const [push, setPush] = useState(false);
@@ -55,7 +57,16 @@ export function PhoneSettings({ i = 2 }: { i?: number }) {
         )) : null}
         <View style={{ paddingBottom: why ? 12 : 0 }}><ErrorText>{why}</ErrorText></View>
       </Card>
-      <Card tight i={i + 1}>
+      <Card i={i + 1} style={{ paddingVertical: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Tx w="b" size={15} style={{ flex: 1 }}>Appearance</Tx>
+          <View style={{ width: 214 }}>
+            <Seg label="Appearance" options={['Phone', 'Light', 'Dark']} value={look.pref === 'light' ? 'Light' : look.pref === 'dark' ? 'Dark' : 'Phone'}
+              onChange={(v) => look.setPref(v === 'Light' ? 'light' : v === 'Dark' ? 'dark' : 'phone')} />
+          </View>
+        </View>
+      </Card>
+      <Card tight i={i + 2}>
         <Row first lead={<Lead icon="out" />} title="Sign out" sub={a.saved?.email} onPress={out} label="Sign out" />
       </Card>
       {a.isManager ? <Tx size={13} color={C.mute} style={{ marginTop: 2, marginBottom: 6 }}>Pushes carry the headline only. Anything about pay says “open the app”.</Tx> : null}

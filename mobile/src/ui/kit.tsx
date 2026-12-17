@@ -72,7 +72,7 @@ export function Icon({ name, size = 20, color = C.text }: { name: string; size?:
   }
   return ast ? <SvgAst ast={ast} override={{ width: size, height: size }} /> : null;
 }
-const OWL = (asleep: boolean) => `<svg viewBox="0 0 64 64"><g transform="translate(2.56 3.56) scale(0.92)"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="#8C78E8"/><path d="M24 50c2.5 2 5 3 8 3s5.500-1 8-3M26 55.500c2 1.300 4 2 6 2s4-.7 6-2" stroke="#C3B3FF" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="24.500" cy="37" r="8.500" fill="#E9E6F5"/><circle cx="39.500" cy="37" r="8.500" fill="#E9E6F5"/>${asleep
+const OWL = (asleep: boolean) => `<svg viewBox="0 0 64 64"><g transform="translate(2.56 3.56) scale(0.92)"><path d="M13 42c0-14 8-22 19-22s19 8 19 22c0 13-8 20-19 20s-19-7-19-20z" fill="${C.violet}"/><path d="M24 50c2.5 2 5 3 8 3s5.500-1 8-3M26 55.500c2 1.300 4 2 6 2s4-.7 6-2" stroke="${C.lilac}" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="24.500" cy="37" r="8.500" fill="#E9E6F5"/><circle cx="39.500" cy="37" r="8.500" fill="#E9E6F5"/>${asleep
   ? '<path d="M20 37.500c1.500 2 3 3 4.500 3s3-1 4.500-3M35 37.500c1.500 2 3 3 4.500 3s3-1 4.500-3" stroke="#1A1238" stroke-width="2" stroke-linecap="round" fill="none"/>'
   : '<circle cx="24.500" cy="37" r="4.200" fill="#1A1238"/><circle cx="39.500" cy="37" r="4.200" fill="#1A1238"/><circle cx="26" cy="35.500" r="1.300" fill="#fff"/><circle cx="41" cy="35.500" r="1.300" fill="#fff"/>'}<g transform="translate(0 -19)" fill="#8C78E8"><rect x="15.500" y="28" width="18" height="18" rx="9"/><rect x="30.500" y="28" width="18" height="18" rx="9"/></g><path d="M29.500 43h5L32 47.500z" fill="#F7B544"/><path d="M13 30c0-12 8-20 19-20s19 8 19 20z" fill="#4A37A8"/><rect x="14" y="27" width="36" height="4" rx="1.500" fill="#35267F"/><path d="M13 30.500h38c-2 3-8.500 4-19 4s-17-1-19-4z" fill="#241A5C"/><circle cx="32" cy="18.500" r="4.400" fill="#C3B3FF"/></g></svg>`;
 export const Owl = ({ size = 44, asleep = false }: { size?: number; asleep?: boolean }) => <SvgXml width={size} height={size} xml={OWL(asleep)} />;
@@ -219,7 +219,7 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
   const reduced = useReducedMotion();
   const p = useSharedValue(on ? 1 : 0);
   useEffect(() => { p.value = reduced ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: T.mid, easing: EASE }); }, [on, reduced, p]);
-  const fill = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(140,120,232,0)', C.violet]), borderColor: interpolateColor(p.value, [0, 1], [C.line2, C.violet]) }));
+  const fill = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(p.value, [0, 1], [`${C.violet}00`, C.violet]), borderColor: interpolateColor(p.value, [0, 1], [C.line2, C.violet]) }));
   const ink = useAnimatedStyle(() => ({ color: interpolateColor(p.value, [0, 1], [C.soft, C.ink]) }));
   return (
     <Tap role="tab" state={{ selected: on }} onPress={onPress} label={label}>
@@ -393,7 +393,8 @@ export function SkelPage() {
   );
 }
 
-const st = StyleSheet.create({
+// made again whenever the look changes, so every style reads the colours of the look in use
+const makeSt = () => StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingTop: 6, paddingBottom: 8, paddingLeft: 18, paddingRight: 16 },
   h1: { fontFamily: F.b, fontSize: 25, lineHeight: 30, color: C.text, letterSpacing: -0.3 },
   ib: { width: HIT, height: HIT, borderRadius: HIT / 2, borderWidth: 1, borderColor: C.line2, alignItems: 'center', justifyContent: 'center' },
@@ -414,4 +415,6 @@ const st = StyleSheet.create({
   ban: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderWidth: 1, borderColor: C.amberLine, borderRadius: 14, backgroundColor: C.panel },
   bar: { height: 12, borderRadius: 6, backgroundColor: C.track, overflow: 'hidden' },
 });
+let st = makeSt();
+export function restyle() { st = makeSt(); }
 export const cardStyle = st.card;

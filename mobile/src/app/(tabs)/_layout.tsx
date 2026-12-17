@@ -60,7 +60,7 @@ function Bar({ state, navigateToTab }: BottomTabBarProps) {
   return (
     <View accessibilityRole="tablist"
       style={{ flexDirection: 'row', paddingTop: 6, paddingHorizontal: 8, paddingBottom: Math.max(ins.bottom, 10), borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.panel }}>
-      <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 6, left: 0, width: PILL, height: 30, borderRadius: 15, backgroundColor: 'rgba(140,120,232,0.16)' }, pill]} />
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 6, left: 0, width: PILL, height: 30, borderRadius: 15, backgroundColor: C.pill }, pill]} />
       {items.map(([route, icon, label]) => (
         <View key={route} style={{ flexGrow: 1, flexBasis: 'auto' }} onLayout={(e) => { const m = e.nativeEvent.layout.x + e.nativeEvent.layout.width / 2; setMids((p) => (Math.abs((p[route] ?? -1) - m) < 0.5 ? p : { ...p, [route]: m })); }}>
           <TabItem icon={icon} label={label} on={current === route} badge={route === 'needs' ? needs : 0}

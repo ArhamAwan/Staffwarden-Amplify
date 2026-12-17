@@ -62,7 +62,7 @@ function Six({ cur, prev, vs }: { cur: N; prev: N | null; vs: string }) {
   );
 }
 
-const SPLIT = [C.violet, C.green, C.amber, C.line3, C.lilac];
+const split = () => [C.violet, C.green, C.amber, C.line3, C.lilac];
 type By = 'hours' | 'activity' | 'tasks';
 export default function Stats() {
   const f = useFmt();
@@ -130,12 +130,12 @@ export default function Stats() {
         <Card i={3}>
           <CardTitle title="By project" right={dur(projTotal)} />
           <View style={{ flexDirection: 'row', height: 12, borderRadius: 6, overflow: 'hidden', gap: 2, marginTop: 12 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {shown.map((x, i) => <View key={x.key} style={{ flex: x.worked_secs, backgroundColor: SPLIT[i % SPLIT.length] }} />)}
+            {shown.map((x, i) => <View key={x.key} style={{ flex: x.worked_secs, backgroundColor: split()[i % 5] }} />)}
           </View>
           <View style={{ marginTop: 10, gap: 6 }}>
             {shown.map((x, i) => (
               <View key={x.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} accessible accessibilityLabel={`${x.label}, ${dur(x.worked_secs)}`}>
-                <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: SPLIT[i % SPLIT.length] }} />
+                <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: split()[i % 5] }} />
                 <Tx size={13.5} color={C.soft} numberOfLines={1} style={{ flex: 1 }}>{x.label}</Tx>
                 <Tx size={13.5} color={C.mute}>{dur(x.worked_secs)}</Tx>
               </View>

@@ -134,7 +134,7 @@ function TeamWeek({ day }: { day: string }) {
     const today = d === day;
     const v = off ? 'Off' : !c.worked_secs && !(c.expected_secs > 0) ? '–' : short(c.worked_secs || 0);
     return (
-      <View key={d} style={{ width: cw, height: 30, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: today ? '#2A2450' : none || under ? 'transparent' : C.track, borderWidth: none || under ? 1 : 0, borderColor: none ? '#6B2F26' : C.amberLine }}>
+      <View key={d} style={{ width: cw, height: 30, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: today ? C.vtint : none || under ? 'transparent' : C.track, borderWidth: none || under ? 1 : 0, borderColor: none ? C.redLine : C.amberLine }}>
         <Tx size={12.5} color={none ? C.redText : under ? C.amber : off ? C.mute : C.text}>{v}</Tx>
       </View>
     );
@@ -172,7 +172,7 @@ function TeamWeek({ day }: { day: string }) {
           {scroll ? <ScrollView horizontal showsHorizontalScrollIndicator={false}>{grid}</ScrollView> : grid}
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 6, marginTop: 10 }}>
-          {[['Today', '#2A2450', false], ['Under the day’s plan', C.amber, true], ['Nothing tracked', C.red, true]].map(([l, col, hollow]) => (
+          {[['Today', C.vtint, false], ['Under the day’s plan', C.amber, true], ['Nothing tracked', C.red, true]].map(([l, col, hollow]) => (
             <View key={String(l)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: hollow ? 'transparent' : String(col), borderWidth: hollow ? 1 : 0, borderColor: String(col) }} /><Tx size={13} color={C.mute}>{String(l)}</Tx></View>
           ))}
         </View>
